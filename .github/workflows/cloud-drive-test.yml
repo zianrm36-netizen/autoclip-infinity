@@ -25,11 +25,11 @@ jobs:
 
       - name: Configure Google Drive
         env:
-          RCLONE_CONFIG: ${{ secrets.RCLONE_CONFIG }}
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
         run: |
           mkdir -p "$HOME/.config/rclone"
           chmod 700 "$HOME/.config/rclone"
-          printf '%s' "$RCLONE_CONFIG" \
+          printf '%s' "$RCLONE_CONFIG_CONTENT" \
             > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
           rclone listremotes
