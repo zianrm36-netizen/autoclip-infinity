@@ -89,12 +89,12 @@ jobs:
 
           starts = [
               0,
-              max(0, (duration - clip_length) / 2),
-              max(0, duration - clip_length)
+              max(0, int((duration - clip_length) / 2)),
+              max(0, int(duration - clip_length))
           ]
 
           for start in starts:
-              print(f"{start:.3f}")
+              print(start)
           PY
 
           INDEX=1
