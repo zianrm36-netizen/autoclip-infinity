@@ -78,8 +78,11 @@ jobs:
 
           echo "Source duration: $DURATION seconds"
 
-          python - "$DURATION" > starts.txt <<'PY'
+          python - "$DURATION" <<'PY'
+          import os
+          import subprocess
           import sys
+          from pathlib import Path
 
           duration = float(sys.argv[1])
           clip_length = 30
@@ -87,34 +90,37 @@ jobs:
           if duration < clip_length:
               raise SystemExit("Source video is shorter than 30 seconds.")
 
+          video = Path(os.environ["RUNNER_TEMP"]) / "autoclip" / "input" / os.environ["SOURCE_FILE"]
+
+          Path("clips").mkdir(exist_ok=True)
+
           starts = [
               0,
-              max(0, int((duration - clip_length) / 2)),
-              max(0, int(duration - clip_length))
+              int((duration - clip_length) / 2),
+              int(duration - clip_length)
           ]
 
-          for start in starts:
-              print(start)
+          for index, start in enumerate(starts, 1):
+              output = f"clips/clip_{index:02d}.mp4"
+              print(f"Creating {output} from {start}s", flush=True)
+
+              subprocess.run([
+                  "ffmpeg", "-y",
+                  "-ss", str(start),
+                  "-i", str(video),
+                  "-t", str(clip_length),
+                  "-map", "0:v:0",
+                  "-map", "0:a?",
+                  "-c:v", "libx264",
+                  "-preset", "veryfast",
+                  "-crf", "23",
+                  "-pix_fmt", "yuv420p",
+                  "-c:a", "aac",
+                  "-b:a", "128k",
+                  "-movflags", "+faststart",
+                  output
+              ], check=True)
           PY
-
-          INDEX=1
-
-          while IFS= read -r START; do
-            OUTPUT="clips/clip_$(printf '%02d' "$INDEX").mp4"
-
-            echo "Creating $OUTPUT from ${START}s"
-
-            ffmpeg -y -ss "$START" -i "$VIDEO" \
-              -t 30 \
-              -map 0:v:0 -map '0:a?' \
-              -c:v libx264 -preset veryfast -crf 23 \
-              -pix_fmt yuv420p \
-              -c:a aac -b:a 128k \
-              -movflags +faststart \
-              "$OUTPUT"
-
-            INDEX=$((INDEX + 1))
-          done < starts.txt
 
           python - <<'PY'
           import json, os
