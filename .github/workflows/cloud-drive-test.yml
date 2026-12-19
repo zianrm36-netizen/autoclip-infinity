@@ -1,0 +1,106 @@
+name: AUTOCLIP INFINITY DRIVE TEST
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Unique job ID"
+        required: true
+        default: "DRIVE-TEST-001"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  drive-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Install Rclone and FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rclone ffmpeg
+
+      - name: Configure Google Drive
+        env:
+          RCLONE_CONFIG: ${{ secrets.RCLONE_CONFIG }}
+        run: |
+          mkdir -p "$HOME/.config/rclone"
+          chmod 700 "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONFIG" \
+            > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+          rclone listremotes
+
+      - name: Find and Download Source Video
+        run: |
+          set -euo pipefail
+
+          REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
+
+          SOURCE_FILE="$(
+            rclone lsf "$REMOTE" --files-only |
+            grep -Ei '\.(mov|mp4|mkv|webm|m4v)$' |
+            head -n 1 || true
+          )"
+
+          if [ -z "$SOURCE_FILE" ]; then
+            echo "No supported video found in Drive INPUT."
+            exit 1
+          fi
+
+          mkdir -p "$RUNNER_TEMP/autoclip/input"
+
+          echo "Selected source: $SOURCE_FILE"
+
+          rclone copyto \
+            "$REMOTE/$SOURCE_FILE" \
+            "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE" \
+            --stats 10s
+
+          echo "SOURCE_FILE=$SOURCE_FILE" >> "$GITHUB_ENV"
+
+      - name: Analyze Video
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+
+          VIDEO="$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
+
+          ffprobe -v error \
+            -show_entries format=filename,duration,size,format_name \
+            -show_streams \
+            -of json "$VIDEO" \
+            > "$RUNNER_TEMP/video_probe.json"
+
+          mkdir -p reports
+          cp "$RUNNER_TEMP/video_probe.json" reports/
+
+          python - <<'PY'
+          import os, json
+          from datetime import datetime, timezone
+
+          result = {
+              "job_id": os.environ["JOB_ID"],
+              "task": "drive_video_analysis",
+              "source_file": os.environ["SOURCE_FILE"],
+              "status": "success",
+              "provider": "github_actions",
+              "completed_at": datetime.now(timezone.utc).isoformat()
+          }
+
+          with open("reports/job_result.json", "w") as f:
+              json.dump(result, f, indent=2)
+
+          print(json.dumps(result, indent=2))
+          PY
+
+      - name: Upload Analysis Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoclip-drive-test-result
+          path: reports/
+          retention-days: 3
