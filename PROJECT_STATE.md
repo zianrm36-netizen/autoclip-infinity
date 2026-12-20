@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M2 — AI Router: Design & Skeleton (M1 CLOSED)
-**Current Step:** M2.1 — Provider inventory: research free AI providers + register accounts (NEXT)
+**Current Step:** M2.2 — Design failover state machine (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -54,7 +54,12 @@
   - M1.5 Close M1 (finalize state, merge checkpoint/m1-audit -> main) — DONE (2026-12-20, M1 CLOSED)
   - M1.4 Docs (requirements.txt + README) — PENDING
   - M1.5 Close M1 (merge checkpoint -> main) — PENDING
-- M2: AI Router — Design & Skeleton — NEXT
+- M2: AI Router — Design & Skeleton — IN PROGRESS
+  - M2.1 Provider inventory — DONE (2026-12-20, docs/PROVIDER_INVENTORY.md)
+  - M2.2 Design failover state machine — NEXT
+  - M2.3 Router core — PENDING
+  - M2.4 Provider adapters — PENDING
+  - M2.5 Config & secrets — PENDING
 - M3: AI Router — Failover & Observability — PENDING
 - M4: Story Analyzer v3.1 Stabilization — PENDING
 - M5: Pipeline Integration — PENDING
@@ -89,7 +94,15 @@
 - Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
 
 ## Next Steps
-- M2.1: Provider inventory — research free AI providers (Groq, Gemini free tier, OpenRouter free, HF Inference, Together) + register accounts. Document limits, models, latency, key requirements.
+- M2.2: Design failover state machine — document state transitions + retry policy
+
+## M2.1 Findings (2026-12-20)
+- docs/PROVIDER_INVENTORY.md created (114 lines)
+- 5 providers ranked: Groq -> Gemini -> Cerebras -> OpenRouter -> HF Inference
+- Error code matrix defined (input for M2.2 state machine)
+- Env var naming: GROQ_API_KEY, GEMINI_API_KEY, CEREBRAS_API_KEY, OPENROUTER_API_KEY, HF_API_TOKEN
+- Signup checklist ready (user manual action before M2.5)
+- Reality check documented: no provider is unlimited+free+fast; router combines quotas
   - Review .gitignore coverage
   - Decide: fetch TRANSCRIBE-RESTORASI-002 to local?
   - Investigate VALIDATION/ source (unresolved)
