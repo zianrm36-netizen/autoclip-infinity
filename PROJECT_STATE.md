@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M2 — AI Router: Design & Skeleton (M1 CLOSED)
-**Current Step:** M2.2 — Design failover state machine (NEXT)
+**Current Step:** M2.3 — Router core implementation (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -56,8 +56,8 @@
   - M1.5 Close M1 (merge checkpoint -> main) — PENDING
 - M2: AI Router — Design & Skeleton — IN PROGRESS
   - M2.1 Provider inventory — DONE (2026-12-20, docs/PROVIDER_INVENTORY.md)
-  - M2.2 Design failover state machine — NEXT
-  - M2.3 Router core — PENDING
+  - M2.2 Design failover state machine — DONE (2026-12-20, docs/FAILOVER_DESIGN.md)
+  - M2.3 Router core — NEXT
   - M2.4 Provider adapters — PENDING
   - M2.5 Config & secrets — PENDING
 - M3: AI Router — Failover & Observability — PENDING
@@ -94,7 +94,17 @@
 - Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
 
 ## Next Steps
-- M2.2: Design failover state machine — document state transitions + retry policy
+- M2.3: Router core implementation (refactor infinity_core.py or new router module)
+
+## M2.2 Findings (2026-12-20)
+- docs/FAILOVER_DESIGN.md created (149 lines)
+- Provider state model: HEALTHY / DEGRADED / OPEN / DISABLED
+- Error -> action mapping (429 short->retry, 429 long->switch, 401/402/403->disable, 400->fatal)
+- Circuit breaker: DEGRADED->OPEN after 3 failures, 60s cooldown
+- Backoff: 1.5^attempt cap 8s + jitter
+- JSON logging schema defined (ts, event, provider, attempt, http_status, latency_ms, action, reason)
+- Config env vars: AI_ROUTER_ORDER, AI_ROUTER_MAX_RETRIES, AI_ROUTER_TIMEOUT_S, AI_ROUTER_LOG_JSON
+- 12 test cases T1-T12 for M3 validation
 
 ## M2.1 Findings (2026-12-20)
 - docs/PROVIDER_INVENTORY.md created (114 lines)
