@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M4 — Story Analyzer v3.1 Stabilization (M3 CLOSED)
-**Current Step:** M4 — Story Analyzer v3.1 Stabilization (NEXT)
+**Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
+**Current Step:** M5 — Full Cloud Migration (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -67,7 +67,7 @@
   - M3.4 Real-world failover live test — DONE (2026-12-20, scripts/router_live_failover_test.py, 4/4 PASS)
   - M3.5 Health check workflow — DONE (2026-12-20, cloud-router-health.yml file only, secrets deferred)
   - M3.6 Close M3 + merge — DONE (2026-12-20, merged to main)
-- M4: Story Analyzer v3.1 Stabilization — NEXT
+- M4: Story Analyzer v3.1 Stabilization — CLOSED (2026-12-20)
 - M5: Pipeline Integration — PENDING
 - M6: Cloud Orchestration & Termux Control — PENDING
 - M7: End-to-End Testing — PENDING
@@ -174,6 +174,46 @@
 - Tests: 43 unit tests + 4 live scenarios PASS
 - No regressions: M2's 24 tests still pass
 - GitHub Secrets (3 API keys) deferred to M6/M7 (workflow ready, will fail at secrets check until set)
+
+
+## M4.3 Findings (2026-12-20) — Story Analyzer v3.2 Stabilization
+- Root cause: v3.1 over-fitted to motor restoration video (12 candidates, PAYOFF=1)
+- Backup v3.0 had false positives from keywords 'baru'/'terima' (35 candidates inflated)
+- Fix v3.2: hybrid HARP_RULES — union phrases from v3.0 generic + v3.1 specific
+- Moved 'terima kasih' from PAYOFF -> CTA (correct category)
+- Added safe PAYOFF keywords: selesai, keren, mantap, berhasil, puas
+- Kept v3.1 tightened keyword sets (no 'baru'/'terima' false positives)
+- Result on transcript.srt: 20 candidates (was 12), 5 categories populated, 3 sequences
+- Version bumped 3.1 -> 3.2
+- Test suite: 18 tests (SrtParser 5, Scoring 5, AnalyzeSegments 4, BuildSequences 2, MainIntegration 1, RealTranscript 1), all pass
+- AI verification deferred to M5.3 (heuristic -> AI verify approach)
+
+
+## M4.4 Findings (2026-12-20) — Anti Over-Fit Verification
+- 3 fixture SRT created (scripts/harp_v3/fixtures/):
+  - cooking_tutorial.srt (non-motor, 10 segments)
+  - tech_review_mixed.srt (Indonesian+English mix, 10 segments)
+  - short_vlog.srt (minimal, 5 segments)
+- 8 fixture tests (test_fixtures.py):
+  - Cooking: all 5 categories populated + complete sequence
+  - Tech mixed: HOOK/REVEAL/PAYOFF/CTA present + >=4 candidates
+  - Short vlog: HOOK+CTA present + >=2 candidates
+- All 8 tests pass -> v3.2 confirmed anti over-fit (works on non-motor content)
+- English-only phrases not matched (acceptable — Indonesian rules only)
+- Total harp tests: 26 (18 unit + 8 fixture), router 43, grand total 69
+
+
+## M4 Closure Summary (2026-12-20)
+- M4 CLOSED: Story Analyzer v3.2 stabilized
+- Root cause fixed: v3.1 over-fitted to motor content (12 candidates, PAYOFF=1)
+- Hybrid HARP_RULES: union v3.0 generic + v3.1 specific phrases
+- Moved 'terima kasih' PAYOFF -> CTA
+- Added safe PAYOFF keywords (selesai, keren, mantap, berhasil, puas)
+- Kept v3.1 tightened keyword sets (no 'baru'/'terima' FP)
+- Result: 20 candidates on transcript.srt (was 12), 5 categories, 3 sequences
+- Anti over-fit proven: works on cooking/tech/vlog fixtures
+- Tests: 26 harp (18 unit + 8 fixture) + 43 router = 69 total, all pass
+- AI verification deferred to M5.3 (heuristic -> AI verify)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
