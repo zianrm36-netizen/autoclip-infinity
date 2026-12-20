@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
-**Current Step:** M5.8 — Delete local legacy (NEXT, awaiting approval)
+**Current Milestone:** M6 — Cloud Orchestration & Termux Control (M5 CLOSED)
+**Current Step:** M6 — Cloud Orchestration & Termux Control (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -69,7 +69,7 @@
   - M3.6 Close M3 + merge — DONE (2026-12-20, merged to main)
 - M4: Story Analyzer v3.1 Stabilization — CLOSED (2026-12-20)
 - M5: Pipeline Integration — PENDING
-- M6: Cloud Orchestration & Termux Control — PENDING
+- M6: Cloud Orchestration & Termux Control — NEXT
 - M7: End-to-End Testing — PENDING
 - M8: Production Hardening & Handoff — PENDING
 
@@ -294,6 +294,21 @@ No separate parity test created — evidence already documented:
 - M5.1: legacy renderer analysis (intentional deltas: burn-in subtitle, keyword-only HARP)
 - M5.6: real ffmpeg render verified (720x1280 h264, 9s, 292KB)
 Conclusion: cloud pipeline has feature parity where intended (simplified v1 no burn-in)
+
+
+## M5 Closure Summary (2026-12-20)
+- M5 CLOSED: Full cloud pipeline complete + local legacy deleted
+- M5.1 Legacy renderer analysis — DONE
+- M5.2 Cloud renderer (ffmpeg clip cutting) — DONE (128 lines, 20 tests)
+- M5.3 AI verification layer (batch verify, fallback) — DONE (181 lines, 28 tests)
+- M5.4 Pipeline orchestrator (validate/analyze/verify/render/report) — DONE (250 lines, 17 tests)
+- M5.5 Unified workflow cloud-full-pipeline.yml — DONE (215 lines, 11 steps)
+- M5.6 Smoke test — DONE (60s synthetic video, real ffmpeg, 1 clip 720x1280 verified)
+- M5.7 Parity verification — DONE (documented via M4.3+M5.1+M5.6)
+- M5.8 Delete local legacy — DONE (ENGINE/ 45KB + autoclip.py 1KB deleted)
+- Archive intact: legacy/engine/ (8 scripts + README) on GitHub
+- Test suite: 43 router + 26 harp + 65 pipeline = 134 tests, all pass
+- Secrets pending: GROQ/GEMINI/OPENROUTER_API_KEY in GitHub (workflow ready)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
