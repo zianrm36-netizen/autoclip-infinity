@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
-**Current Step:** M5 — Full Cloud Migration (NEXT)
+**Current Step:** M5.3 — AI verification layer (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -214,6 +214,19 @@
 - Anti over-fit proven: works on cooking/tech/vlog fixtures
 - Tests: 26 harp (18 unit + 8 fixture) + 43 router = 69 total, all pass
 - AI verification deferred to M5.3 (heuristic -> AI verify)
+
+
+## M5.2 Findings (2026-12-20) — Cloud Renderer
+- scripts/pipeline/renderer.py created (128 lines)
+  - select_clips: top by rule_score, dedupe min_gap 45s, max_clips 5, chrono-sort
+  - build_ffmpeg_command: 720x1280 vertical crop + libx264 veryfast CRF 24 + aac 128k + faststart
+  - render_clip: run ffmpeg subprocess, handle timeout/missing/error
+  - render_all: orchestrate, return JSON-friendly metadata
+- scripts/pipeline/__init__.py + test_renderer.py (203 lines, 20 tests)
+- Patch fix: patch.object(R, ...) instead of string path (module identity)
+- Total tests: 43 router + 26 harp + 20 pipeline = 89
+- Simplified v1: no subtitle burn-in (per M5 decision)
+- Output naming: {CATEGORY}_{index:02d}_{start}s.mp4
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
