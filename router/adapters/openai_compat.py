@@ -38,6 +38,7 @@ class OpenAICompatAdapter(ProviderAdapter):
         payload = {
             "model": model or self.default_model,
             "messages": messages,
+            "max_tokens": 4096,
         }
         started = time.time()
         try:

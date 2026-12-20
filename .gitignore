@@ -6,3 +6,4 @@ infinity.log
 __pycache__/
 *.pyc
 !.env.example
+scripts/pipeline/fixtures_e2e/*.mp4
