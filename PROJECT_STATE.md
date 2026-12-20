@@ -27,7 +27,7 @@
 | FFmpeg test | .github/workflows/ffmpeg-test.yml | WORKING | |
 
 ## Known Gaps / Issues
-1. [HIGH] scripts/ untracked in git — HARP + Story Analyzer not backed up to GitHub
+1. [RESOLVED 2026-12-20] scripts/ + PROJECT_STATE.md backed up to branch checkpoint/m1-audit
 2. [MED] Provider naming mismatch: infinity_core.py (kaggle/colab/hf) vs provider_scanner.py (github/hf/colab)
 3. [MED] HARP + Story Analyzer not invoked by any workflow yet
 4. [MED] No master plan file in repo
@@ -48,6 +48,13 @@
   - M1.1 Audit infrastruktur repository — DONE (2026-12-20)
   - M1.2+ TBD (menunggu master plan / konfirmasi)
 - M2–M8: PENDING
+
+## Backup / Git Status
+- Active branch: checkpoint/m1-audit (created 2026-12-20)
+- Backup commit: 72d3fd1 — 7 files, 983 insertions (scripts + PROJECT_STATE)
+- Remote: origin/checkpoint/m1-audit (pushed, tracking enabled)
+- main branch: untouched, still synced with origin/main
+- PR: optional (GitHub link available, not created)
 
 ## Next Steps
 - M1.2: TBD — candidates: (a) commit checkpoint scripts/, (b) audit Termux env, (c) buat requirements.txt + README.md
