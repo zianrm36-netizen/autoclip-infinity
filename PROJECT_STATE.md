@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M1 — Audit & Foundation
-**Current Step:** M1.2 — Audit Termux environment (NEXT)
+**Current Step:** M1.3 — Audit Google Drive structure (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -46,8 +46,8 @@
 ## Roadmap (full detail: MASTER_PLAN.md)
 - M1: Audit & Foundation — IN PROGRESS
   - M1.1 Audit repo + backup checkpoint — DONE (2026-12-20)
-  - M1.2 Audit Termux env — NEXT
-  - M1.3 Audit Google Drive — PENDING
+  - M1.2 Audit Termux env + Drive connectivity — DONE (2026-12-20)
+  - M1.3 Audit Google Drive structure (PROCESSING/VALIDATION/INPUT/OUTPUT detail) — NEXT
   - M1.4 Docs (requirements.txt + README) — PENDING
   - M1.5 Close M1 (merge checkpoint -> main) — PENDING
 - M2: AI Router — Design & Skeleton — PENDING
@@ -66,4 +66,18 @@
 - PR: optional (GitHub link available, not created)
 
 ## Next Steps
-- M1.2: Audit Termux environment (python/rclone/ffmpeg/git, storage paths, Drive connectivity)
+- M1.3: Audit Google Drive structure detail
+  - Inspect `PROCESSING` and `VALIDATION` folders (drive-only)
+  - Inspect `autoclip_test.txt` in Drive INPUT
+  - Inspect `TRANSCRIBE-RESTORASI-002` in Drive OUTPUT
+  - Map local vs Drive folder drift
+
+## M1.2 Audit Findings (2026-12-20)
+- Tools: Python 3.14.10, rclone v1.76.1-termux, ffmpeg 9.1, git 2.56.1
+- Storage: /storage/emulated/0/AUTOCLIP (~/storage/shared/AUTOCLIP)
+- Drive: 15 GiB total, 862.59 MiB used, 13.312 GiB free
+- Drive root: INPUT, OUTPUT, PROCESSING, VALIDATION
+- Local root: ANALYSIS, ENGINE, INPUT, OUTPUT, PRESET, SELECTED, TEMP, TRANSCRIPT
+- Drift: sync script only syncs INPUT & OUTPUT
+- Anomaly: local weird file 'autoclip.pypython autoclip.py' (identical to autoclip.py) — untouched
+- Anomaly: local CLIP_ENGINE_004 (underscore) vs Drive CLIP-ENGINE-004 (dash)
