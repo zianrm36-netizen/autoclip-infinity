@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M1 — Audit & Foundation
-**Current Step:** M1.1 — Audit infrastruktur repository (DONE)
+**Current Step:** M1.2 — Audit Termux environment (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -43,11 +43,20 @@
 - Update PROJECT_STATE.md after each important step
 - Prioritize free AI + automatic failover for AI Router
 
-## Roadmap Status
+## Roadmap (full detail: MASTER_PLAN.md)
 - M1: Audit & Foundation — IN PROGRESS
-  - M1.1 Audit infrastruktur repository — DONE (2026-12-20)
-  - M1.2+ TBD (menunggu master plan / konfirmasi)
-- M2–M8: PENDING
+  - M1.1 Audit repo + backup checkpoint — DONE (2026-12-20)
+  - M1.2 Audit Termux env — NEXT
+  - M1.3 Audit Google Drive — PENDING
+  - M1.4 Docs (requirements.txt + README) — PENDING
+  - M1.5 Close M1 (merge checkpoint -> main) — PENDING
+- M2: AI Router — Design & Skeleton — PENDING
+- M3: AI Router — Failover & Observability — PENDING
+- M4: Story Analyzer v3.1 Stabilization — PENDING
+- M5: Pipeline Integration — PENDING
+- M6: Cloud Orchestration & Termux Control — PENDING
+- M7: End-to-End Testing — PENDING
+- M8: Production Hardening & Handoff — PENDING
 
 ## Backup / Git Status
 - Active branch: checkpoint/m1-audit (created 2026-12-20)
@@ -57,4 +66,4 @@
 - PR: optional (GitHub link available, not created)
 
 ## Next Steps
-- M1.2: TBD — candidates: (a) commit checkpoint scripts/, (b) audit Termux env, (c) buat requirements.txt + README.md
+- M1.2: Audit Termux environment (python/rclone/ffmpeg/git, storage paths, Drive connectivity)
