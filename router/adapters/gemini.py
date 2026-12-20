@@ -37,7 +37,13 @@ class GeminiAdapter(ProviderAdapter):
                 gem_role = "model" if role == "assistant" else "user"
                 contents.append({"role": gem_role, "parts": [{"text": content}]})
 
-        payload: dict[str, Any] = {"contents": contents}
+        payload: dict[str, Any] = {
+            "contents": contents,
+            "generationConfig": {
+                "maxOutputTokens": 4096,
+                "responseMimeType": "application/json",
+            },
+        }
         if system_parts:
             payload["systemInstruction"] = {
                 "parts": [{"text": "\n\n".join(system_parts)}]

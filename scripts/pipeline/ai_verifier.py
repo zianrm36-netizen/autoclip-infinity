@@ -141,6 +141,8 @@ def verify_candidates(
     try:
         parsed = parse_response(content)
     except (ValueError, json.JSONDecodeError) as exc:
+        import sys as _sys
+        _sys.stderr.write(f"[ai_verifier DEBUG] parse_error content[:400]={content[:400]!r}\n")
         return _fallback(candidates, min_confidence, f"parse_error: {str(exc)[:150]}")
 
     if not parsed:

@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M7 — End-to-End Testing (M6 CLOSED)
-**Current Step:** M7 — End-to-End Testing (NEXT)
+**Current Milestone:** M8 — Production Hardening & Handoff (M7 CLOSED)
+**Current Step:** M8 — Production Hardening & Handoff (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -76,8 +76,8 @@
   - M6.4 fetch command — DONE (2026-12-20)
   - M6.5 list command + tests — DONE (2026-12-20, 35 tests)
   - M6.6 Close M6 + merge — DONE (2026-12-20, merged to main)
-- M7: End-to-End Testing — NEXT
-- M8: Production Hardening & Handoff — PENDING
+- M7: End-to-End Testing — CLOSED (2026-12-20)
+- M8: Production Hardening & Handoff — NEXT
 
 ## Backup / Git Status
 - Active branch: checkpoint/m1-audit (created 2026-12-20)
@@ -352,6 +352,27 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Patch pattern fixed: patch.object(CLI, ...) instead of string path
 - Deferred: yt-dlp URL support (M7/M8), GitHub PAT setup (manual user action), GitHub Secrets (3 AI keys)
 - Cumulative tests: 43 router + 26 harp + 65 pipeline + 35 cli = 169 tests
+
+
+## M7 Closure Summary (2026-12-20)
+- M7 CLOSED: End-to-End Testing complete (all 169 tests pass)
+- M7.1 Fixtures: 3 synthetic videos (30s/120s/300s) + SRTs (6/20/30 segments)
+  - Videos gitignored (7.5 MB), SRTs tracked (4 KB)
+- M7.2 Real E2E (Groq via .env):
+  - short: 6 cand -> 5 verified -> 1 clip, ai_verified=true, 4.87s
+  - medium: 15 cand -> 8 verified -> 3 clips, ai_verified=true, 23.74s
+  - long: 38 cand -> parse_error (truncated), fell back to heuristic
+- M7.2b Fix: max_tokens=4096 added to openai_compat payload
+  - Long retry: 38 cand -> 26 verified (12 rejected), ai_verified=true
+- M7.3 Failover: groq dead (dead URL) -> gemini alive
+  - Initial: gemini truncated -> added maxOutputTokens=4096
+  - Then: thinkingBudget=0 caused 400 (diagnostic 5-variant test)
+  - Then: removed thinkingConfig, kept responseMimeType=json
+  - Final: ai_verified=true, provider=gemini, 5 verified, 1 rejected
+- M7.4 Regression: 43 router + 26 harp + 65 pipeline + 35 cli = 169/169 pass
+- M7.5 Cleanup: 6 temp dirs removed (~3.5 MB)
+- Key bug fixes: max_tokens (OpenAI-compat), maxOutputTokens+responseMimeType (Gemini)
+- AI verifier debug logging added (stderr on parse error)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
