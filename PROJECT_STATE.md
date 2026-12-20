@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M1 — Audit & Foundation
-**Current Step:** M1.4 — Docs (requirements.txt + README.md) (NEXT)
+**Current Step:** M1.5 — Close M1 (merge checkpoint/m1-audit -> main) (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -50,7 +50,8 @@
   - M1.3 Audit Google Drive structure — DONE (2026-12-20)
   - M1.3b Audit local ENGINE pipeline — DONE (2026-12-20)
   - M1.3c Backup archive ENGINE to repo — DONE (2026-12-20, legacy/engine/, 8 files + README)
-  - M1.4 Docs (requirements.txt + README.md + review .gitignore) — NEXT
+  - M1.4 Docs (requirements.txt + requirements-cloud.txt + README.md + gitignore review) — DONE (2026-12-20)
+  - M1.5 Close M1 (finalize state, merge checkpoint/m1-audit -> main) — NEXT
   - M1.4 Docs (requirements.txt + README) — PENDING
   - M1.5 Close M1 (merge checkpoint -> main) — PENDING
 - M2: AI Router — Design & Skeleton — PENDING
@@ -88,7 +89,7 @@
 - Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
 
 ## Next Steps
-- M1.4: Docs requirements.txt + README.md
+- M1.5: Close M1 — finalize PROJECT_STATE.md, merge checkpoint/m1-audit -> main (requires approval)
   - Review .gitignore coverage
   - Decide: fetch TRANSCRIBE-RESTORASI-002 to local?
   - Investigate VALIDATION/ source (unresolved)

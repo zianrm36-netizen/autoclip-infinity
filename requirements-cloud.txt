@@ -1,0 +1,5 @@
+# AUTOCLIP INFINITY — Cloud workflow dependencies (GitHub Actions)
+# Mirrors pip install steps in .github/workflows/ (documentation reference)
+requests>=2.31.0
+faster-whisper>=1.0.0
+av>=11.0.0
