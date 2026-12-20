@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M1 — Audit & Foundation
-**Current Step:** M1.3 — Audit Google Drive structure (NEXT)
+**Current Step:** M1.4 — Docs (requirements.txt + README.md + review .gitignore) (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -47,7 +47,8 @@
 - M1: Audit & Foundation — IN PROGRESS
   - M1.1 Audit repo + backup checkpoint — DONE (2026-12-20)
   - M1.2 Audit Termux env + Drive connectivity — DONE (2026-12-20)
-  - M1.3 Audit Google Drive structure (PROCESSING/VALIDATION/INPUT/OUTPUT detail) — NEXT
+  - M1.3 Audit Google Drive structure — DONE (2026-12-20)
+  - M1.4 Docs (requirements.txt + README.md + review .gitignore) — NEXT
   - M1.4 Docs (requirements.txt + README) — PENDING
   - M1.5 Close M1 (merge checkpoint -> main) — PENDING
 - M2: AI Router — Design & Skeleton — PENDING
@@ -66,11 +67,24 @@
 - PR: optional (GitHub link available, not created)
 
 ## Next Steps
-- M1.3: Audit Google Drive structure detail
-  - Inspect `PROCESSING` and `VALIDATION` folders (drive-only)
-  - Inspect `autoclip_test.txt` in Drive INPUT
-  - Inspect `TRANSCRIBE-RESTORASI-002` in Drive OUTPUT
-  - Map local vs Drive folder drift
+- M1.4: Create requirements.txt + README.md
+  - Investigate VALIDATION visual pipeline (PDF + JPG) — where does it run?
+  - Review .gitignore coverage
+  - Decide: fetch TRANSCRIBE-RESTORASI-002 to local?
+
+## M1.3 Audit Findings (2026-12-20)
+- PROCESSING/ = empty (placeholder for cloud workflow)
+- VALIDATION/ = validation_visual.pdf (477 KB) + bagian_01-03.jpg (110-160 KB each)
+  - Timestamp 03:22-03:37, Dec 20
+  - Source script/workflow UNKNOWN (not in 6 existing workflows)
+  - Hypothesis: local Termux run or hidden script
+- INPUT/autoclip_test.txt = "AUTOCLIP CLOUD ONLINE" (connectivity marker, not URL)
+- OUTPUT/TRANSCRIBE-RESTORASI-002/TRANSCRIPTION/:
+  - transcript.srt (30.6 KB), transcript.txt (16.2 KB), report.json (127 B)
+  - Timestamp 05:06:37 Dec 20 — Whisper cloud run success
+  - Not yet fetched to local (autoclip_sync.sh not run since)
+- Drive-only: PROCESSING/, VALIDATION/
+- Not-yet-local: OUTPUT/TRANSCRIBE-RESTORASI-002/
 
 ## M1.2 Audit Findings (2026-12-20)
 - Tools: Python 3.14.10, rclone v1.76.1-termux, ffmpeg 9.1, git 2.56.1
