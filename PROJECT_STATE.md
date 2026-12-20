@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** v1.0.0 RELEASED (all M1-M8 CLOSED)
-**Current Step:** Production release — v1.0.0
+**Current Milestone:** M9 — Hybrid Process + Interactive Edit UI (v1.0 CLOSED, M9 IN PROGRESS)
+**Current Step:** M9.2 — Process command (1-command + auto-poll) (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -386,6 +386,33 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Tests: 169/169 pass (43 router + 26 harp + 65 pipeline + 35 cli)
 - Providers: 3 live (Groq, Gemini, OpenRouter)
 - Deferred to v1.1: yt-dlp URL support, monitoring, cloud secrets setup, subtitle burn-in, visual scene detector, multi-language
+
+## M9 — Hybrid Process + Interactive Edit UI (v1.1)
+- M9.1 Split modes (analyze/render/full) + URL support — DONE (2026-12-21)
+  - full_pipeline.py: analyze_only() + render_only() (+15 tests → 473 lines)
+  - workflow: mode input, video_url (yt-dlp), cleanup policy, prune old jobs (319 lines, 15 steps)
+- M9.2 `autoclip process <input>` (1-command, auto-poll, hybrid URL/file) — NEXT
+- M9.3 Interactive edit menu (stdlib) — PENDING
+- M9.4 Cleanup command + policy polish — PENDING
+- M9.5 Tests + docs — PENDING
+- M9.6 Cloud E2E + v1.1 release — PENDING
+
+
+## M9.1 Findings (2026-12-21) — Split Modes + URL Support
+- full_pipeline.py: added analyze_only() + render_only() (473 lines total)
+  - analyze_only: validate -> parse -> story analyze -> AI verify (no render)
+  - render_only: read verified_candidates.json -> render clips
+  - 15 new tests (test_split_modes.py)
+- cloud-full-pipeline.yml rewritten (319 lines, 15 steps):
+  - mode input: full (default, v1.0 compat) / analyze / render
+  - video_url (yt-dlp) OR video_file (Drive) — hybrid input
+  - URL download: input/{job_id}.mp4 (clean filename)
+  - Conditional steps: Whisper skips in render mode, download verified skips in full/analyze
+  - mode-aware output: ANALYSIS/ (analyze) or PIPELINE/ (full/render)
+  - Cleanup: INPUT video deleted after render (unless keep_input=1)
+  - Prune: keep last N OUTPUT jobs (default 5, keep_output_jobs param)
+- Tests: 184 total (43 router + 26 harp + 80 pipeline + 35 cli)
+- v1.0 backward compat: mode=full default = v1.0 behavior
 
 ## Next Steps (v1.1 backlog)
 - GitHub Secrets setup for cloud real execution
