@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M4 — Story Analyzer v3.1 Stabilization (M3 CLOSED)
-**Current Step:** M4.4 — Multi-fixture tests (non-motor, medium, mixed-lang) (NEXT)
+**Current Step:** M4.5 — Close M4 + merge to main (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -187,6 +187,20 @@
 - Version bumped 3.1 -> 3.2
 - Test suite: 18 tests (SrtParser 5, Scoring 5, AnalyzeSegments 4, BuildSequences 2, MainIntegration 1, RealTranscript 1), all pass
 - AI verification deferred to M5.3 (heuristic -> AI verify approach)
+
+
+## M4.4 Findings (2026-12-20) — Anti Over-Fit Verification
+- 3 fixture SRT created (scripts/harp_v3/fixtures/):
+  - cooking_tutorial.srt (non-motor, 10 segments)
+  - tech_review_mixed.srt (Indonesian+English mix, 10 segments)
+  - short_vlog.srt (minimal, 5 segments)
+- 8 fixture tests (test_fixtures.py):
+  - Cooking: all 5 categories populated + complete sequence
+  - Tech mixed: HOOK/REVEAL/PAYOFF/CTA present + >=4 candidates
+  - Short vlog: HOOK+CTA present + >=2 candidates
+- All 8 tests pass -> v3.2 confirmed anti over-fit (works on non-motor content)
+- English-only phrases not matched (acceptable — Indonesian rules only)
+- Total harp tests: 26 (18 unit + 8 fixture), router 43, grand total 69
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
