@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M3 — AI Router: Failover & Observability (M2 CLOSED)
-**Current Step:** M3.4 — Real-world failover live test (NEXT)
+**Current Step:** M3.5 — Health check workflow file (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -64,8 +64,8 @@
   - M3.1 State persistence — DONE (2026-12-20, state.json save/load, 6 tests)
   - M3.2 Daily reset scheduler — DONE (2026-12-20, maybe_daily_reset + 7 tests)
   - M3.3 Log file output — DONE (2026-12-20, set_log_file + config + 6 tests)
-  - M3.4 Real-world failover live test — NEXT
-  - M3.5 Health check workflow — PENDING
+  - M3.4 Real-world failover live test — DONE (2026-12-20, scripts/router_live_failover_test.py, 4/4 PASS)
+  - M3.5 Health check workflow — NEXT
   - M3.6 Close M3 + merge — PENDING
 - M4: Story Analyzer v3.1 Stabilization — PENDING
 - M5: Pipeline Integration — PENDING
@@ -139,6 +139,17 @@
 - core.py __init__: auto set_log_file if config.log_file set
 - Log file is *.log -> already gitignored (never committed)
 - Tests: 43 total (37 + 6 logging), all pass
+
+
+## M3.4 Findings (2026-12-20)
+- scripts/router_live_failover_test.py created — 4 live scenarios (real HTTP, no mocks)
+- T1 all healthy: Groq 712ms OK
+- T2 groq dead URL: ConnectionError -> DEGRADED -> Gemini 871ms OK (cascade works)
+- T3 all down: AllProvidersExhausted with 3 reasons
+- T4 persistence: DEGRADED groq survives router restart via state_path
+- Uses kill_provider() subclass trick (base_url override to 127.0.0.1:1) for fast outage sim
+- Minor cosmetic: call_fail logs provider_status_after before on_failure() — switch event shows correct DEGRADED
+- Tests: 43 unit tests pass + 4 live scenarios PASS
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
