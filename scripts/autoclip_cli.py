@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""AUTOCLIP INFINITY CLI — submit, status, fetch, list cloud pipeline jobs."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import requests
+
+DEFAULT_REPO = "zianrm36-netizen/autoclip-infinity"
+DEFAULT_WORKFLOW = "cloud-full-pipeline.yml"
+DEFAULT_REF = "main"
+DEFAULT_LANGUAGE = "id"
+DRIVE_REMOTE = "gdrive:AUTOCLIP_INFINITY"
+JOBS_FILE = Path.home() / ".autoclip_jobs.json"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_env_file(path: Path | None = None) -> int:
+    """Load .env file into os.environ. Returns count loaded."""
+    path = path or (REPO_ROOT / ".env")
+    if not path.exists():
+        return 0
+    count = 0
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ[k.strip()] = v.strip()
+        count += 1
+    return count
+
+
+def load_jobs() -> dict[str, Any]:
+    """Load jobs from ~/.autoclip_jobs.json. Returns {job_id: job_dict}."""
+    if not JOBS_FILE.exists():
+        return {}
+    try:
+        data = json.loads(JOBS_FILE.read_text())
+        return data if isinstance(data, dict) else {}
+    except (ValueError, OSError):
+        return {}
+
+
+def save_jobs(jobs: dict[str, Any]) -> None:
+    """Atomic save via tmp+replace."""
+    tmp = JOBS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(jobs, indent=2, ensure_ascii=False))
+    tmp.replace(JOBS_FILE)
+
+
+def record_job(job_id: str, **fields: Any) -> dict[str, Any]:
+    """Upsert a job record."""
+    jobs = load_jobs()
+    existing = jobs.get(job_id, {})
+    existing.update(fields)
+    existing["updated_at"] = datetime.now(timezone.utc).isoformat()
+    if "created_at" not in existing:
+        existing["created_at"] = existing["updated_at"]
+    jobs[job_id] = existing
+    save_jobs(jobs)
+    return existing
+
+
+def get_job(job_id: str) -> dict[str, Any] | None:
+    """Retrieve a job record."""
+    jobs = load_jobs()
+    return jobs.get(job_id)
+
+
+def get_config() -> dict[str, str]:
+    """Load config from env. Validates required vars."""
+    token = os.environ.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        raise SystemExit(
+            "ERROR: GITHUB_TOKEN not set. Add to .env (GitHub PAT with 'workflow' scope)."
+        )
+    return {
+        "github_token": token,
+        "github_repo": os.environ.get("GITHUB_REPO", DEFAULT_REPO).strip(),
+        "drive_remote": os.environ.get("DRIVE_REMOTE", DRIVE_REMOTE).strip(),
+    }
+
+
+def _gh_headers(token: str) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def github_trigger_workflow(
+    token: str,
+    repo: str,
+    workflow: str,
+    ref: str,
+    inputs: dict[str, str],
+    timeout_s: float = 30.0,
+) -> tuple[bool, str]:
+    """POST workflow_dispatch. Returns (ok, message)."""
+    url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/dispatches"
+    try:
+        resp = requests.post(
+            url,
+            headers=_gh_headers(token),
+            json={"ref": ref, "inputs": inputs},
+            timeout=timeout_s,
+        )
+    except requests.RequestException as exc:
+        return False, f"network error: {type(exc).__name__}"
+    if resp.status_code in (200, 204):
+        return True, ""
+    return False, f"HTTP {resp.status_code}: {resp.text[:300]}"
+
+
+def github_list_runs(
+    token: str,
+    repo: str,
+    workflow: str,
+    per_page: int = 10,
+    timeout_s: float = 30.0,
+) -> list[dict[str, Any]]:
+    """List recent workflow runs. Returns list of run dicts."""
+    url = f"https://api.github.com/repos/{repo}/actions/workflows/{workflow}/runs"
+    try:
+        resp = requests.get(
+            url,
+            headers=_gh_headers(token),
+            params={"event": "workflow_dispatch", "per_page": per_page},
+            timeout=timeout_s,
+        )
+    except requests.RequestException:
+        return []
+    if resp.status_code != 200:
+        return []
+    try:
+        data = resp.json()
+        return data.get("workflow_runs", []) or []
+    except ValueError:
+        return []
+
+
+def rclone_upload(local_path: Path, drive_target: str) -> tuple[bool, str]:
+    """Upload local file to Drive target. Returns (ok, message)."""
+    if not local_path.exists():
+        return False, f"local file not found: {local_path}"
+    try:
+        result = subprocess.run(
+            ["rclone", "copyto", str(local_path), drive_target],
+            capture_output=True, text=True, timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "rclone upload timeout"
+    except FileNotFoundError:
+        return False, "rclone not found in PATH"
+    if result.returncode != 0:
+        return False, (result.stderr or "unknown rclone error")[:300]
+    return True, ""
+
+
+def rclone_download(drive_source: str, local_dir: Path) -> tuple[bool, str]:
+    """Download from Drive source into local_dir."""
+    local_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        result = subprocess.run(
+            ["rclone", "copy", drive_source, str(local_dir)],
+            capture_output=True, text=True, timeout=300,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "rclone download timeout"
+    except FileNotFoundError:
+        return False, "rclone not found in PATH"
+    if result.returncode != 0:
+        return False, (result.stderr or "unknown rclone error")[:300]
+    return True, ""
+
+
+def _validate_job_id(job_id: str) -> bool:
+    """Validate job_id chars (must match workflow SAFE_ID regex)."""
+    import re
+    return bool(re.match(r"^[A-Za-z0-9._-]+$", job_id))
+
+
+def _generate_job_id() -> str:
+    """Generate unique job ID."""
+    return f"AUTO-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+
+
+def cmd_submit(args) -> int:
+    video_path = Path(args.video).expanduser().resolve()
+    if not video_path.exists():
+        print(f"ERROR: video not found: {video_path}")
+        return 1
+    job_id = args.job_id or _generate_job_id()
+    if not _validate_job_id(job_id):
+        print(f"ERROR: invalid job_id (allowed: A-Za-z0-9._-): {job_id}")
+        return 1
+
+    cfg = get_config()
+
+    drive_input = f"{cfg['drive_remote']}/INPUT/{video_path.name}"
+    print(f"[1/2] Uploading {video_path.name} -> {drive_input}")
+    ok, err = rclone_upload(video_path, drive_input)
+    if not ok:
+        print(f"ERROR: upload failed: {err}")
+        return 1
+    print("  OK: uploaded")
+
+    print(f"[2/2] Triggering {DEFAULT_WORKFLOW} (job_id={job_id})...")
+    inputs = {
+        "job_id": job_id,
+        "video_file": video_path.name,
+        "language": args.language,
+    }
+    ok, err = github_trigger_workflow(
+        cfg["github_token"], cfg["github_repo"], DEFAULT_WORKFLOW, DEFAULT_REF, inputs,
+    )
+    if not ok:
+        print(f"ERROR: trigger failed: {err}")
+        record_job(job_id, video=video_path.name, status="trigger_failed", error=err)
+        return 1
+
+    record_job(
+        job_id,
+        video=video_path.name,
+        language=args.language,
+        status="triggered",
+        drive_output=f"{cfg['drive_remote']}/OUTPUT/{job_id}/PIPELINE",
+    )
+    print(f"  OK: job {job_id} triggered")
+    print(f"\nTrack with: autoclip status {job_id}")
+    print(f"Fetch with: autoclip fetch {job_id}")
+    return 0
+
+
+def cmd_status(args) -> int:
+    cfg = get_config()
+    runs = github_list_runs(
+        cfg["github_token"], cfg["github_repo"], DEFAULT_WORKFLOW, per_page=10
+    )
+
+    if args.job_id:
+        job = get_job(args.job_id)
+        if not job:
+            print(f"No local record for job {args.job_id}")
+        else:
+            print(f"Job: {args.job_id}")
+            print(f"  video: {job.get('video', '?')}")
+            print(f"  status (local): {job.get('status', '?')}")
+            print(f"  triggered_at: {job.get('created_at', '?')[:19]}")
+            if job.get("drive_output"):
+                print(f"  drive_output: {job['drive_output']}")
+
+    print(f"\nRecent GitHub runs ({len(runs)}):")
+    if not runs:
+        print("  (none — or GITHUB_TOKEN invalid)")
+        return 0
+    for r in runs[:5]:
+        run_id = r.get("id", "?")
+        st = r.get("status", "?")
+        conclusion = r.get("conclusion") or "-"
+        created = r.get("created_at", "?")[:19]
+        display = r.get("display_title", "?")
+        print(f"  [{run_id}] {st}/{conclusion}  {created}  {display}")
+    return 0
+
+
+def cmd_fetch(args) -> int:
+    job_id = args.job_id
+    if not _validate_job_id(job_id):
+        print(f"ERROR: invalid job_id: {job_id}")
+        return 1
+
+    cfg = get_config()
+    drive_src = f"{cfg['drive_remote']}/OUTPUT/{job_id}/PIPELINE"
+    if args.output:
+        local_dst = Path(args.output).expanduser().resolve()
+    else:
+        local_dst = (
+            Path.home() / "storage/shared/AUTOCLIP/OUTPUT" / job_id / "PIPELINE"
+        ).resolve()
+
+    print(f"Downloading {drive_src} -> {local_dst}")
+    ok, err = rclone_download(drive_src, local_dst)
+    if not ok:
+        print(f"ERROR: download failed: {err}")
+        return 1
+
+    record_job(job_id, status="fetched", local_output=str(local_dst))
+    print(f"OK: fetched to {local_dst}")
+    return 0
+
+
+def cmd_list(args) -> int:
+    jobs = load_jobs()
+    if not jobs:
+        print("No local jobs recorded yet.")
+        return 0
+    print(f"Local jobs ({len(jobs)}):")
+    for jid, j in sorted(
+        jobs.items(), key=lambda kv: kv[1].get("created_at", ""), reverse=True
+    ):
+        print(
+            f"  {jid}  status={j.get('status', '?')}  "
+            f"video={j.get('video', '?')}  "
+            f"created={j.get('created_at', '?')[:19]}"
+        )
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="autoclip",
+        description="AUTOCLIP INFINITY cloud orchestration CLI",
+    )
+    sub = p.add_subparsers(dest="command", required=True)
+
+    sp = sub.add_parser("submit", help="Upload video + trigger cloud pipeline")
+    sp.add_argument("video", help="Path to local video file")
+    sp.add_argument("--job-id", help="Custom job ID (default: AUTO-YYYYMMDD-HHMMSS)")
+    sp.add_argument("--language", default=DEFAULT_LANGUAGE, help="Whisper language (default: id)")
+    sp.set_defaults(func=cmd_submit)
+
+    st = sub.add_parser("status", help="Check job status + recent GitHub runs")
+    st.add_argument("job_id", nargs="?", help="Job ID (optional)")
+    st.set_defaults(func=cmd_status)
+
+    ft = sub.add_parser("fetch", help="Download pipeline output from Drive")
+    ft.add_argument("job_id", help="Job ID to fetch")
+    ft.add_argument("--output", help="Local output dir override")
+    ft.set_defaults(func=cmd_fetch)
+
+    ls = sub.add_parser("list", help="List local job records")
+    ls.set_defaults(func=cmd_list)
+
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    load_env_file()
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        return args.func(args)
+    except SystemExit as e:
+        return int(e.code) if isinstance(e.code, int) else 1
+    except KeyboardInterrupt:
+        print("\nCancelled.")
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

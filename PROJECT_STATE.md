@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M6 — Cloud Orchestration & Termux Control (M5 CLOSED)
-**Current Step:** M6 — Cloud Orchestration & Termux Control (NEXT)
+**Current Step:** M6.6 — Close M6 + merge to main (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -69,7 +69,13 @@
   - M3.6 Close M3 + merge — DONE (2026-12-20, merged to main)
 - M4: Story Analyzer v3.1 Stabilization — CLOSED (2026-12-20)
 - M5: Pipeline Integration — PENDING
-- M6: Cloud Orchestration & Termux Control — NEXT
+- M6: Cloud Orchestration & Termux Control — IN PROGRESS
+  - M6.1 CLI skeleton + job store — DONE (2026-12-20)
+  - M6.2 submit command — DONE (2026-12-20)
+  - M6.3 status command — DONE (2026-12-20)
+  - M6.4 fetch command — DONE (2026-12-20)
+  - M6.5 list command + tests — DONE (2026-12-20, 35 tests)
+  - M6.6 Close M6 + merge — NEXT
 - M7: End-to-End Testing — PENDING
 - M8: Production Hardening & Handoff — PENDING
 
@@ -309,6 +315,27 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Archive intact: legacy/engine/ (8 scripts + README) on GitHub
 - Test suite: 43 router + 26 harp + 65 pipeline = 134 tests, all pass
 - Secrets pending: GROQ/GEMINI/OPENROUTER_API_KEY in GitHub (workflow ready)
+
+
+## M6.1 Findings (2026-12-20) — AUTOCLIP CLI
+- scripts/autoclip_cli.py (361 lines):
+  - 4 subcommands: submit, status, fetch, list
+  - Env config: GITHUB_TOKEN, GITHUB_REPO, DRIVE_REMOTE
+  - Job store: ~/.autoclip_jobs.json (atomic tmp+replace save)
+  - GitHub API via requests (workflow_dispatch + list runs)
+  - rclone subprocess for upload/download
+  - job_id validation (A-Za-z0-9._-)
+- scripts/test_autoclip_cli.py (~350 lines, 35 tests)
+  - Foundation (env, jobs store, config): 12 tests
+  - Helpers (GitHub API + rclone): 10 tests
+  - Commands (validate, list, submit, fetch, status): 13 tests
+- Patch fix: patch("scripts.autoclip_cli.X") -> patch.object(CLI, "X")
+  - Module identity mismatch (autoclip_cli vs scripts.autoclip_cli)
+  - After fix: zero real network calls during test
+- Side-effect cleanup: v.mp4 (1-byte dummy from broken-patch test) removed from Drive INPUT
+- Usage: python3 scripts/autoclip_cli.py <submit|status|fetch|list> [args]
+- GITHUB_TOKEN needed: PAT classic with 'workflow' scope (for workflow_dispatch)
+- yt-dlp / URL support: deferred to M7/M8
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
