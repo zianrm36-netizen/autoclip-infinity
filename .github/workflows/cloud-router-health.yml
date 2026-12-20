@@ -1,0 +1,71 @@
+name: AUTOCLIP INFINITY ROUTER HEALTH CHECK
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Label for this health check (optional)"
+        required: false
+        default: "HEALTH-001"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  router-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+
+      - name: Verify required secrets
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          missing=""
+          if [ -z "${GROQ_API_KEY:-}" ]; then missing="$missing GROQ_API_KEY"; fi
+          if [ -z "${GEMINI_API_KEY:-}" ]; then missing="$missing GEMINI_API_KEY"; fi
+          if [ -z "${OPENROUTER_API_KEY:-}" ]; then missing="$missing OPENROUTER_API_KEY"; fi
+          if [ -n "$missing" ]; then
+            echo "::error::Missing GitHub Secrets:$missing"
+            echo "Add them at: Settings -> Secrets and variables -> Actions"
+            exit 1
+          fi
+          echo "OK: all 3 required secrets present"
+
+      - name: Run router smoke test (3 providers live)
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AI_ROUTER_LOG_JSON: "1"
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          python scripts/router_smoke.py 2>&1 | tee "logs/router_health_${{ inputs.job_id }}.log"
+
+      - name: Upload health report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: router-health-${{ inputs.job_id }}
+          path: logs/router_health_*.log
+          retention-days: 3
+          if-no-files-found: ignore

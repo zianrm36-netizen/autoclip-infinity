@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M3 — AI Router: Failover & Observability (M2 CLOSED)
-**Current Step:** M3.5 — Health check workflow file (NEXT)
+**Current Step:** M3.6 — Close M3 + merge to main (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -65,8 +65,8 @@
   - M3.2 Daily reset scheduler — DONE (2026-12-20, maybe_daily_reset + 7 tests)
   - M3.3 Log file output — DONE (2026-12-20, set_log_file + config + 6 tests)
   - M3.4 Real-world failover live test — DONE (2026-12-20, scripts/router_live_failover_test.py, 4/4 PASS)
-  - M3.5 Health check workflow — NEXT
-  - M3.6 Close M3 + merge — PENDING
+  - M3.5 Health check workflow — DONE (2026-12-20, cloud-router-health.yml file only, secrets deferred)
+  - M3.6 Close M3 + merge — NEXT
 - M4: Story Analyzer v3.1 Stabilization — PENDING
 - M5: Pipeline Integration — PENDING
 - M6: Cloud Orchestration & Termux Control — PENDING
@@ -150,6 +150,18 @@
 - Uses kill_provider() subclass trick (base_url override to 127.0.0.1:1) for fast outage sim
 - Minor cosmetic: call_fail logs provider_status_after before on_failure() — switch event shows correct DEGRADED
 - Tests: 43 unit tests pass + 4 live scenarios PASS
+
+
+## M3.5 Findings (2026-12-20)
+- scripts/router_smoke.py: env fallback added — works with .env OR process env (GitHub Secrets)
+- .github/workflows/cloud-router-health.yml created (71 lines):
+  - workflow_dispatch manual trigger + job_id input (default HEALTH-001)
+  - checkout + Python 3.11 + pip install -r requirements.txt
+  - verify 3 secrets present (fail fast with ::error:: annotation)
+  - run scripts/router_smoke.py (3 providers live)
+  - upload logs/router_health_{job_id}.log artifact (retention 3d)
+- Secrets NOT set in GitHub yet — file-only, live execution deferred to M6/M7
+- All 6 existing workflows untouched (only new file added)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
