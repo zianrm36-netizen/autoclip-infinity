@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M1 — Audit & Foundation
-**Current Step:** M1.3c — Backup archive ENGINE to repo (NEXT)
+**Current Step:** M1.4 — Docs (requirements.txt + README.md) (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -49,8 +49,8 @@
   - M1.2 Audit Termux env + Drive connectivity — DONE (2026-12-20)
   - M1.3 Audit Google Drive structure — DONE (2026-12-20)
   - M1.3b Audit local ENGINE pipeline — DONE (2026-12-20)
-  - M1.3c Backup archive ENGINE to repo — NEXT
-  - M1.4 Docs (requirements.txt + README.md + review .gitignore) — PENDING
+  - M1.3c Backup archive ENGINE to repo — DONE (2026-12-20, legacy/engine/, 8 files + README)
+  - M1.4 Docs (requirements.txt + README.md + review .gitignore) — NEXT
   - M1.4 Docs (requirements.txt + README) — PENDING
   - M1.5 Close M1 (merge checkpoint -> main) — PENDING
 - M2: AI Router — Design & Skeleton — PENDING
@@ -88,7 +88,6 @@
 - Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
 
 ## Next Steps
-- M1.3c: Backup archive ENGINE/*.py + autoclip.py to repo (legacy/engine/)
 - M1.4: Docs requirements.txt + README.md
   - Review .gitignore coverage
   - Decide: fetch TRANSCRIBE-RESTORASI-002 to local?
