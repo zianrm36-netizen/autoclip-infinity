@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M2 — AI Router: Design & Skeleton (M1 CLOSED)
-**Current Step:** M2.4 — Provider adapters (5 providers) (NEXT)
+**Current Step:** M2.5 — Config & secrets (API keys setup) (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -58,8 +58,8 @@
   - M2.1 Provider inventory — DONE (2026-12-20, docs/PROVIDER_INVENTORY.md)
   - M2.2 Design failover state machine — DONE (2026-12-20, docs/FAILOVER_DESIGN.md)
   - M2.3 Router core implementation — DONE (2026-12-20, router/ package, 12/12 tests)
-  - M2.4 Provider adapters (5 providers) — NEXT
-  - M2.5 Config & secrets — PENDING
+  - M2.4 Provider adapters (5 providers) — DONE (2026-12-20, 5 adapters + registry + tests)
+  - M2.5 Config & secrets — NEXT
 - M3: AI Router — Failover & Observability — PENDING
 - M4: Story Analyzer v3.1 Stabilization — PENDING
 - M5: Pipeline Integration — PENDING
@@ -94,7 +94,15 @@
 - Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
 
 ## Next Steps
-- M2.4: Provider adapters (Groq, Gemini, Cerebras, OpenRouter, HF)
+- M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
+
+## M2.4 Findings (2026-12-20)
+- 5 adapters: Groq, Cerebras, OpenRouter (OpenAI-compat via base), Gemini, HF (custom)
+- registry.py: build_adapters() + build_router()
+- Tests: test_router (12), test_adapters (7), test_integration (6) = 25 total, all pass
+- Full 5-provider cascade verified: 429->500->401->200 (OPEN/DEGRADED/DISABLED/HEALTHY)
+- HF 503 -> model_loading reason -> DEGRADED
+- M2.5 prerequisite: user registers 5 free accounts + keys in .env (Termux) + GitHub Secrets (cloud)
 
 ## M2.3 Findings (2026-12-20)
 - router/ package created (core, state, config, errors, logging_json, adapters/base, adapters/mock)
