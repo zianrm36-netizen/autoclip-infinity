@@ -13,7 +13,7 @@ from .base import AdapterResponse, ProviderAdapter, error_response, ok_response
 class GeminiAdapter(ProviderAdapter):
     name = "gemini"
     base_url = "https://generativelanguage.googleapis.com/v1beta"
-    default_model = "gemini-2.0-flash"
+    default_model = "gemini-3.5-flash-lite"
     api_key_env = "GEMINI_API_KEY"
 
     def call(

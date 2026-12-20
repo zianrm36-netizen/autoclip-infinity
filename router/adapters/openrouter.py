@@ -7,7 +7,7 @@ from .openai_compat import OpenAICompatAdapter
 class OpenRouterAdapter(OpenAICompatAdapter):
     name = "openrouter"
     base_url = "https://openrouter.ai/api/v1"
-    default_model = "meta-llama/llama-3.1-8b-instruct:free"
+    default_model = "openrouter/free"
     api_key_env = "OPENROUTER_API_KEY"
     extra_headers = {
         "HTTP-Referer": "https://github.com/zianrm36-netizen/autoclip-infinity",

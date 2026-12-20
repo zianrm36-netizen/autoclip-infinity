@@ -98,7 +98,7 @@ class TestRouterT7toT12(unittest.TestCase):
         self.assertEqual(len(m2.calls), 0)
 
     def test_T9_all_exhausted(self):
-        order = ["groq", "gemini", "cerebras", "openrouter", "hf"]
+        order = ["groq", "gemini", "openrouter"]
         adapters = {
             name: MockAdapter(name, [error_response(429, "quota", retry_after_s=60.0)])
             for name in order
@@ -106,7 +106,7 @@ class TestRouterT7toT12(unittest.TestCase):
         r = mk_router(order, adapters)
         with self.assertRaises(AllProvidersExhausted) as ctx:
             r.route_call([{"role": "user", "content": "hi"}])
-        self.assertEqual(len(ctx.exception.reasons), 5)
+        self.assertEqual(len(ctx.exception.reasons), 3)
 
     def test_T10_cooldown_expiry(self):
         import time

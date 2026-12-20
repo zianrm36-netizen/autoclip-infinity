@@ -30,15 +30,15 @@ def route_by_url(routes):
 
 
 class TestIntegrationFullChain(unittest.TestCase):
-    ALL_FOUR = ["groq", "gemini", "openrouter", "hf"]
+    ALL_THREE = ["groq", "gemini", "openrouter"]
 
-    def test_registry_builds_all_four(self):
-        self.assertEqual(len(ADAPTER_CLASSES), 4)
+    def test_registry_builds_all_three(self):
+        self.assertEqual(len(ADAPTER_CLASSES), 3)
         adapters = build_adapters()
-        self.assertEqual(set(adapters.keys()), set(self.ALL_FOUR))
+        self.assertEqual(set(adapters.keys()), set(self.ALL_THREE))
 
     def test_first_provider_ok_short_circuit(self):
-        r = build_router(order=self.ALL_FOUR)
+        r = build_router(order=self.ALL_THREE)
         with patch("requests.post") as post:
             post.return_value = mk_resp(200, {
                 "choices": [{"message": {"content": "from_groq"}}]
@@ -49,7 +49,7 @@ class TestIntegrationFullChain(unittest.TestCase):
             self.assertEqual(post.call_count, 1)
             self.assertIn("api.groq.com", post.call_args[0][0])
             self.assertEqual(r.states["groq"].status.value, "HEALTHY")
-            for other in ["gemini", "openrouter", "hf"]:
+            for other in ["gemini", "openrouter"]:
                 self.assertEqual(r.states[other].status.value, "HEALTHY")
 
     def test_cascade_groq_to_gemini(self):
@@ -67,9 +67,9 @@ class TestIntegrationFullChain(unittest.TestCase):
             self.assertEqual(r.states["groq"].status.value, "OPEN")
             self.assertEqual(r.states["groq"].quota_hits_today, 1)
 
-    def test_four_provider_full_cascade(self):
-        """groq 429, gemini 500, openrouter 200, hf untouched."""
-        r = build_router(order=self.ALL_FOUR)
+    def test_three_provider_full_cascade(self):
+        """groq 429, gemini 500, openrouter 200."""
+        r = build_router(order=self.ALL_THREE)
         with patch("requests.post") as post:
             post.side_effect = route_by_url({
                 "api.groq.com": mk_resp(429, headers={"Retry-After": "60"}),
@@ -84,28 +84,16 @@ class TestIntegrationFullChain(unittest.TestCase):
             self.assertEqual(r.states["groq"].status.value, "OPEN")
             self.assertEqual(r.states["gemini"].status.value, "DEGRADED")
             self.assertEqual(r.states["openrouter"].status.value, "HEALTHY")
-            self.assertEqual(r.states["hf"].status.value, "HEALTHY")
 
-    def test_all_four_fail_exhausted(self):
-        r = build_router(order=self.ALL_FOUR)
+    def test_all_three_fail_exhausted(self):
+        r = build_router(order=self.ALL_THREE)
         with patch("requests.post") as post:
             post.side_effect = route_by_url({
                 "api.groq.com": mk_resp(429, headers={"Retry-After": "60"}),
                 "generativelanguage.googleapis.com": mk_resp(429, headers={"Retry-After": "60"}),
                 "openrouter.ai": mk_resp(429, headers={"Retry-After": "60"}),
-                "api-inference.huggingface.co": mk_resp(429, headers={"Retry-After": "60"}),
             })
             from router import AllProvidersExhausted
             with self.assertRaises(AllProvidersExhausted) as ctx:
                 r.route_call([{"role": "user", "content": "hi"}])
-            self.assertEqual(len(ctx.exception.reasons), 4)
-
-    def test_hf_503_model_loading_triggers_switch(self):
-        r = build_router(order=["hf"])
-        with patch("requests.post") as post:
-            post.return_value = mk_resp(503)
-            from router import AllProvidersExhausted
-            with self.assertRaises(AllProvidersExhausted):
-                r.route_call([{"role": "user", "content": "hi"}])
-            self.assertEqual(r.states["hf"].status.value, "DEGRADED")
-            self.assertIn("model_loading", r.states["hf"].last_error)
+            self.assertEqual(len(ctx.exception.reasons), 3)

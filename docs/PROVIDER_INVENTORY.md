@@ -10,7 +10,6 @@
 1. Groq                   — fastest, tight RPM
 2. Google Gemini API      — big daily quota, large context
 3. OpenRouter             — many :free models
-4. Hugging Face Inference — monthly credits, last resort
 
 ## Failover Strategy (summary; detail in M2.2)
 
@@ -24,7 +23,7 @@
 ## Free Tier Reality Check
 
 No provider offers "unlimited + free + fast". All have limits.
-Router's value = combined quotas across 4 providers (effective near-unlimited for AUTOCLIP volume).
+Router's value = combined quotas across 3 providers (effective near-unlimited for AUTOCLIP volume).
 Quotas below are APPROXIMATE — verify at each provider console after signup.
 
 ## Provider Details (verify at signup)
@@ -56,15 +55,6 @@ Quotas below are APPROXIMATE — verify at each provider console after signup.
 - Failover triggers: 429, 402 (credits), 5xx, timeout
 - OpenAI-compatible endpoint; optional headers HTTP-Referer, X-Title
 
-### 4. Hugging Face Inference (LAST RESORT)
-- Base URL: https://api-inference.huggingface.co/models
-- Auth: HF token (Bearer), env: HF_API_TOKEN
-- Free tier notes (approx): monthly free credits, rate-limited
-- Good free models: small instruct models available via Inference API
-- Speed: variable / slower
-- Failover triggers: 429, 503 (model loading), 5xx, timeout
-- Not OpenAI-compatible — custom JSON payload per model
-
 ## Error Code Matrix (for M2.2 state machine)
 
 | HTTP | Meaning | Action |
@@ -88,7 +78,6 @@ Quotas below are APPROXIMATE — verify at each provider console after signup.
   - GROQ_API_KEY
   - GEMINI_API_KEY
   - OPENROUTER_API_KEY
-  - HF_API_TOKEN
 - Never commit real keys. .env.example may be added later (safe template).
 
 ## Signup Checklist (user action, before M2.5)
@@ -96,7 +85,6 @@ Quotas below are APPROXIMATE — verify at each provider console after signup.
 - [ ] Groq: console.groq.com -> API Keys -> create
 - [ ] Gemini: aistudio.google.com -> Get API key
 - [ ] OpenRouter: openrouter.ai -> Keys
-- [ ] Hugging Face: huggingface.co -> Settings -> Access Tokens (read)
 
 Note: verify quotas & available free models at each console after signup.
 Update this file if reality differs from estimates.

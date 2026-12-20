@@ -18,9 +18,9 @@ def mk_resp(status, data=None, headers=None):
 class TestOpenAICompatAdapters(unittest.TestCase):
     ADAPTERS = [
         (GroqAdapter, "https://api.groq.com/openai/v1/chat/completions",
-         "llama-3.1-8b-instant", "GROQ_API_KEY"),
+         "openai/gpt-oss-20b", "GROQ_API_KEY"),
         (OpenRouterAdapter, "https://openrouter.ai/api/v1/chat/completions",
-         "meta-llama/llama-3.1-8b-instruct:free", "OPENROUTER_API_KEY"),
+         "openrouter/free", "OPENROUTER_API_KEY"),
     ]
 
     def test_200_ok_for_all(self):

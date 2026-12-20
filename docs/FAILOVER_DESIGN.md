@@ -7,7 +7,7 @@
 
 ## Goals
 
-- Automatic failover across 4 free providers (Groq -> Gemini -> OpenRouter -> HF)
+- Automatic failover across 3 free providers (Groq -> Gemini -> OpenRouter)
 - Zero-cost: no paid fallback; if all providers exhausted, fail cleanly with clear error
 - Deterministic: same input + same provider state -> same routing decision
 - Observable: every switch logged as JSON (provider, reason, latency, http_status)
@@ -109,7 +109,7 @@ Fields per log entry:
 
 - ts              : ISO8601 UTC string
 - event           : "call_start" | "call_ok" | "call_fail" | "switch" | "disable" | "cooldown" | "fatal"
-- provider        : str  ("groq" | "gemini" | "openrouter" | "hf")
+- provider        : str  ("groq" | "gemini" | "openrouter")
 - attempt         : int  (0-based within provider)
 - http_status     : int  | null
 - latency_ms      : int
@@ -125,8 +125,8 @@ Invariant: NEVER log full API keys or full prompts. Log prompt length only.
 
 Env vars (loaded via os.environ, .env optional in Termux):
 
-- GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, HF_API_TOKEN
-- AI_ROUTER_ORDER        : comma list, default "groq,gemini,openrouter,hf"
+- GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY
+- AI_ROUTER_ORDER        : comma list, default "groq,gemini,openrouter"
 - AI_ROUTER_MAX_RETRIES  : int, default 1
 - AI_ROUTER_TIMEOUT_S    : float, default 20
 - AI_ROUTER_LOG_JSON     : "1" to force JSON logs, "0" for human, default "1"
@@ -143,7 +143,7 @@ T5 500 server error  : Groq 500 -> DEGRADED, switch, succeeds
 T6 timeout           : Groq timeout -> retry once, timeout again -> switch, succeeds
 T7 401 auth fail     : Groq 401 -> DISABLED, switch, succeeds (Groq skipped on next call)
 T8 400 bad request   : Groq 400 -> FATAL, no retry, no switch
-T9 all exhausted     : all 5 fail 429 -> AllProvidersExhausted, error message lists 5 reasons
+T9 all exhausted     : all 3 fail 429 -> AllProvidersExhausted, error message lists 3 reasons
 T10 cooldown expiry  : Groq OPEN 60s -> after 60s, next call tries Groq again
 T11 circuit breaker  : Groq DEGRADED 3x in a row -> OPEN 60s (not tried until cooldown)
 T12 daily reset      : after UTC midnight, quota_hits reset, OPEN quota providers reopened
