@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
-from router.adapters import CerebrasAdapter, GroqAdapter, OpenRouterAdapter
+from router.adapters import GroqAdapter, OpenRouterAdapter
 
 
 def mk_resp(status, data=None, headers=None):
@@ -19,8 +19,6 @@ class TestOpenAICompatAdapters(unittest.TestCase):
     ADAPTERS = [
         (GroqAdapter, "https://api.groq.com/openai/v1/chat/completions",
          "llama-3.1-8b-instant", "GROQ_API_KEY"),
-        (CerebrasAdapter, "https://api.cerebras.ai/v1/chat/completions",
-         "llama3.1-8b", "CEREBRAS_API_KEY"),
         (OpenRouterAdapter, "https://openrouter.ai/api/v1/chat/completions",
          "meta-llama/llama-3.1-8b-instruct:free", "OPENROUTER_API_KEY"),
     ]

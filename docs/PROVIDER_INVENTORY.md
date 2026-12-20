@@ -9,9 +9,8 @@
 
 1. Groq                   — fastest, tight RPM
 2. Google Gemini API      — big daily quota, large context
-3. Cerebras               — very fast, separate daily quota
-4. OpenRouter             — many :free models
-5. Hugging Face Inference — monthly credits, last resort
+3. OpenRouter             — many :free models
+4. Hugging Face Inference — monthly credits, last resort
 
 ## Failover Strategy (summary; detail in M2.2)
 
@@ -25,7 +24,7 @@
 ## Free Tier Reality Check
 
 No provider offers "unlimited + free + fast". All have limits.
-Router's value = combined quotas across 5 providers (effective near-unlimited for AUTOCLIP volume).
+Router's value = combined quotas across 4 providers (effective near-unlimited for AUTOCLIP volume).
 Quotas below are APPROXIMATE — verify at each provider console after signup.
 
 ## Provider Details (verify at signup)
@@ -48,16 +47,7 @@ Quotas below are APPROXIMATE — verify at each provider console after signup.
 - Failover triggers: 429 (RESOURCE_EXHAUSTED), 5xx, timeout
 - Not OpenAI-compatible — adapter needed (generateContent)
 
-### 3. Cerebras (FALLBACK 2)
-- Base URL: https://api.cerebras.ai/v1
-- Auth: API key (Bearer), env: CEREBRAS_API_KEY
-- Free tier notes (approx): daily quota, very fast inference (WSE)
-- Good free models: llama3.1-8b, llama-3.3-70b (availability varies)
-- Speed: very fast
-- Failover triggers: 429, 5xx, timeout
-- OpenAI-compatible chat completions endpoint
-
-### 4. OpenRouter (FALLBACK 3)
+### 3. OpenRouter (FALLBACK 2)
 - Base URL: https://openrouter.ai/api/v1
 - Auth: API key (Bearer), env: OPENROUTER_API_KEY
 - Free tier notes (approx): ~20 RPM, ~50-1000 RPD depending on :free model
@@ -66,7 +56,7 @@ Quotas below are APPROXIMATE — verify at each provider console after signup.
 - Failover triggers: 429, 402 (credits), 5xx, timeout
 - OpenAI-compatible endpoint; optional headers HTTP-Referer, X-Title
 
-### 5. Hugging Face Inference (LAST RESORT)
+### 4. Hugging Face Inference (LAST RESORT)
 - Base URL: https://api-inference.huggingface.co/models
 - Auth: HF token (Bearer), env: HF_API_TOKEN
 - Free tier notes (approx): monthly free credits, rate-limited
@@ -97,7 +87,6 @@ Quotas below are APPROXIMATE — verify at each provider console after signup.
 - Naming:
   - GROQ_API_KEY
   - GEMINI_API_KEY
-  - CEREBRAS_API_KEY
   - OPENROUTER_API_KEY
   - HF_API_TOKEN
 - Never commit real keys. .env.example may be added later (safe template).
@@ -106,7 +95,6 @@ Quotas below are APPROXIMATE — verify at each provider console after signup.
 
 - [ ] Groq: console.groq.com -> API Keys -> create
 - [ ] Gemini: aistudio.google.com -> Get API key
-- [ ] Cerebras: cloud.cerebras.ai -> API Keys
 - [ ] OpenRouter: openrouter.ai -> Keys
 - [ ] Hugging Face: huggingface.co -> Settings -> Access Tokens (read)
 

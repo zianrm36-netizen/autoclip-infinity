@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 from .base import ProviderAdapter
-from .cerebras import CerebrasAdapter
 from .gemini import GeminiAdapter
 from .groq import GroqAdapter
 from .hf import HFAdapter
@@ -11,7 +10,6 @@ from .openrouter import OpenRouterAdapter
 ADAPTER_CLASSES: dict[str, type[ProviderAdapter]] = {
     "groq": GroqAdapter,
     "gemini": GeminiAdapter,
-    "cerebras": CerebrasAdapter,
     "openrouter": OpenRouterAdapter,
     "hf": HFAdapter,
 }

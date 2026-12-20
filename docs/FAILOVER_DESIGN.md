@@ -7,7 +7,7 @@
 
 ## Goals
 
-- Automatic failover across 5 free providers (Groq -> Gemini -> Cerebras -> OpenRouter -> HF)
+- Automatic failover across 4 free providers (Groq -> Gemini -> OpenRouter -> HF)
 - Zero-cost: no paid fallback; if all providers exhausted, fail cleanly with clear error
 - Deterministic: same input + same provider state -> same routing decision
 - Observable: every switch logged as JSON (provider, reason, latency, http_status)
@@ -109,7 +109,7 @@ Fields per log entry:
 
 - ts              : ISO8601 UTC string
 - event           : "call_start" | "call_ok" | "call_fail" | "switch" | "disable" | "cooldown" | "fatal"
-- provider        : str  ("groq" | "gemini" | "cerebras" | "openrouter" | "hf")
+- provider        : str  ("groq" | "gemini" | "openrouter" | "hf")
 - attempt         : int  (0-based within provider)
 - http_status     : int  | null
 - latency_ms      : int
@@ -125,8 +125,8 @@ Invariant: NEVER log full API keys or full prompts. Log prompt length only.
 
 Env vars (loaded via os.environ, .env optional in Termux):
 
-- GROQ_API_KEY, GEMINI_API_KEY, CEREBRAS_API_KEY, OPENROUTER_API_KEY, HF_API_TOKEN
-- AI_ROUTER_ORDER        : comma list, default "groq,gemini,cerebras,openrouter,hf"
+- GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, HF_API_TOKEN
+- AI_ROUTER_ORDER        : comma list, default "groq,gemini,openrouter,hf"
 - AI_ROUTER_MAX_RETRIES  : int, default 1
 - AI_ROUTER_TIMEOUT_S    : float, default 20
 - AI_ROUTER_LOG_JSON     : "1" to force JSON logs, "0" for human, default "1"

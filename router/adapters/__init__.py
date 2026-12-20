@@ -1,6 +1,5 @@
 """Provider adapters."""
 from .base import AdapterResponse, ProviderAdapter, error_response, ok_response
-from .cerebras import CerebrasAdapter
 from .gemini import GeminiAdapter
 from .groq import GroqAdapter
 from .hf import HFAdapter
@@ -13,7 +12,6 @@ __all__ = [
     "ProviderAdapter",
     "MockAdapter",
     "GroqAdapter",
-    "CerebrasAdapter",
     "OpenRouterAdapter",
     "GeminiAdapter",
     "HFAdapter",

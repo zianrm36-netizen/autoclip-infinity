@@ -97,12 +97,12 @@
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
 
 ## M2.4 Findings (2026-12-20)
-- 5 adapters: Groq, Cerebras, OpenRouter (OpenAI-compat via base), Gemini, HF (custom)
+- 4 adapters: Groq, OpenRouter (OpenAI-compat via base), Gemini, HF (custom) — Cerebras removed
 - registry.py: build_adapters() + build_router()
 - Tests: test_router (12), test_adapters (7), test_integration (6) = 25 total, all pass
-- Full 5-provider cascade verified: 429->500->401->200 (OPEN/DEGRADED/DISABLED/HEALTHY)
+- Full 4-provider cascade verified: 429->500->401->200 (OPEN/DEGRADED/DISABLED/HEALTHY)
 - HF 503 -> model_loading reason -> DEGRADED
-- M2.5 prerequisite: user registers 5 free accounts + keys in .env (Termux) + GitHub Secrets (cloud)
+- M2.5 prerequisite: user registers 4 free accounts + keys in .env (Termux) + GitHub Secrets (cloud)
 
 ## M2.3 Findings (2026-12-20)
 - router/ package created (core, state, config, errors, logging_json, adapters/base, adapters/mock)
@@ -124,9 +124,9 @@
 
 ## M2.1 Findings (2026-12-20)
 - docs/PROVIDER_INVENTORY.md created (114 lines)
-- 5 providers ranked: Groq -> Gemini -> Cerebras -> OpenRouter -> HF Inference
+- 4 providers ranked: Groq -> Gemini -> OpenRouter -> HF Inference (Cerebras dropped — requires payment)
 - Error code matrix defined (input for M2.2 state machine)
-- Env var naming: GROQ_API_KEY, GEMINI_API_KEY, CEREBRAS_API_KEY, OPENROUTER_API_KEY, HF_API_TOKEN
+- Env var naming: GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, HF_API_TOKEN
 - Signup checklist ready (user manual action before M2.5)
 - Reality check documented: no provider is unlimited+free+fast; router combines quotas
   - Review .gitignore coverage
