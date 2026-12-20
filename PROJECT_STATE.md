@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
-**Current Step:** M5.5 — Unified workflow (NEXT)
+**Current Step:** M5.6 — Smoke test (manual workflow dispatch) (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -254,6 +254,26 @@
 - Pipeline tests total: 65 (20 renderer + 28 ai_verifier + 17 full_pipeline)
 - Grand total: 43 router + 26 harp + 65 pipeline = 134 tests
 - Report JSON structure: OUTPUT_DIR/{story_candidates, verified_candidates, clips/, pipeline_report}.json
+
+
+## M5.5 Findings (2026-12-20) — Unified Workflow
+- .github/workflows/cloud-full-pipeline.yml (215 lines, 11 steps):
+  1. Checkout repo
+  2. Python 3.11 setup
+  3. apt install ffmpeg rclone
+  4. pip install faster-whisper av requests
+  5. Configure Drive via RCLONE_CONFIG_CONTENT
+  6. Download video from Drive INPUT (basename validation)
+  7. Extract audio 16kHz mono wav
+  8. Whisper large-v3-turbo -> transcript.srt + .txt + whisper_report.json
+  9. Run pipeline (conditional router build if keys present, else heuristic-only)
+  10. Upload out/PIPELINE -> Drive OUTPUT/{job_id}/PIPELINE
+  11. Upload artifact (retention 7d)
+- Bug fixed during build: 'from router import build_router' -> 'from router.adapters import build_router'
+- Secrets needed: RCLONE_CONFIG_CONTENT (existing) + GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY (pending)
+- Graceful fallback: no keys -> router=None -> heuristic-only (ai_verified=False)
+- Output structure: OUTPUT/{job_id}/PIPELINE/{transcript.srt, transcript.txt, whisper_report.json, story_candidates.json, verified_candidates.json, pipeline_report.json, clips/*.mp4}
+- Workflow not yet executed (secrets pending) — M5.6 smoke test will need secrets setup
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)

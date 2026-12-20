@@ -1,0 +1,215 @@
+name: AUTOCLIP INFINITY FULL PIPELINE
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "Unique processing job ID"
+        required: true
+        default: "PIPELINE-001"
+        type: string
+      video_file:
+        description: "Exact video filename in Google Drive INPUT"
+        required: true
+        type: string
+      language:
+        description: "Whisper language code"
+        required: true
+        default: "id"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  full-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install system dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg rclone
+
+      - name: Install Python dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install --upgrade faster-whisper av requests
+
+      - name: Configure Google Drive
+        env:
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONFIG_CONTENT"
+          mkdir -p "$HOME/.config/rclone"
+          chmod 700 "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+          rclone listremotes
+
+      - name: Download source video
+        env:
+          VIDEO_FILE: ${{ inputs.video_file }}
+        run: |
+          set -euo pipefail
+          if [ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]; then
+            echo "Only a filename is allowed."
+            exit 1
+          fi
+          mkdir -p input out/PIPELINE
+          rclone copyto \
+            "gdrive:AUTOCLIP_INFINITY/INPUT/$VIDEO_FILE" \
+            "input/$VIDEO_FILE"
+          echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
+
+      - name: Extract audio
+        run: |
+          set -euo pipefail
+          ffmpeg -y -i "$VIDEO_PATH" \
+            -vn -ac 1 -ar 16000 \
+            -c:a pcm_s16le input/audio.wav
+
+      - name: Transcribe with Whisper Large v3 Turbo
+        env:
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import json
+          from pathlib import Path
+          from faster_whisper import WhisperModel
+
+          def stamp(seconds):
+              ms = round(seconds * 1000)
+              hours, ms = divmod(ms, 3600000)
+              minutes, ms = divmod(ms, 60000)
+              secs, ms = divmod(ms, 1000)
+              return f"{hours:02}:{minutes:02}:{secs:02},{ms:03}"
+
+          print("Loading Whisper Large v3 Turbo on CPU...")
+          model = WhisperModel(
+              "large-v3-turbo",
+              device="cpu",
+              compute_type="int8",
+              cpu_threads=4,
+              num_workers=1,
+          )
+          segments, info = model.transcribe(
+              "input/audio.wav",
+              language=os.environ["LANGUAGE"],
+              beam_size=5,
+              vad_filter=True,
+              condition_on_previous_text=True,
+          )
+          segments = list(segments)
+
+          srt = []
+          transcript = []
+          for i, seg in enumerate(segments, 1):
+              text = seg.text.strip()
+              if not text:
+                  continue
+              srt.extend([str(i), f"{stamp(seg.start)} --> {stamp(seg.end)}", text, ""])
+              transcript.append(text)
+
+          Path("out/PIPELINE/transcript.srt").write_text("\n".join(srt), encoding="utf-8")
+          Path("out/PIPELINE/transcript.txt").write_text("\n".join(transcript), encoding="utf-8")
+
+          report = {
+              "model": "large-v3-turbo",
+              "language": info.language,
+              "language_probability": info.language_probability,
+              "segment_count": len(segments),
+              "status": "success",
+          }
+          Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+          print(json.dumps(report, indent=2))
+          PY
+
+      - name: Run full pipeline
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, os.getcwd())
+          sys.path.insert(0, str(Path("scripts/pipeline").resolve()))
+
+          from full_pipeline import run_pipeline
+
+          # Build router only if at least one provider key is present
+          present = []
+          key_map = {
+              "groq": "GROQ_API_KEY",
+              "gemini": "GEMINI_API_KEY",
+              "openrouter": "OPENROUTER_API_KEY",
+          }
+          for name, env_var in key_map.items():
+              if os.environ.get(env_var, "").strip():
+                  present.append(name)
+
+          router = None
+          if present:
+              from router.adapters import build_router
+              router = build_router(order=present)
+              print(f"Router built with providers: {present}")
+          else:
+              print("No provider keys present — heuristic-only mode")
+
+          video_path = Path(os.environ["VIDEO_PATH"])
+          transcript_path = Path("out/PIPELINE/transcript.srt")
+          output_dir = Path("out/PIPELINE")
+          job_id = os.environ.get("JOB_ID", "PIPELINE-001")
+
+          report = run_pipeline(
+              video_path=video_path,
+              transcript_srt_path=transcript_path,
+              output_dir=output_dir,
+              router=router,
+              job_id=job_id,
+          )
+          print("Pipeline status:", report["status"])
+          print("Counts:", report["counts"])
+          print("AI verified:", report.get("ai_verified"))
+          print("Fallback reason:", report.get("fallback_reason"))
+          PY
+
+      - name: Upload PIPELINE output to Google Drive
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          SAFE_ID="$(printf '%s' "$JOB_ID" | tr -cd 'A-Za-z0-9._-')"
+          test -n "$SAFE_ID"
+          DEST="gdrive:AUTOCLIP_INFINITY/OUTPUT/$SAFE_ID/PIPELINE"
+          rclone copy out/PIPELINE "$DEST" --stats 10s
+          echo "Uploaded files:"
+          rclone lsf "$DEST" --recursive
+
+      - name: Save cloud artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoclip-full-pipeline-result
+          path: out/PIPELINE/
+          retention-days: 7
