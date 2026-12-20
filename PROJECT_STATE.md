@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
-**Current Step:** M5.3 — AI verification layer (NEXT)
+**Current Step:** M5.4 — Pipeline orchestrator (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -227,6 +227,19 @@
 - Total tests: 43 router + 26 harp + 20 pipeline = 89
 - Simplified v1: no subtitle burn-in (per M5 decision)
 - Output naming: {CATEGORY}_{index:02d}_{start}s.mp4
+
+
+## M5.3 Findings (2026-12-20) — AI Verification Layer
+- scripts/pipeline/ai_verifier.py (181 lines):
+  - build_prompt: single batch prompt, 5 categories + candidate list + JSON schema
+  - parse_response: strips markdown fences, extracts JSON, validates results field
+  - verify_candidates: calls router.route_call once (batch), filter verified && confidence >= 7
+  - fallback: router error / fail / empty / parse error -> heuristic-only (ai_verified=false)
+  - tracks ai_provider_used via states last_success_ts
+- 28 tests (build_prompt 4, parse_response 10, verify_candidates 13, integration 1)
+- Pipeline tests total: 48 (20 renderer + 28 ai_verifier)
+- Grand total: 43 router + 26 harp + 48 pipeline = 117 tests
+- Batch 1-call approach: quota-efficient (1 call/video vs 20 per-candidate)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)

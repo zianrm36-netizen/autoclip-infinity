@@ -1,0 +1,263 @@
+#!/usr/bin/env python3
+"""Tests for ai_verifier (M5.3)."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(THIS_DIR))
+
+import ai_verifier as V
+
+
+def mk_cand(cat="HOOK", text="test text", score=35, start=10.0, end=12.0):
+    return {
+        "category": cat,
+        "start_seconds": start,
+        "end_seconds": end,
+        "rule_score": score,
+        "evidence": text,
+    }
+
+
+class TestBuildPrompt(unittest.TestCase):
+    def test_includes_all_categories(self):
+        p = V.build_prompt([mk_cand()])
+        for cat in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF", "CTA"):
+            self.assertIn(cat, p)
+
+    def test_includes_candidate_index_and_text(self):
+        p = V.build_prompt([
+            mk_cand("HOOK", "first candidate text"),
+            mk_cand("PAYOFF", "second candidate text"),
+        ])
+        self.assertIn("[0] HOOK", p)
+        self.assertIn("first candidate text", p)
+        self.assertIn("[1] PAYOFF", p)
+        self.assertIn("second candidate text", p)
+
+    def test_truncates_long_evidence(self):
+        long_text = "x" * 500
+        p = V.build_prompt([mk_cand("HOOK", long_text)])
+        self.assertNotIn("x" * 300, p)
+        self.assertIn("x" * V.EVIDENCE_MAX_CHARS, p)
+
+    def test_includes_json_format_example(self):
+        p = V.build_prompt([mk_cand()])
+        self.assertIn('"results"', p)
+        self.assertIn('"verified"', p)
+        self.assertIn('"confidence"', p)
+
+
+class TestParseResponse(unittest.TestCase):
+    def test_valid_response(self):
+        text = '{"results":[{"index":0,"verified":true,"confidence":9,"reason":"clear hook"}]}'
+        parsed = V.parse_response(text)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["verified"], True)
+        self.assertEqual(parsed[0]["confidence"], 9)
+        self.assertEqual(parsed[0]["reason"], "clear hook")
+
+    def test_multiple_entries(self):
+        text = '{"results":[{"index":0,"verified":true,"confidence":8,"reason":"ok"},{"index":1,"verified":false,"confidence":3,"reason":"not hook"}]}'
+        parsed = V.parse_response(text)
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[1]["verified"], False)
+        self.assertEqual(parsed[1]["confidence"], 3)
+
+    def test_markdown_fences_stripped(self):
+        text = '```json\n{"results":[{"index":0,"verified":true,"confidence":8,"reason":"ok"}]}\n```'
+        parsed = V.parse_response(text)
+        self.assertEqual(len(parsed), 1)
+
+    def test_extra_prose_around_json(self):
+        text = 'Here is my analysis:\n{"results":[{"index":0,"verified":true,"confidence":7,"reason":"ok"}]}\nHope this helps.'
+        parsed = V.parse_response(text)
+        self.assertEqual(len(parsed), 1)
+
+    def test_empty_raises(self):
+        with self.assertRaises(ValueError):
+            V.parse_response("")
+        with self.assertRaises(ValueError):
+            V.parse_response("   ")
+
+    def test_no_json_raises(self):
+        with self.assertRaises(ValueError):
+            V.parse_response("just plain text no json here")
+
+    def test_malformed_json_raises(self):
+        with self.assertRaises(ValueError):
+            V.parse_response('{"results": [invalid')
+
+    def test_missing_results_field_raises(self):
+        with self.assertRaises(ValueError):
+            V.parse_response('{"other": []}')
+
+    def test_skips_entries_without_index(self):
+        text = '{"results":[{"verified":true,"confidence":8},{"index":1,"verified":true,"confidence":8,"reason":"ok"}]}'
+        parsed = V.parse_response(text)
+        self.assertEqual(len(parsed), 1)
+        self.assertIn(1, parsed)
+
+    def test_invalid_confidence_defaults_to_zero(self):
+        text = '{"results":[{"index":0,"verified":true,"confidence":"not_a_number","reason":"ok"}]}'
+        parsed = V.parse_response(text)
+        self.assertEqual(parsed[0]["confidence"], 0)
+
+
+class FakeState:
+    def __init__(self, last_success_ts=0.0):
+        self.last_success_ts = last_success_ts
+
+
+class FakeResponse:
+    def __init__(self, ok=True, content="", reason=""):
+        self.ok = ok
+        self.content = content
+        self.reason = reason
+
+
+class FakeRouter:
+    def __init__(self, response=None, raise_exc=None, states=None):
+        self.response = response
+        self.raise_exc = raise_exc
+        self.states = states or {}
+        self.calls = []
+
+    def route_call(self, messages, model_hint=None):
+        self.calls.append(messages)
+        if self.raise_exc:
+            raise self.raise_exc
+        return self.response
+
+
+class TestVerifyCandidates(unittest.TestCase):
+    def test_empty_candidates(self):
+        result = V.verify_candidates([], FakeRouter())
+        self.assertTrue(result["ai_verified"])
+        self.assertEqual(result["candidates_before"], 0)
+        self.assertEqual(result["candidates_after"], 0)
+
+    def test_happy_path_all_verified(self):
+        cands = [mk_cand("HOOK", "t1"), mk_cand("PAYOFF", "t2")]
+        content = '{"results":[{"index":0,"verified":true,"confidence":9,"reason":"ok"},{"index":1,"verified":true,"confidence":8,"reason":"ok"}]}'
+        r = FakeRouter(response=FakeResponse(ok=True, content=content))
+        result = V.verify_candidates(cands, r)
+        self.assertTrue(result["ai_verified"])
+        self.assertEqual(result["candidates_after"], 2)
+        self.assertEqual(len(result["rejected_candidates"]), 0)
+        self.assertIsNone(result["fallback_reason"])
+
+    def test_threshold_cutoff(self):
+        cands = [mk_cand()]
+        content = '{"results":[{"index":0,"verified":true,"confidence":5,"reason":"low"}]}'
+        r = FakeRouter(response=FakeResponse(ok=True, content=content))
+        result = V.verify_candidates(cands, r, min_confidence=7)
+        self.assertEqual(result["candidates_after"], 0)
+        self.assertEqual(len(result["rejected_candidates"]), 1)
+
+    def test_verified_false_rejected(self):
+        cands = [mk_cand()]
+        content = '{"results":[{"index":0,"verified":false,"confidence":9,"reason":"not hook"}]}'
+        r = FakeRouter(response=FakeResponse(ok=True, content=content))
+        result = V.verify_candidates(cands, r)
+        self.assertEqual(result["candidates_after"], 0)
+
+    def test_mixed_results(self):
+        cands = [mk_cand() for _ in range(3)]
+        content = '{"results":[{"index":0,"verified":true,"confidence":9,"reason":"ok"},{"index":1,"verified":false,"confidence":3,"reason":"no"},{"index":2,"verified":true,"confidence":8,"reason":"ok"}]}'
+        r = FakeRouter(response=FakeResponse(ok=True, content=content))
+        result = V.verify_candidates(cands, r)
+        self.assertEqual(result["candidates_after"], 2)
+        self.assertEqual(len(result["rejected_candidates"]), 1)
+
+    def test_missing_index_in_response(self):
+        cands = [mk_cand() for _ in range(3)]
+        content = '{"results":[{"index":0,"verified":true,"confidence":9,"reason":"ok"}]}'
+        r = FakeRouter(response=FakeResponse(ok=True, content=content))
+        result = V.verify_candidates(cands, r)
+        self.assertEqual(result["candidates_after"], 1)
+        self.assertEqual(len(result["rejected_candidates"]), 2)
+        missing = [x for x in result["rejected_candidates"] if x["ai_reason"] == "missing_in_ai_response"]
+        self.assertEqual(len(missing), 2)
+
+    def test_router_error_fallback(self):
+        cands = [mk_cand(), mk_cand("PAYOFF")]
+        r = FakeRouter(raise_exc=RuntimeError("boom"))
+        result = V.verify_candidates(cands, r)
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("router_error", result["fallback_reason"])
+        self.assertEqual(result["candidates_after"], 2)
+
+    def test_router_fail_response_fallback(self):
+        cands = [mk_cand()]
+        r = FakeRouter(response=FakeResponse(ok=False, content="", reason="rate_limit"))
+        result = V.verify_candidates(cands, r)
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("router_fail", result["fallback_reason"])
+        self.assertIn("rate_limit", result["fallback_reason"])
+
+    def test_empty_response_fallback(self):
+        cands = [mk_cand()]
+        r = FakeRouter(response=FakeResponse(ok=True, content="   "))
+        result = V.verify_candidates(cands, r)
+        self.assertFalse(result["ai_verified"])
+        self.assertEqual(result["fallback_reason"], "empty_response")
+
+    def test_parse_error_fallback(self):
+        cands = [mk_cand()]
+        r = FakeRouter(response=FakeResponse(ok=True, content="not json at all"))
+        result = V.verify_candidates(cands, r)
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("parse_error", result["fallback_reason"])
+
+    def test_parse_empty_results_fallback(self):
+        cands = [mk_cand()]
+        r = FakeRouter(response=FakeResponse(ok=True, content='{"results":[]}'))
+        result = V.verify_candidates(cands, r)
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("no valid entries", result["fallback_reason"])
+
+    def test_custom_threshold(self):
+        cands = [mk_cand()]
+        content = '{"results":[{"index":0,"verified":true,"confidence":8,"reason":"ok"}]}'
+        r = FakeRouter(response=FakeResponse(ok=True, content=content))
+        result = V.verify_candidates(cands, r, min_confidence=8)
+        self.assertEqual(result["candidates_after"], 1)
+        result2 = V.verify_candidates(cands, r, min_confidence=9)
+        self.assertEqual(result2["candidates_after"], 0)
+
+    def test_provider_used_tracking(self):
+        cands = [mk_cand()]
+        content = '{"results":[{"index":0,"verified":true,"confidence":9,"reason":"ok"}]}'
+        states = {
+            "groq": FakeState(last_success_ts=100.0),
+            "gemini": FakeState(last_success_ts=50.0),
+        }
+        r = FakeRouter(response=FakeResponse(ok=True, content=content), states=states)
+        result = V.verify_candidates(cands, r)
+        self.assertEqual(result["ai_provider_used"], "groq")
+
+
+class TestIntegrationWithRouter(unittest.TestCase):
+    def test_full_flow_with_mock_adapter(self):
+        import sys as _sys
+        from pathlib import Path as _Path
+        repo_root = _Path(__file__).resolve().parent.parent.parent
+        if str(repo_root) not in _sys.path:
+            _sys.path.insert(0, str(repo_root))
+        from router import AIClipRouter, RouterConfig
+        from router.adapters import MockAdapter, ok_response
+
+        cands = [mk_cand("HOOK", "text1"), mk_cand("PAYOFF", "text2")]
+        content = '{"results":[{"index":0,"verified":true,"confidence":9,"reason":"ok"},{"index":1,"verified":true,"confidence":8,"reason":"ok"}]}'
+        adapter = MockAdapter("groq", [ok_response(content, 100)])
+        cfg = RouterConfig(order=["groq"], max_retries=0, timeout_s=5.0)
+        router = AIClipRouter({"groq": adapter}, cfg)
+        result = V.verify_candidates(cands, router)
+        self.assertTrue(result["ai_verified"])
+        self.assertEqual(result["candidates_after"], 2)
+        self.assertEqual(result["ai_provider_used"], "groq")
