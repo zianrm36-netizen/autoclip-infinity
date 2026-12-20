@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import random
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -108,11 +109,28 @@ class AIClipRouter:
                 degraded.append(name)
         return healthy + degraded
 
+    def maybe_daily_reset(self, today: str | None = None) -> int:
+        """Reset quota for all states if UTC day changed.
+        Returns count of states that had a real day-change reset."""
+        if today is None:
+            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        reset_count = 0
+        for st in self.states.values():
+            prev = st.last_reset_day
+            if prev != today:
+                st.reset_daily_quota(today)
+                if prev != "":
+                    reset_count += 1
+        if reset_count > 0:
+            log_event("daily_reset", day=today, reset_count=reset_count)
+        return reset_count
+
     def route_call(
         self,
         messages: list[dict[str, Any]],
         model_hint: str | None = None,
     ) -> AdapterResponse:
+        self.maybe_daily_reset()
         try:
             return self._route_call_inner(messages, model_hint)
         finally:

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
@@ -29,6 +30,7 @@ class ProviderState:
     last_error: str = ""
     last_success_ts: float = 0.0
     quota_hits_today: int = 0
+    last_reset_day: str = ""  # YYYY-MM-DD UTC, '' = not tracked
 
     def is_available(self, now: float | None = None) -> bool:
         """True if provider can be attempted right now."""
@@ -80,8 +82,11 @@ class ProviderState:
     def record_quota_hit(self) -> None:
         self.quota_hits_today += 1
 
-    def reset_daily_quota(self) -> None:
+    def reset_daily_quota(self, today: str | None = None) -> None:
         """At UTC midnight: reset quota counter, reopen quota-OPEN providers."""
+        if today is None:
+            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        self.last_reset_day = today
         self.quota_hits_today = 0
         if self.status == ProviderStatus.OPEN and "quota" in self.last_error.lower():
             self.status = ProviderStatus.HEALTHY
@@ -97,6 +102,7 @@ class ProviderState:
             "last_error": self.last_error,
             "last_success_ts": self.last_success_ts,
             "quota_hits_today": self.quota_hits_today,
+            "last_reset_day": self.last_reset_day,
         }
 
     @classmethod
@@ -109,4 +115,5 @@ class ProviderState:
             last_error=str(data.get("last_error", "")),
             last_success_ts=float(data.get("last_success_ts", 0.0)),
             quota_hits_today=int(data.get("quota_hits_today", 0)),
+            last_reset_day=str(data.get("last_reset_day", "")),
         )

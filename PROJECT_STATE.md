@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M3 — AI Router: Failover & Observability (M2 CLOSED)
-**Current Step:** M3.2 — Daily reset scheduler (NEXT)
+**Current Step:** M3.3 — Log file output (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -62,8 +62,8 @@
   - M2.5 Config & secrets — DONE (2026-12-20, .env local verified 3/3; GitHub Secrets deferred to M3)
 - M3: AI Router — Failover & Observability — IN PROGRESS
   - M3.1 State persistence — DONE (2026-12-20, state.json save/load, 6 tests)
-  - M3.2 Daily reset scheduler — NEXT
-  - M3.3 Log file output — PENDING
+  - M3.2 Daily reset scheduler — DONE (2026-12-20, maybe_daily_reset + 7 tests)
+  - M3.3 Log file output — NEXT
   - M3.4 Real-world failover live test — PENDING
   - M3.5 Health check workflow — PENDING
   - M3.6 Close M3 + merge — PENDING
@@ -119,6 +119,16 @@
 - AIClipRouter: state_path param (optional), auto-load at init, auto-persist after route_call via try/finally
 - Corrupt state file -> graceful fallback to fresh state (no crash)
 - Tests: 30 total (24 existing + 6 new persistence tests), all pass
+
+
+## M3.2 Findings (2026-12-20)
+- ProviderState.last_reset_day field (YYYY-MM-DD UTC, '' = not tracked)
+- reset_daily_quota(today=None) sets last_reset_day, resets quota_hits_today, reopens quota-OPEN
+- AIClipRouter.maybe_daily_reset(today=None) iterates all states, resets on day change
+- Auto-called at start of route_call (before _route_call_inner)
+- Persisted via state.json (backward compatible: old state files without last_reset_day load as '')
+- Non-quota OPEN (rate_limit) not reopened by daily reset (only quota-OPEN)
+- Tests: 37 total (30 + 7 daily reset), all pass
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
