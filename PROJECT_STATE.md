@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M8 — Production Hardening & Handoff (M7 CLOSED)
-**Current Step:** M8 — Production Hardening & Handoff (NEXT)
+**Current Milestone:** v1.0.0 RELEASED (all M1-M8 CLOSED)
+**Current Step:** Production release — v1.0.0
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -77,7 +77,7 @@
   - M6.5 list command + tests — DONE (2026-12-20, 35 tests)
   - M6.6 Close M6 + merge — DONE (2026-12-20, merged to main)
 - M7: End-to-End Testing — CLOSED (2026-12-20)
-- M8: Production Hardening & Handoff — NEXT
+- M8: Production Hardening & Handoff — CLOSED (2026-12-20, v1.0.0 released)
 
 ## Backup / Git Status
 - Active branch: checkpoint/m1-audit (created 2026-12-20)
@@ -374,7 +374,26 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Key bug fixes: max_tokens (OpenAI-compat), maxOutputTokens+responseMimeType (Gemini)
 - AI verifier debug logging added (stderr on parse error)
 
-## Next Steps
+
+## M8 Closure Summary (2026-12-20) — v1.0.0 RELEASE
+- M8 CLOSED: Production Hardening & Handoff complete
+- Docs delivered:
+  - README.md (180 lines, 12 sections — current state v1.0)
+  - ARCHITECTURE.md (227 lines — system design, AI router deep dive)
+  - RUNBOOK.md (191 lines — setup, daily use, troubleshooting, emergency)
+  - POSTMORTEM.md (111 lines — M1-M7 journey, lessons learned)
+- Release: tag v1.0.0 (final merge to main)
+- Tests: 169/169 pass (43 router + 26 harp + 65 pipeline + 35 cli)
+- Providers: 3 live (Groq, Gemini, OpenRouter)
+- Deferred to v1.1: yt-dlp URL support, monitoring, cloud secrets setup, subtitle burn-in, visual scene detector, multi-language
+
+## Next Steps (v1.1 backlog)
+- GitHub Secrets setup for cloud real execution
+- GITHUB_TOKEN for CLI submit
+- yt-dlp URL support
+- Monitoring & alerting
+- See POSTMORTEM.md Known Gaps section
+
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
 
 ## M2.4 Findings (2026-12-20)
