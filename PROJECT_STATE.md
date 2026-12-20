@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M4 — Story Analyzer v3.1 Stabilization (M3 CLOSED)
-**Current Step:** M4 — Story Analyzer v3.1 Stabilization (NEXT)
+**Current Step:** M4.4 — Multi-fixture tests (non-motor, medium, mixed-lang) (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -174,6 +174,19 @@
 - Tests: 43 unit tests + 4 live scenarios PASS
 - No regressions: M2's 24 tests still pass
 - GitHub Secrets (3 API keys) deferred to M6/M7 (workflow ready, will fail at secrets check until set)
+
+
+## M4.3 Findings (2026-12-20) — Story Analyzer v3.2 Stabilization
+- Root cause: v3.1 over-fitted to motor restoration video (12 candidates, PAYOFF=1)
+- Backup v3.0 had false positives from keywords 'baru'/'terima' (35 candidates inflated)
+- Fix v3.2: hybrid HARP_RULES — union phrases from v3.0 generic + v3.1 specific
+- Moved 'terima kasih' from PAYOFF -> CTA (correct category)
+- Added safe PAYOFF keywords: selesai, keren, mantap, berhasil, puas
+- Kept v3.1 tightened keyword sets (no 'baru'/'terima' false positives)
+- Result on transcript.srt: 20 candidates (was 12), 5 categories populated, 3 sequences
+- Version bumped 3.1 -> 3.2
+- Test suite: 18 tests (SrtParser 5, Scoring 5, AnalyzeSegments 4, BuildSequences 2, MainIntegration 1, RealTranscript 1), all pass
+- AI verification deferred to M5.3 (heuristic -> AI verify approach)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)

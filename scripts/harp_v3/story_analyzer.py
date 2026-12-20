@@ -22,13 +22,21 @@ HARP_RULES = {
             "gak nyangka",
             "kok bisa",
             "berapa lama",
+            "ternyata",
+            "tidak menyangka",
+            "cuma dalam",
+            "hanya dalam",
+            "bisa gak",
+            "bisakah",
+            "hasilnya",
+            "akhirnya",
+            "kenapa bisa",
         ],
         "keywords": [
             "challenge", "tantangan", "rahasia",
             "mustahil", "mengejutkan",
         ],
     },
-
     "ATTENTION": {
         "phrases": [
             "kondisi motornya",
@@ -40,6 +48,19 @@ HARP_RULES = {
             "sempet jatuh",
             "gak bisa langsung",
             "yang terjadi",
+            "awalnya",
+            "kondisinya",
+            "masalahnya",
+            "ceritanya",
+            "waktu itu",
+            "pada saat itu",
+            "sudah lama",
+            "bertahun-tahun",
+            "sebelumnya",
+            "karena itu",
+            "gara-gara",
+            "penyebabnya",
+            "kita lihat",
         ],
         "keywords": [
             "rusak", "retak", "patah", "baret",
@@ -47,7 +68,6 @@ HARP_RULES = {
             "kendala", "masalah",
         ],
     },
-
     "REVEAL": {
         "phrases": [
             "kenapa akhirnya gua pilih",
@@ -64,6 +84,19 @@ HARP_RULES = {
             "lapisan catnya",
             "untuk mengunci",
             "coating sistem",
+            "ternyata hasilnya",
+            "ini hasilnya",
+            "caranya adalah",
+            "begini caranya",
+            "prosesnya",
+            "kemudian",
+            "kita gunakan",
+            "saya pakai",
+            "gue pakai",
+            "mulai dari",
+            "langkah pertama",
+            "seperti ini",
+            "inilah hasil",
         ],
         "keywords": [
             "pilox", "primer", "amplas", "dempul",
@@ -71,7 +104,6 @@ HARP_RULES = {
             "repair", "grafis", "nozzle",
         ],
     },
-
     "PAYOFF": {
         "phrases": [
             "hasil akhirnya",
@@ -83,13 +115,20 @@ HARP_RULES = {
             "satu dua dua setengah tiga",
             "gua gak nyangka",
             "hasilnya keren",
+            "akhirnya selesai",
+            "sudah selesai",
+            "sudah jadi",
+            "sekarang hasilnya",
+            "setelah selesai",
+            "sampai jumpa",
         ],
         "keywords": [
             "kinclong", "glossy", "mengkilap",
             "ganteng", "sempurna",
+            "selesai", "keren", "mantap",
+            "berhasil", "puas",
         ],
     },
-
     "CTA": {
         "phrases": [
             "tulis di komen",
@@ -100,14 +139,13 @@ HARP_RULES = {
             "bagaimana menurut kalian",
             "subscribe channel",
             "semoga bermanfaat",
+            "terima kasih",
         ],
         "keywords": [
             "subscribe", "komentar", "follow",
         ],
     },
 }
-
-
 CATEGORY_WEIGHTS = {
     "HOOK": {"phrase": 35, "keyword": 12},
     "ATTENTION": {"phrase": 30, "keyword": 12},
@@ -298,7 +336,7 @@ def build_story_sequences(candidates):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="AUTOCLIP INFINITY HARP Story Analyzer v3.1"
+        description="AUTOCLIP INFINITY HARP Story Analyzer v3.2"
     )
 
     parser.add_argument("srt", help="Input SRT file")
@@ -328,7 +366,7 @@ def main():
     }
 
     report = {
-        "analyzer_version": "3.1",
+        "analyzer_version": "3.2",
         "source": Path(args.srt).name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
@@ -356,7 +394,7 @@ def main():
         encoding="utf-8"
     )
 
-    print("HARP STORY ANALYZER V3.1 COMPLETED")
+    print("HARP STORY ANALYZER V3.2 COMPLETED")
     print("Segments:", len(segments))
     print("Candidates:", len(candidates))
     print("Sequences:", len(sequences))
