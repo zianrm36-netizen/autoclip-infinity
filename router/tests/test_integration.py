@@ -1,0 +1,99 @@
+"""Integration tests: build_router -> AIClipRouter -> real adapters -> mocked HTTP."""
+from __future__ import annotations
+
+import unittest
+from unittest.mock import MagicMock, patch
+
+import requests as real_requests
+
+from router.adapters import ADAPTER_CLASSES, build_adapters, build_router
+
+
+def mk_resp(status, data=None, headers=None):
+    m = MagicMock()
+    m.status_code = status
+    m.json.return_value = data if data is not None else {}
+    m.headers = headers or {}
+    return m
+
+
+def route_by_url(routes):
+    """Return a side_effect fn: URL substring -> response (or exception)."""
+    def _fn(url, **kwargs):
+        for key, val in routes.items():
+            if key in url:
+                if isinstance(val, Exception):
+                    raise val
+                return val
+        raise AssertionError(f"unexpected URL in test: {url}")
+    return _fn
+
+
+class TestIntegrationFullChain(unittest.TestCase):
+    ALL_THREE = ["groq", "gemini", "openrouter"]
+
+    def test_registry_builds_all_three(self):
+        self.assertEqual(len(ADAPTER_CLASSES), 3)
+        adapters = build_adapters()
+        self.assertEqual(set(adapters.keys()), set(self.ALL_THREE))
+
+    def test_first_provider_ok_short_circuit(self):
+        r = build_router(order=self.ALL_THREE)
+        with patch("requests.post") as post:
+            post.return_value = mk_resp(200, {
+                "choices": [{"message": {"content": "from_groq"}}]
+            })
+            resp = r.route_call([{"role": "user", "content": "hi"}])
+            self.assertTrue(resp.ok)
+            self.assertEqual(resp.content, "from_groq")
+            self.assertEqual(post.call_count, 1)
+            self.assertIn("api.groq.com", post.call_args[0][0])
+            self.assertEqual(r.states["groq"].status.value, "HEALTHY")
+            for other in ["gemini", "openrouter"]:
+                self.assertEqual(r.states[other].status.value, "HEALTHY")
+
+    def test_cascade_groq_to_gemini(self):
+        r = build_router(order=["groq", "gemini"])
+        with patch("requests.post") as post:
+            post.side_effect = route_by_url({
+                "api.groq.com": mk_resp(429, headers={"Retry-After": "60"}),
+                "generativelanguage.googleapis.com": mk_resp(200, {
+                    "candidates": [{"content": {"parts": [{"text": "from_gemini"}]}}]
+                }),
+            })
+            resp = r.route_call([{"role": "user", "content": "hi"}])
+            self.assertTrue(resp.ok)
+            self.assertEqual(resp.content, "from_gemini")
+            self.assertEqual(r.states["groq"].status.value, "OPEN")
+            self.assertEqual(r.states["groq"].quota_hits_today, 1)
+
+    def test_three_provider_full_cascade(self):
+        """groq 429, gemini 500, openrouter 200."""
+        r = build_router(order=self.ALL_THREE)
+        with patch("requests.post") as post:
+            post.side_effect = route_by_url({
+                "api.groq.com": mk_resp(429, headers={"Retry-After": "60"}),
+                "generativelanguage.googleapis.com": mk_resp(500),
+                "openrouter.ai": mk_resp(200, {
+                    "choices": [{"message": {"content": "from_openrouter"}}]
+                }),
+            })
+            resp = r.route_call([{"role": "user", "content": "hi"}])
+            self.assertTrue(resp.ok)
+            self.assertEqual(resp.content, "from_openrouter")
+            self.assertEqual(r.states["groq"].status.value, "OPEN")
+            self.assertEqual(r.states["gemini"].status.value, "DEGRADED")
+            self.assertEqual(r.states["openrouter"].status.value, "HEALTHY")
+
+    def test_all_three_fail_exhausted(self):
+        r = build_router(order=self.ALL_THREE)
+        with patch("requests.post") as post:
+            post.side_effect = route_by_url({
+                "api.groq.com": mk_resp(429, headers={"Retry-After": "60"}),
+                "generativelanguage.googleapis.com": mk_resp(429, headers={"Retry-After": "60"}),
+                "openrouter.ai": mk_resp(429, headers={"Retry-After": "60"}),
+            })
+            from router import AllProvidersExhausted
+            with self.assertRaises(AllProvidersExhausted) as ctx:
+                r.route_call([{"role": "user", "content": "hi"}])
+            self.assertEqual(len(ctx.exception.reasons), 3)

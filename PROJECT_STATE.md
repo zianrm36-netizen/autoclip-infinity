@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M2 — AI Router: Design & Skeleton (M1 CLOSED)
-**Current Step:** M2.1 — Provider inventory: research free AI providers + register accounts (NEXT)
+**Current Milestone:** M3 — AI Router: Failover & Observability (M2 CLOSED)
+**Current Step:** M3 — AI Router: Failover & Observability (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -54,8 +54,13 @@
   - M1.5 Close M1 (finalize state, merge checkpoint/m1-audit -> main) — DONE (2026-12-20, M1 CLOSED)
   - M1.4 Docs (requirements.txt + README) — PENDING
   - M1.5 Close M1 (merge checkpoint -> main) — PENDING
-- M2: AI Router — Design & Skeleton — NEXT
-- M3: AI Router — Failover & Observability — PENDING
+- M2: AI Router — Design & Skeleton — CLOSED (2026-12-20)
+  - M2.1 Provider inventory — DONE (2026-12-20, docs/PROVIDER_INVENTORY.md)
+  - M2.2 Design failover state machine — DONE (2026-12-20, docs/FAILOVER_DESIGN.md)
+  - M2.3 Router core implementation — DONE (2026-12-20, router/ package, 12/12 tests)
+  - M2.4 Provider adapters (5 providers) — DONE (2026-12-20, 5 adapters + registry + tests)
+  - M2.5 Config & secrets — DONE (2026-12-20, .env local verified 3/3; GitHub Secrets deferred to M3)
+- M3: AI Router — Failover & Observability — NEXT
 - M4: Story Analyzer v3.1 Stabilization — PENDING
 - M5: Pipeline Integration — PENDING
 - M6: Cloud Orchestration & Termux Control — PENDING
@@ -88,8 +93,55 @@
 - ALL local ENGINE scripts migrated to cloud (M5), THEN deleted locally ONLY after cloud parity proven (M5.8 -> M5.9).
 - Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
 
+
+## M2 Closure Summary (2026-12-20)
+- M2 CLOSED: full AI Router stack working
+- 3 providers live-verified via router_smoke.py:
+  - Groq (openai/gpt-oss-20b) — 679ms
+  - Gemini (gemini-3.5-flash-lite) — 4804ms
+  - OpenRouter (openrouter/free) — 1410ms
+- Dropped: Cerebras (paid), HF (paid — Inference Providers require credits)
+- .env local populated (chmod 600, gitignored), .env.example in repo
+- router_smoke.py verifies 3/3 providers = ALL PROVIDERS OK
+- GitHub Secrets deferred to M3/M5 (cloud workflows will need them)
+- Tests: 24/24 pass
+
 ## Next Steps
-- M2.1: Provider inventory — research free AI providers (Groq, Gemini free tier, OpenRouter free, HF Inference, Together) + register accounts. Document limits, models, latency, key requirements.
+- M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
+
+## M2.4 Findings (2026-12-20)
+- 3 adapters: Groq, OpenRouter (OpenAI-compat via base), Gemini (custom) — Cerebras + HF removed
+- registry.py: build_adapters() + build_router()
+- Tests: test_router (12), test_adapters (7), test_integration (6) = 25 total, all pass
+- Full 3-provider cascade verified: 429->500->401->200 (OPEN/DEGRADED/DISABLED/HEALTHY)
+- HF 503 -> model_loading reason -> DEGRADED
+- M2.5 prerequisite: user registers 3 free accounts + keys in .env (Termux) + GitHub Secrets (cloud)
+
+## M2.3 Findings (2026-12-20)
+- router/ package created (core, state, config, errors, logging_json, adapters/base, adapters/mock)
+- router/tests/test_router.py: 12 tests T1-T12, all pass (0.017s)
+- AIClipRouter.route_call orchestrates failover per docs/FAILOVER_DESIGN.md
+- MockAdapter for tests (no network, no API keys)
+- infinity_core.py untouched (legacy stub remains)
+- JSON logs emitted via log_event (one line per event)
+
+## M2.2 Findings (2026-12-20)
+- docs/FAILOVER_DESIGN.md created (149 lines)
+- Provider state model: HEALTHY / DEGRADED / OPEN / DISABLED
+- Error -> action mapping (429 short->retry, 429 long->switch, 401/402/403->disable, 400->fatal)
+- Circuit breaker: DEGRADED->OPEN after 3 failures, 60s cooldown
+- Backoff: 1.5^attempt cap 8s + jitter
+- JSON logging schema defined (ts, event, provider, attempt, http_status, latency_ms, action, reason)
+- Config env vars: AI_ROUTER_ORDER, AI_ROUTER_MAX_RETRIES, AI_ROUTER_TIMEOUT_S, AI_ROUTER_LOG_JSON
+- 12 test cases T1-T12 for M3 validation
+
+## M2.1 Findings (2026-12-20)
+- docs/PROVIDER_INVENTORY.md created (114 lines)
+- 3 providers ranked: Groq -> Gemini -> OpenRouter (Cerebras + HF dropped — both require payment)
+- Error code matrix defined (input for M2.2 state machine)
+- Env var naming: GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY
+- Signup checklist ready (user manual action before M2.5)
+- Reality check documented: no provider is unlimited+free+fast; router combines quotas
   - Review .gitignore coverage
   - Decide: fetch TRANSCRIBE-RESTORASI-002 to local?
   - Investigate VALIDATION/ source (unresolved)

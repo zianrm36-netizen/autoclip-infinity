@@ -35,10 +35,10 @@ Done: env & Drive verified, local archive preserved, docs present, backup merged
 
 ### M2 — AI Router: Design & Skeleton
 Goal: Build router foundation with failover-ready architecture.
-- M2.1 Provider inventory: research free AI providers (Groq, Gemini free tier, OpenRouter free, HF Inference, Together) + register accounts. Document limits, models, latency, key requirements.
+- M2.1 Provider inventory: research free AI providers (Groq, Gemini free tier, OpenRouter free) + register accounts. Document limits, models, latency, key requirements.
 - M2.2 Design failover state machine (quota -> switch, rate limit -> backoff + switch, 5xx -> switch, 4xx -> log + skip)
 - M2.3 Router core (refactor infinity_core.py or new router.py module)
-- M2.4 Provider adapters (min 2-3 providers, unified interface)
+- M2.4 Provider adapters (3 providers: groq, gemini, openrouter; unified interface)
 - M2.5 Config & secrets (GitHub Secrets for cloud, .env for Termux local)
 Done: 2+ provider adapters, failover logic tested in simulation, secure key management.
 

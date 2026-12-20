@@ -13,7 +13,7 @@ Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI on
 - Termux = CLI control only (no heavy processing)
 - Google Drive = storage bridge (INPUT videos, OUTPUT clips, transcripts)
 - GitHub Actions = heavy processing (Whisper, ffmpeg, HARP, rendering)
-- AI = free providers only, automatic failover (M2-M3)
+- AI = free providers only (Groq, Gemini, OpenRouter), automatic failover (M2-M3)
 
 ## Directory Structure
 

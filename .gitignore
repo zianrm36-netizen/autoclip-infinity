@@ -5,3 +5,4 @@ infinity.log
 .env.*
 __pycache__/
 *.pyc
+!.env.example
