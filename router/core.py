@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import random
 import time
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from .adapters.base import AdapterResponse, ProviderAdapter
 from .config import RouterConfig
 from .errors import AllProvidersExhausted, RouterFatal
-from .logging_json import log_event, now_ms
+from .logging_json import log_event, now_ms, set_log_file
+from .persistence import load_state, save_state
 from .state import ProviderState, ProviderStatus
 
 MAX_RETRY_AFTER_S = 10.0
@@ -63,15 +66,36 @@ class AIClipRouter:
         adapters: dict[str, ProviderAdapter],
         config: RouterConfig | None = None,
         states: dict[str, ProviderState] | None = None,
+        state_path: str | Path | None = None,
     ) -> None:
         self.adapters = adapters
         self.config = config or RouterConfig.from_env()
-        self.states: dict[str, ProviderState] = states or {
-            name: ProviderState(name=name) for name in adapters
-        }
+        if self.config.log_file:
+            set_log_file(self.config.log_file)
+        self.state_path = Path(state_path) if state_path is not None else None
+
+        if states is not None:
+            self.states: dict[str, ProviderState] = states
+        elif self.state_path is not None:
+            loaded = load_state(self.state_path)
+            self.states = {
+                name: loaded.get(name, ProviderState(name=name))
+                for name in adapters
+            }
+        else:
+            self.states = {name: ProviderState(name=name) for name in adapters}
+
         for name in self.config.order:
             if name not in adapters:
                 raise RouterFatal(f"config order references unknown adapter: {name}")
+
+    def _persist(self) -> None:
+        """Save states to disk if state_path configured. No-op otherwise."""
+        if self.state_path is not None:
+            try:
+                save_state(self.state_path, self.states)
+            except OSError as exc:
+                log_event("persist_error", error=str(exc)[:200])
 
     def _sorted_candidates(self, now: float | None = None) -> list[str]:
         now = time.time() if now is None else now
@@ -87,7 +111,34 @@ class AIClipRouter:
                 degraded.append(name)
         return healthy + degraded
 
+    def maybe_daily_reset(self, today: str | None = None) -> int:
+        """Reset quota for all states if UTC day changed.
+        Returns count of states that had a real day-change reset."""
+        if today is None:
+            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        reset_count = 0
+        for st in self.states.values():
+            prev = st.last_reset_day
+            if prev != today:
+                st.reset_daily_quota(today)
+                if prev != "":
+                    reset_count += 1
+        if reset_count > 0:
+            log_event("daily_reset", day=today, reset_count=reset_count)
+        return reset_count
+
     def route_call(
+        self,
+        messages: list[dict[str, Any]],
+        model_hint: str | None = None,
+    ) -> AdapterResponse:
+        self.maybe_daily_reset()
+        try:
+            return self._route_call_inner(messages, model_hint)
+        finally:
+            self._persist()
+
+    def _route_call_inner(
         self,
         messages: list[dict[str, Any]],
         model_hint: str | None = None,

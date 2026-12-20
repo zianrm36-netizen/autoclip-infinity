@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 from dataclasses import dataclass, field
 from enum import Enum
+from typing import Any
 
 
 class ProviderStatus(str, Enum):
@@ -28,6 +30,7 @@ class ProviderState:
     last_error: str = ""
     last_success_ts: float = 0.0
     quota_hits_today: int = 0
+    last_reset_day: str = ""  # YYYY-MM-DD UTC, '' = not tracked
 
     def is_available(self, now: float | None = None) -> bool:
         """True if provider can be attempted right now."""
@@ -79,10 +82,38 @@ class ProviderState:
     def record_quota_hit(self) -> None:
         self.quota_hits_today += 1
 
-    def reset_daily_quota(self) -> None:
+    def reset_daily_quota(self, today: str | None = None) -> None:
         """At UTC midnight: reset quota counter, reopen quota-OPEN providers."""
+        if today is None:
+            today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        self.last_reset_day = today
         self.quota_hits_today = 0
         if self.status == ProviderStatus.OPEN and "quota" in self.last_error.lower():
             self.status = ProviderStatus.HEALTHY
             self.cooldown_until = 0.0
             self.failure_count = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "status": self.status.value,
+            "failure_count": self.failure_count,
+            "cooldown_until": self.cooldown_until,
+            "last_error": self.last_error,
+            "last_success_ts": self.last_success_ts,
+            "quota_hits_today": self.quota_hits_today,
+            "last_reset_day": self.last_reset_day,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "ProviderState":
+        return cls(
+            name=str(data["name"]),
+            status=ProviderStatus(data.get("status", "HEALTHY")),
+            failure_count=int(data.get("failure_count", 0)),
+            cooldown_until=float(data.get("cooldown_until", 0.0)),
+            last_error=str(data.get("last_error", "")),
+            last_success_ts=float(data.get("last_success_ts", 0.0)),
+            quota_hits_today=int(data.get("quota_hits_today", 0)),
+            last_reset_day=str(data.get("last_reset_day", "")),
+        )

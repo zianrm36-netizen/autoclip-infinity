@@ -37,10 +37,16 @@ from router.adapters import build_adapters  # noqa: E402
 def main() -> int:
     env_path = REPO / ".env"
     loaded = load_env(env_path)
-    print(f".env loaded: {loaded} var(s) from {env_path}")
     if loaded == 0:
-        print("WARN: .env missing or empty. Copy .env.example to .env and fill keys.")
-        return 2
+        # Cloud mode fallback: keys come from process env (GitHub Secrets)
+        present = [k for k in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")
+                   if os.environ.get(k)]
+        if not present:
+            print("ERROR: no .env and no provider keys in env. Copy .env.example -> .env or inject env vars.")
+            return 2
+        print(f".env not found; using {len(present)} env var(s) from process environment: {present}")
+    else:
+        print(f".env loaded: {loaded} var(s) from {env_path}")
 
     adapters = build_adapters()
     messages = [{"role": "user", "content": "Reply with just: OK"}]

@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M3 — AI Router: Failover & Observability (M2 CLOSED)
-**Current Step:** M3 — AI Router: Failover & Observability (NEXT)
+**Current Milestone:** M4 — Story Analyzer v3.1 Stabilization (M3 CLOSED)
+**Current Step:** M4 — Story Analyzer v3.1 Stabilization (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -60,8 +60,14 @@
   - M2.3 Router core implementation — DONE (2026-12-20, router/ package, 12/12 tests)
   - M2.4 Provider adapters (5 providers) — DONE (2026-12-20, 5 adapters + registry + tests)
   - M2.5 Config & secrets — DONE (2026-12-20, .env local verified 3/3; GitHub Secrets deferred to M3)
-- M3: AI Router — Failover & Observability — NEXT
-- M4: Story Analyzer v3.1 Stabilization — PENDING
+- M3: AI Router — Failover & Observability — CLOSED (2026-12-20)
+  - M3.1 State persistence — DONE (2026-12-20, state.json save/load, 6 tests)
+  - M3.2 Daily reset scheduler — DONE (2026-12-20, maybe_daily_reset + 7 tests)
+  - M3.3 Log file output — DONE (2026-12-20, set_log_file + config + 6 tests)
+  - M3.4 Real-world failover live test — DONE (2026-12-20, scripts/router_live_failover_test.py, 4/4 PASS)
+  - M3.5 Health check workflow — DONE (2026-12-20, cloud-router-health.yml file only, secrets deferred)
+  - M3.6 Close M3 + merge — DONE (2026-12-20, merged to main)
+- M4: Story Analyzer v3.1 Stabilization — NEXT
 - M5: Pipeline Integration — PENDING
 - M6: Cloud Orchestration & Termux Control — PENDING
 - M7: End-to-End Testing — PENDING
@@ -105,6 +111,69 @@
 - router_smoke.py verifies 3/3 providers = ALL PROVIDERS OK
 - GitHub Secrets deferred to M3/M5 (cloud workflows will need them)
 - Tests: 24/24 pass
+
+
+## M3.1 Findings (2026-12-20)
+- router/persistence.py: save_state (atomic tmp+replace) + load_state (graceful corrupt)
+- ProviderState: to_dict() + from_dict() methods
+- AIClipRouter: state_path param (optional), auto-load at init, auto-persist after route_call via try/finally
+- Corrupt state file -> graceful fallback to fresh state (no crash)
+- Tests: 30 total (24 existing + 6 new persistence tests), all pass
+
+
+## M3.2 Findings (2026-12-20)
+- ProviderState.last_reset_day field (YYYY-MM-DD UTC, '' = not tracked)
+- reset_daily_quota(today=None) sets last_reset_day, resets quota_hits_today, reopens quota-OPEN
+- AIClipRouter.maybe_daily_reset(today=None) iterates all states, resets on day change
+- Auto-called at start of route_call (before _route_call_inner)
+- Persisted via state.json (backward compatible: old state files without last_reset_day load as '')
+- Non-quota OPEN (rate_limit) not reopened by daily reset (only quota-OPEN)
+- Tests: 37 total (30 + 7 daily reset), all pass
+
+
+## M3.3 Findings (2026-12-20)
+- logging_json.py: log_event() now writes JSON line to stdout AND optional file
+- set_log_file(path) + get_log_file() helpers; None/'' disables
+- _append_file() auto-mkdir parent, silent-fail on OSError (logging must never crash)
+- config.py: log_file field + AI_ROUTER_LOG_FILE env (empty/'none' -> None)
+- core.py __init__: auto set_log_file if config.log_file set
+- Log file is *.log -> already gitignored (never committed)
+- Tests: 43 total (37 + 6 logging), all pass
+
+
+## M3.4 Findings (2026-12-20)
+- scripts/router_live_failover_test.py created — 4 live scenarios (real HTTP, no mocks)
+- T1 all healthy: Groq 712ms OK
+- T2 groq dead URL: ConnectionError -> DEGRADED -> Gemini 871ms OK (cascade works)
+- T3 all down: AllProvidersExhausted with 3 reasons
+- T4 persistence: DEGRADED groq survives router restart via state_path
+- Uses kill_provider() subclass trick (base_url override to 127.0.0.1:1) for fast outage sim
+- Minor cosmetic: call_fail logs provider_status_after before on_failure() — switch event shows correct DEGRADED
+- Tests: 43 unit tests pass + 4 live scenarios PASS
+
+
+## M3.5 Findings (2026-12-20)
+- scripts/router_smoke.py: env fallback added — works with .env OR process env (GitHub Secrets)
+- .github/workflows/cloud-router-health.yml created (71 lines):
+  - workflow_dispatch manual trigger + job_id input (default HEALTH-001)
+  - checkout + Python 3.11 + pip install -r requirements.txt
+  - verify 3 secrets present (fail fast with ::error:: annotation)
+  - run scripts/router_smoke.py (3 providers live)
+  - upload logs/router_health_{job_id}.log artifact (retention 3d)
+- Secrets NOT set in GitHub yet — file-only, live execution deferred to M6/M7
+- All 6 existing workflows untouched (only new file added)
+
+
+## M3 Closure Summary (2026-12-20)
+- M3 CLOSED: AI Router production-ready + observability
+- M3.1 State persistence — state.json save/load, restart-safe (6 tests)
+- M3.2 Daily reset scheduler — UTC day change, quota reopen (7 tests)
+- M3.3 Log file output — JSONL to disk, env-configured (6 tests)
+- M3.4 Live failover — 4/4 PASS (real HTTP, ConnectionError cascade, exhaustion)
+- M3.5 Health check workflow — cloud-router-health.yml (file-only, secrets deferred)
+- Tests: 43 unit tests + 4 live scenarios PASS
+- No regressions: M2's 24 tests still pass
+- GitHub Secrets (3 API keys) deferred to M6/M7 (workflow ready, will fail at secrets check until set)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
