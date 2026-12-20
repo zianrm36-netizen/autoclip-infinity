@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M1 — Audit & Foundation
-**Current Step:** M1.4 — Docs (requirements.txt + README.md + review .gitignore) (NEXT)
+**Current Step:** M1.3c — Backup archive ENGINE to repo (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -48,7 +48,9 @@
   - M1.1 Audit repo + backup checkpoint — DONE (2026-12-20)
   - M1.2 Audit Termux env + Drive connectivity — DONE (2026-12-20)
   - M1.3 Audit Google Drive structure — DONE (2026-12-20)
-  - M1.4 Docs (requirements.txt + README.md + review .gitignore) — NEXT
+  - M1.3b Audit local ENGINE pipeline — DONE (2026-12-20)
+  - M1.3c Backup archive ENGINE to repo — NEXT
+  - M1.4 Docs (requirements.txt + README.md + review .gitignore) — PENDING
   - M1.4 Docs (requirements.txt + README) — PENDING
   - M1.5 Close M1 (merge checkpoint -> main) — PENDING
 - M2: AI Router — Design & Skeleton — PENDING
@@ -66,11 +68,31 @@
 - main branch: untouched, still synced with origin/main
 - PR: optional (GitHub link available, not created)
 
+## M1.3b Audit Findings — Local ENGINE Pipeline (2026-12-20)
+- ENGINE/ at /sdcard/AUTOCLIP/ENGINE (UNTRACKED)
+- 7 scripts: clean_subtitle.py, split_subtitle.py, harp_engine.py (v1), harp_engine_v2.py (SRT keyword: HOOK/ATTENTION/REVEAL/PAYOFF), renderer.py (v1), renderer_v2.py, renderer_v2_backup.py
+- ENGINE/INFINITY/ mirrors repo root (infinity_core.py, provider_scanner.py, .gitignore IDENTICAL)
+- state.json: status=ready, providers=kaggle/google_colab/huggingface, no jobs sent
+- autoclip.py = old-gen 30s vertical clip via ffmpeg
+- TRANSCRIPT/FINAL: FULL_VIDEO -> CLEAN -> SPLIT -> TEST_EARLY_1500MS chain
+- PRESET/, SELECTED/ = empty placeholders
+- TEMP/: audio.wav 38MB, ALIGN_TEST.json/wts, CHUNKS/
+- VALIDATION/ source NOT FOUND in repo or ENGINE (unresolved)
+- TWO HARP implementations:
+  - scripts/harp/analyzer.py (repo): visual scene detection (ffprobe/ffmpeg)
+  - ENGINE/harp_engine_v2.py (local): SRT keyword heuristics
+
+## Strategy Decision (2026-12-20)
+- FULL CLOUD pipeline. Termux = control only.
+- ALL local ENGINE scripts migrated to cloud (M5), THEN deleted locally ONLY after cloud parity proven (M5.8 -> M5.9).
+- Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
+
 ## Next Steps
-- M1.4: Create requirements.txt + README.md
-  - Investigate VALIDATION visual pipeline (PDF + JPG) — where does it run?
+- M1.3c: Backup archive ENGINE/*.py + autoclip.py to repo (legacy/engine/)
+- M1.4: Docs requirements.txt + README.md
   - Review .gitignore coverage
   - Decide: fetch TRANSCRIBE-RESTORASI-002 to local?
+  - Investigate VALIDATION/ source (unresolved)
 
 ## M1.3 Audit Findings (2026-12-20)
 - PROCESSING/ = empty (placeholder for cloud workflow)

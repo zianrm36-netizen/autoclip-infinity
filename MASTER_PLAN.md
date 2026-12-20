@@ -1,6 +1,6 @@
 # AUTOCLIP INFINITY — MASTER PLAN
 
-**Version:** v2 (approved 2026-12-20)
+**Version:** v3 (approved 2026-12-20) — full cloud strategy
 **Status:** ACTIVE
 
 ## Overview
@@ -9,6 +9,7 @@ Automated video clipping pipeline.
 - Control: Termux (CLI)
 - AI: free providers only, automatic failover
 - Storage: Google Drive (gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT})
+- Strategy: FULL CLOUD pipeline. Termux = control only. Legacy local ENGINE/ migrated to cloud (M5) then deleted locally AFTER cloud parity proven (M5.8->M5.9)
 
 ## Rules (non-negotiable)
 1. No rebuild of working components (Whisper cloud, HARP parser)
@@ -24,11 +25,13 @@ Automated video clipping pipeline.
 ### M1 — Audit & Foundation
 Goal: Infra mapping + base docs + safe backup.
 - M1.1 Audit repo, workflows, root files + backup checkpoint — DONE 2026-12-20
-- M1.2 Audit Termux env (python/rclone/ffmpeg/git, storage paths, Drive connectivity)
-- M1.3 Audit Google Drive structure (INPUT/OUTPUT contents, sizes, permissions)
+- M1.2 Audit Termux env + Drive connectivity — DONE 2026-12-20
+- M1.3 Audit Google Drive structure — DONE 2026-12-20
+- M1.3b Audit local ENGINE pipeline (7 scripts, 2 HARP systems) — DONE 2026-12-20
+- M1.3c Backup archive: copy ENGINE/*.py + autoclip.py to repo legacy/engine/ — NEXT
 - M1.4 Docs: requirements.txt + README.md + review .gitignore
 - M1.5 Close M1: finalize PROJECT_STATE.md, merge checkpoint/m1-audit -> main
-Done: env & Drive verified, docs present, backup merged.
+Done: env & Drive verified, local archive preserved, docs present, backup merged.
 
 ### M2 — AI Router: Design & Skeleton
 Goal: Build router foundation with failover-ready architecture.
@@ -58,14 +61,19 @@ Goal: Fix the component noted as needing repair.
 - M4.5 Update state + commit to branch
 Done: Story Analyzer consistent on all fixtures, no crashes, valid output.
 
-### M5 — Pipeline Integration
-Goal: Chain video -> Whisper -> HARP -> Story Analyzer -> AI Router.
-- M5.1 Wire Whisper output (SRT) -> HARP parser (via workflow)
-- M5.2 Wire HARP output -> Story Analyzer v3.1
-- M5.3 Wire Story Analyzer output -> AI Router (ranking/summary)
-- M5.4 Unified workflow cloud-full-pipeline.yml
-- M5.5 Smoke test with 1 sample video
-Done: Single workflow_dispatch -> Drive INPUT video -> complete output -> Drive OUTPUT.
+### M5 — Full Cloud Migration
+Goal: Migrate ALL local pipeline logic to cloud workflows. Termux = control only.
+- M5.1 Port clean_subtitle.py -> cloud workflow step
+- M5.2 Port split_subtitle.py -> cloud workflow step
+- M5.3 Port harp_engine_v2.py (keyword HARP: HOOK/ATTENTION/REVEAL/PAYOFF) -> cloud
+- M5.4 Port scripts/harp/analyzer.py (visual HARP, scene detect) -> cloud
+- M5.5 Port renderer_v2.py (ffmpeg clip renderer) -> cloud
+- M5.6 Chain: Whisper SRT -> clean -> split -> HARP -> Story Analyzer -> AI Router -> renderer -> Drive OUTPUT
+- M5.7 Smoke test full pipeline with 1 sample video
+- M5.8 Verify cloud output parity vs local legacy
+- M5.9 DELETE local legacy (ENGINE/*.py, autoclip.py + dupe, ENGINE/INFINITY) — ONLY after M5.8 proven
+  - KEEP: scripts/autoclip_sync.sh (Termux control), output artifacts
+Done: Full cloud pipeline proven, local legacy deleted, Termux = control only.
 
 ### M6 — Cloud Orchestration & Termux Control
 Goal: Termux = clean remote control, cloud = executor.
