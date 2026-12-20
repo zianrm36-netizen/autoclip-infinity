@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
-**Current Step:** M5 — Full Cloud Migration (NEXT)
+**Current Milestone:** M6 — Cloud Orchestration & Termux Control (M5 CLOSED)
+**Current Step:** M6 — Cloud Orchestration & Termux Control (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -69,7 +69,7 @@
   - M3.6 Close M3 + merge — DONE (2026-12-20, merged to main)
 - M4: Story Analyzer v3.1 Stabilization — CLOSED (2026-12-20)
 - M5: Pipeline Integration — PENDING
-- M6: Cloud Orchestration & Termux Control — PENDING
+- M6: Cloud Orchestration & Termux Control — NEXT
 - M7: End-to-End Testing — PENDING
 - M8: Production Hardening & Handoff — PENDING
 
@@ -214,6 +214,101 @@
 - Anti over-fit proven: works on cooking/tech/vlog fixtures
 - Tests: 26 harp (18 unit + 8 fixture) + 43 router = 69 total, all pass
 - AI verification deferred to M5.3 (heuristic -> AI verify)
+
+
+## M5.2 Findings (2026-12-20) — Cloud Renderer
+- scripts/pipeline/renderer.py created (128 lines)
+  - select_clips: top by rule_score, dedupe min_gap 45s, max_clips 5, chrono-sort
+  - build_ffmpeg_command: 720x1280 vertical crop + libx264 veryfast CRF 24 + aac 128k + faststart
+  - render_clip: run ffmpeg subprocess, handle timeout/missing/error
+  - render_all: orchestrate, return JSON-friendly metadata
+- scripts/pipeline/__init__.py + test_renderer.py (203 lines, 20 tests)
+- Patch fix: patch.object(R, ...) instead of string path (module identity)
+- Total tests: 43 router + 26 harp + 20 pipeline = 89
+- Simplified v1: no subtitle burn-in (per M5 decision)
+- Output naming: {CATEGORY}_{index:02d}_{start}s.mp4
+
+
+## M5.3 Findings (2026-12-20) — AI Verification Layer
+- scripts/pipeline/ai_verifier.py (181 lines):
+  - build_prompt: single batch prompt, 5 categories + candidate list + JSON schema
+  - parse_response: strips markdown fences, extracts JSON, validates results field
+  - verify_candidates: calls router.route_call once (batch), filter verified && confidence >= 7
+  - fallback: router error / fail / empty / parse error -> heuristic-only (ai_verified=false)
+  - tracks ai_provider_used via states last_success_ts
+- 28 tests (build_prompt 4, parse_response 10, verify_candidates 13, integration 1)
+- Pipeline tests total: 48 (20 renderer + 28 ai_verifier)
+- Grand total: 43 router + 26 harp + 48 pipeline = 117 tests
+- Batch 1-call approach: quota-efficient (1 call/video vs 20 per-candidate)
+
+
+## M5.4 Findings (2026-12-20) — Pipeline Orchestrator
+- scripts/pipeline/full_pipeline.py (250 lines)
+  - run_pipeline: validate -> parse SRT -> story analyze -> AI verify (opt) -> render -> report
+  - validate_inputs, build_story_report, _write_report helpers
+  - Status branches: completed / completed_partial / completed_no_candidates / completed_no_verified_candidates / failed / failed_render
+  - Router optional (None -> heuristic-only, ai_verified=False, fallback=no_router_provided)
+  - Whisper external (transcript SRT must exist, not run inside orchestrator)
+- scripts/pipeline/test_full_pipeline.py (299 lines, 17 tests)
+  - Validation (3), build report (1), early failures (4), full flow (9)
+- Pipeline tests total: 65 (20 renderer + 28 ai_verifier + 17 full_pipeline)
+- Grand total: 43 router + 26 harp + 65 pipeline = 134 tests
+- Report JSON structure: OUTPUT_DIR/{story_candidates, verified_candidates, clips/, pipeline_report}.json
+
+
+## M5.5 Findings (2026-12-20) — Unified Workflow
+- .github/workflows/cloud-full-pipeline.yml (215 lines, 11 steps):
+  1. Checkout repo
+  2. Python 3.11 setup
+  3. apt install ffmpeg rclone
+  4. pip install faster-whisper av requests
+  5. Configure Drive via RCLONE_CONFIG_CONTENT
+  6. Download video from Drive INPUT (basename validation)
+  7. Extract audio 16kHz mono wav
+  8. Whisper large-v3-turbo -> transcript.srt + .txt + whisper_report.json
+  9. Run pipeline (conditional router build if keys present, else heuristic-only)
+  10. Upload out/PIPELINE -> Drive OUTPUT/{job_id}/PIPELINE
+  11. Upload artifact (retention 7d)
+- Bug fixed during build: 'from router import build_router' -> 'from router.adapters import build_router'
+- Secrets needed: RCLONE_CONFIG_CONTENT (existing) + GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY (pending)
+- Graceful fallback: no keys -> router=None -> heuristic-only (ai_verified=False)
+- Output structure: OUTPUT/{job_id}/PIPELINE/{transcript.srt, transcript.txt, whisper_report.json, story_candidates.json, verified_candidates.json, pipeline_report.json, clips/*.mp4}
+- Workflow not yet executed (secrets pending) — M5.6 smoke test will need secrets setup
+
+
+## M5.6 Findings (2026-12-20) — Smoke Test (Local, Real ffmpeg)
+- Synthetic test setup: 60s testsrc 1280x720 + 12-segment SRT (all 5 categories)
+- Pre-scan: 12 segments -> 9 candidates (all 5 categories populated)
+- MockAdapter: verify all 9 with confidence 9
+- Full pipeline: status=completed, ai_verified=True (groq), 5.75s duration
+- Real ffmpeg render: 1 clip PAYOFF_01_26s.mp4 (292 KB, 720x1280 h264, aac 44.1kHz)
+- Note: only 1 clip due to min_gap_seconds=45 (test video 60s -> only PAYOFF at 26s qualifies; next top starts within 45s gap)
+  - Not a bug: gap logic working as designed for short videos
+- Cleanup: ~/m56_smoke removed (~1.6 MB freed)
+
+
+## M5.7 Findings (2026-12-20) — Parity Verification (Documented)
+No separate parity test created — evidence already documented:
+- M4.3: v3.2 vs v3.0 backup comparison (12 vs 35 -> 20 candidates, categories populated)
+- M4.4: anti over-fit proof (3 fixtures: cooking/tech/vlog all pass)
+- M5.1: legacy renderer analysis (intentional deltas: burn-in subtitle, keyword-only HARP)
+- M5.6: real ffmpeg render verified (720x1280 h264, 9s, 292KB)
+Conclusion: cloud pipeline has feature parity where intended (simplified v1 no burn-in)
+
+
+## M5 Closure Summary (2026-12-20)
+- M5 CLOSED: Full cloud pipeline complete + local legacy deleted
+- M5.1 Legacy renderer analysis — DONE
+- M5.2 Cloud renderer (ffmpeg clip cutting) — DONE (128 lines, 20 tests)
+- M5.3 AI verification layer (batch verify, fallback) — DONE (181 lines, 28 tests)
+- M5.4 Pipeline orchestrator (validate/analyze/verify/render/report) — DONE (250 lines, 17 tests)
+- M5.5 Unified workflow cloud-full-pipeline.yml — DONE (215 lines, 11 steps)
+- M5.6 Smoke test — DONE (60s synthetic video, real ffmpeg, 1 clip 720x1280 verified)
+- M5.7 Parity verification — DONE (documented via M4.3+M5.1+M5.6)
+- M5.8 Delete local legacy — DONE (ENGINE/ 45KB + autoclip.py 1KB deleted)
+- Archive intact: legacy/engine/ (8 scripts + README) on GitHub
+- Test suite: 43 router + 26 harp + 65 pipeline = 134 tests, all pass
+- Secrets pending: GROQ/GEMINI/OPENROUTER_API_KEY in GitHub (workflow ready)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)

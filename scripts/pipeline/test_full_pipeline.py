@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Tests for full_pipeline orchestrator (M5.4)."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(THIS_DIR))
+
+import full_pipeline as FP
+
+SAMPLE_SRT = """1
+00:00:00,000 --> 00:00:03,000
+Kalian gak salah denger, ini cerita gue.
+
+2
+00:00:04,000 --> 00:00:07,000
+Awalnya motor ini rusak parah.
+
+3
+00:00:08,000 --> 00:00:11,000
+Tahapan pertama proses pengecatan.
+
+4
+00:00:12,000 --> 00:00:15,000
+Untuk hasil akhirnya, keren banget.
+
+5
+00:00:16,000 --> 00:00:19,000
+Jangan lupa subscribe ya
+"""
+
+EMPTY_MATCH_SRT = """1
+00:00:00,000 --> 00:00:03,000
+random text without any keyword match
+
+2
+00:00:04,000 --> 00:00:07,000
+just another plain sentence here
+"""
+
+
+def make_srt(td: Path, content: str = SAMPLE_SRT, name: str = "t.srt") -> Path:
+    p = td / name
+    p.write_text(content)
+    return p
+
+
+def make_video(td: Path, name: str = "v.mp4") -> Path:
+    p = td / name
+    p.write_bytes(b"fake video bytes")
+    return p
+
+
+class TestValidateInputs(unittest.TestCase):
+    def test_both_exist(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            ok, err = FP.validate_inputs(make_video(td_p), make_srt(td_p))
+            self.assertTrue(ok)
+            self.assertEqual(err, "")
+
+    def test_video_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            ok, err = FP.validate_inputs(td_p / "missing.mp4", make_srt(td_p))
+            self.assertFalse(ok)
+            self.assertIn("video not found", err)
+
+    def test_srt_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            ok, err = FP.validate_inputs(make_video(td_p), td_p / "missing.srt")
+            self.assertFalse(ok)
+            self.assertIn("transcript SRT not found", err)
+
+
+class TestBuildStoryReport(unittest.TestCase):
+    def test_report_structure(self):
+        segs = [{"index": 1, "start": 0.0, "end": 2.0, "duration": 2.0, "text": "a"}]
+        cands = [{"category": "HOOK", "rule_score": 35}]
+        seqs = [{"stages": {}, "completed_stages": [], "sequence_complete": False}]
+        report = FP.build_story_report(segs, cands, seqs, "test.srt")
+        self.assertEqual(report["analyzer_version"], "3.2")
+        self.assertEqual(report["source"], "test.srt")
+        self.assertEqual(report["segment_count"], 1)
+        self.assertEqual(report["candidate_count"], 1)
+        self.assertEqual(report["sequence_count"], 1)
+        self.assertIn("category_summary", report)
+        self.assertEqual(report["category_summary"]["HOOK"], 1)
+        self.assertEqual(report["category_summary"]["PAYOFF"], 0)
+
+
+class TestRunPipelineEarlyFailures(unittest.TestCase):
+    def test_video_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            report = FP.run_pipeline(
+                td_p / "missing.mp4",
+                make_srt(td_p),
+                td_p / "out",
+            )
+            self.assertEqual(report["status"], "failed")
+            self.assertTrue(any("video not found" in e for e in report["errors"]))
+            self.assertTrue((td_p / "out" / "pipeline_report.json").exists())
+
+    def test_srt_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            report = FP.run_pipeline(
+                make_video(td_p),
+                td_p / "missing.srt",
+                td_p / "out",
+            )
+            self.assertEqual(report["status"], "failed")
+            self.assertTrue(any("transcript SRT not found" in e for e in report["errors"]))
+
+    def test_malformed_srt(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            bad_srt = td_p / "bad.srt"
+            bad_srt.write_text("1\n00:00:00,000 --> 00:00:05,000\nvalid\n\n2\n00:00:10,000 --> 00:00:05,000\nend before start\n")
+            report = FP.run_pipeline(make_video(td_p), bad_srt, td_p / "out")
+            self.assertEqual(report["status"], "failed")
+            self.assertTrue(any("srt_parse_error" in e for e in report["errors"]))
+
+    def test_empty_segments(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            empty_srt = td_p / "empty.srt"
+            empty_srt.write_text("")
+            report = FP.run_pipeline(make_video(td_p), empty_srt, td_p / "out")
+            self.assertEqual(report["status"], "failed")
+            self.assertTrue(any("no valid srt segments" in e for e in report["errors"]))
+
+
+def _fake_verify_result(before=3, after=2, ai_verified=True, fallback=None, provider="groq"):
+    verified = [
+        {"category": "HOOK", "start_seconds": 0.0, "end_seconds": 3.0,
+         "rule_score": 35, "evidence": f"v{i}", "ai_verified": True,
+         "ai_confidence": 9, "ai_reason": "ok"}
+        for i in range(after)
+    ]
+    rejected = [
+        {"candidate": {"category": "X"}, "ai_confidence": 3, "ai_reason": "low"}
+        for _ in range(before - after)
+    ]
+    return {
+        "ai_verified": ai_verified,
+        "ai_provider_used": provider if ai_verified else None,
+        "ai_confidence_threshold": 7,
+        "candidates_before": before,
+        "candidates_after": after,
+        "verified_candidates": verified,
+        "rejected_candidates": rejected,
+        "fallback_reason": fallback,
+    }
+
+
+def _fake_render(results_ok: list[bool]):
+    out = []
+    for i, ok in enumerate(results_ok, 1):
+        out.append({
+            "index": i, "category": "HOOK",
+            "start_seconds": float(i), "end_seconds": float(i + 2),
+            "duration_seconds": 2.0, "filename": f"HOOK_{i:02d}_{i}s.mp4",
+            "output_path": f"/tmp/x{i}.mp4", "rule_score": 35,
+            "evidence": f"e{i}", "ok": ok,
+            "error": "" if ok else "boom",
+        })
+    return out
+
+
+class TestRunPipelineFlow(unittest.TestCase):
+    def test_happy_path_with_router(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p)
+            out = td_p / "out"
+            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+                 patch.object(FP, "render_all", return_value=_fake_render([True, True])):
+                report = FP.run_pipeline(video, srt, out, router=object(), job_id="TEST-001")
+            self.assertEqual(report["status"], "completed")
+            self.assertEqual(report["counts"]["clips_rendered"], 2)
+            self.assertEqual(report["counts"]["clips_failed"], 0)
+            self.assertTrue(report["ai_verified"])
+            self.assertEqual(report["ai_provider_used"], "groq")
+            self.assertTrue((out / "story_candidates.json").exists())
+            self.assertTrue((out / "verified_candidates.json").exists())
+            self.assertTrue((out / "pipeline_report.json").exists())
+
+    def test_no_router_provided(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p)
+            out = td_p / "out"
+            with patch.object(FP, "render_all", return_value=_fake_render([True])):
+                report = FP.run_pipeline(video, srt, out, router=None)
+            self.assertFalse(report["ai_verified"])
+            self.assertEqual(report["fallback_reason"], "no_router_provided")
+            self.assertEqual(report["status"], "completed")
+
+    def test_verify_exception_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p)
+            out = td_p / "out"
+            with patch.object(FP, "verify_candidates", side_effect=RuntimeError("boom")), \
+                 patch.object(FP, "render_all", return_value=_fake_render([True])):
+                report = FP.run_pipeline(video, srt, out, router=object())
+            self.assertFalse(report["ai_verified"])
+            self.assertIn("verify_exception", report["fallback_reason"])
+            self.assertEqual(report["status"], "completed")
+
+    def test_verify_returns_zero_verified(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p)
+            out = td_p / "out"
+            zero = _fake_verify_result(before=3, after=0, ai_verified=True)
+            with patch.object(FP, "verify_candidates", return_value=zero):
+                report = FP.run_pipeline(video, srt, out, router=object())
+            self.assertEqual(report["status"], "completed_no_verified_candidates")
+            self.assertEqual(report["counts"]["verified"], 0)
+
+    def test_empty_candidates_early_exit(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p, content=EMPTY_MATCH_SRT)
+            out = td_p / "out"
+            report = FP.run_pipeline(video, srt, out)
+            self.assertEqual(report["status"], "completed_no_candidates")
+            self.assertEqual(report["counts"]["candidates"], 0)
+            self.assertTrue((out / "story_candidates.json").exists())
+
+    def test_render_partial_failure(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p)
+            out = td_p / "out"
+            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+                 patch.object(FP, "render_all", return_value=_fake_render([True, False])):
+                report = FP.run_pipeline(video, srt, out, router=object())
+            self.assertEqual(report["status"], "completed_partial")
+            self.assertEqual(report["counts"]["clips_rendered"], 1)
+            self.assertEqual(report["counts"]["clips_failed"], 1)
+
+    def test_render_all_fail(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p)
+            out = td_p / "out"
+            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+                 patch.object(FP, "render_all", return_value=_fake_render([False, False])):
+                report = FP.run_pipeline(video, srt, out, router=object())
+            self.assertEqual(report["status"], "failed_render")
+            self.assertTrue(any("clips failed to render" in e for e in report["errors"]))
+
+    def test_render_exception(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p)
+            out = td_p / "out"
+            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+                 patch.object(FP, "render_all", side_effect=RuntimeError("ffmpeg exploded")):
+                report = FP.run_pipeline(video, srt, out, router=object())
+            self.assertEqual(report["status"], "failed")
+            self.assertTrue(any("render_error" in e for e in report["errors"]))
+
+    def test_report_file_written_with_duration(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video = make_video(td_p)
+            srt = make_srt(td_p)
+            out = td_p / "out"
+            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+                 patch.object(FP, "render_all", return_value=_fake_render([True])):
+                FP.run_pipeline(video, srt, out, router=object(), job_id="MY-JOB")
+            report_file = out / "pipeline_report.json"
+            self.assertTrue(report_file.exists())
+            data = json.loads(report_file.read_text())
+            self.assertEqual(data["job_id"], "MY-JOB")
+            self.assertIn("duration_seconds", data)
+            self.assertIn("finished_at", data)
+            self.assertEqual(data["files"]["pipeline_report"], str(report_file))
