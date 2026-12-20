@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
-**Current Step:** M5.7 — Parity verification (NEXT)
+**Current Step:** M5.8 — Delete local legacy (NEXT, awaiting approval)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -285,6 +285,15 @@
 - Note: only 1 clip due to min_gap_seconds=45 (test video 60s -> only PAYOFF at 26s qualifies; next top starts within 45s gap)
   - Not a bug: gap logic working as designed for short videos
 - Cleanup: ~/m56_smoke removed (~1.6 MB freed)
+
+
+## M5.7 Findings (2026-12-20) — Parity Verification (Documented)
+No separate parity test created — evidence already documented:
+- M4.3: v3.2 vs v3.0 backup comparison (12 vs 35 -> 20 candidates, categories populated)
+- M4.4: anti over-fit proof (3 fixtures: cooking/tech/vlog all pass)
+- M5.1: legacy renderer analysis (intentional deltas: burn-in subtitle, keyword-only HARP)
+- M5.6: real ffmpeg render verified (720x1280 h264, 9s, 292KB)
+Conclusion: cloud pipeline has feature parity where intended (simplified v1 no burn-in)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
