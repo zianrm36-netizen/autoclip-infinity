@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M3 — AI Router: Failover & Observability (M2 CLOSED)
-**Current Step:** M3.6 — Close M3 + merge to main (NEXT)
+**Current Milestone:** M4 — Story Analyzer v3.1 Stabilization (M3 CLOSED)
+**Current Step:** M4 — Story Analyzer v3.1 Stabilization (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -60,14 +60,14 @@
   - M2.3 Router core implementation — DONE (2026-12-20, router/ package, 12/12 tests)
   - M2.4 Provider adapters (5 providers) — DONE (2026-12-20, 5 adapters + registry + tests)
   - M2.5 Config & secrets — DONE (2026-12-20, .env local verified 3/3; GitHub Secrets deferred to M3)
-- M3: AI Router — Failover & Observability — IN PROGRESS
+- M3: AI Router — Failover & Observability — CLOSED (2026-12-20)
   - M3.1 State persistence — DONE (2026-12-20, state.json save/load, 6 tests)
   - M3.2 Daily reset scheduler — DONE (2026-12-20, maybe_daily_reset + 7 tests)
   - M3.3 Log file output — DONE (2026-12-20, set_log_file + config + 6 tests)
   - M3.4 Real-world failover live test — DONE (2026-12-20, scripts/router_live_failover_test.py, 4/4 PASS)
   - M3.5 Health check workflow — DONE (2026-12-20, cloud-router-health.yml file only, secrets deferred)
-  - M3.6 Close M3 + merge — NEXT
-- M4: Story Analyzer v3.1 Stabilization — PENDING
+  - M3.6 Close M3 + merge — DONE (2026-12-20, merged to main)
+- M4: Story Analyzer v3.1 Stabilization — NEXT
 - M5: Pipeline Integration — PENDING
 - M6: Cloud Orchestration & Termux Control — PENDING
 - M7: End-to-End Testing — PENDING
@@ -162,6 +162,18 @@
   - upload logs/router_health_{job_id}.log artifact (retention 3d)
 - Secrets NOT set in GitHub yet — file-only, live execution deferred to M6/M7
 - All 6 existing workflows untouched (only new file added)
+
+
+## M3 Closure Summary (2026-12-20)
+- M3 CLOSED: AI Router production-ready + observability
+- M3.1 State persistence — state.json save/load, restart-safe (6 tests)
+- M3.2 Daily reset scheduler — UTC day change, quota reopen (7 tests)
+- M3.3 Log file output — JSONL to disk, env-configured (6 tests)
+- M3.4 Live failover — 4/4 PASS (real HTTP, ConnectionError cascade, exhaustion)
+- M3.5 Health check workflow — cloud-router-health.yml (file-only, secrets deferred)
+- Tests: 43 unit tests + 4 live scenarios PASS
+- No regressions: M2's 24 tests still pass
+- GitHub Secrets (3 API keys) deferred to M6/M7 (workflow ready, will fail at secrets check until set)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
