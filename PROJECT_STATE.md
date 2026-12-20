@@ -1,0 +1,119 @@
+# AUTOCLIP INFINITY — PROJECT STATE
+
+**Last Updated:** 2026-12-20
+**Current Milestone:** M2 — AI Router: Design & Skeleton (M1 CLOSED)
+**Current Step:** M2.1 — Provider inventory: research free AI providers + register accounts (NEXT)
+
+## Repo & Environment
+- Repository: zianrm36-netizen/autoclip-infinity
+- Local (Termux): ~/autoclip-infinity
+- Branch: main (synced with origin/main)
+- Google Drive: gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT}
+- Sync script: scripts/autoclip_sync.sh
+
+## Component Status
+| Component | Location | Status | Notes |
+|---|---|---|---|
+| Cloud Whisper L-v3-Turbo | .github/workflows/cloud-transcription.yml | WORKING | FROZEN |
+| HARP parser | scripts/harp/analyzer.py | WORKING | FROZEN, UNTRACKED |
+| Story Analyzer v3.1 | scripts/harp_v3/story_analyzer.py | NEEDS FIX | UNTRACKED, backup exists |
+| SRT parser | scripts/harp_v3/srt_parser.py | PRESENT | UNTRACKED |
+| AI Router | infinity_core.py (stub) | NOT BUILT | skeleton only, no failover |
+| Provider scanner | provider_scanner.py | PRESENT | connectivity check only |
+| Cloud clip engine | .github/workflows/cloud-clip-engine.yml | WORKING | |
+| Cloud drive test | .github/workflows/cloud-drive-test.yml | WORKING | |
+| Cloud job worker | .github/workflows/cloud-job.yml | WORKING | |
+| Cloud test | .github/workflows/cloud-test.yml | WORKING | calls provider_scanner |
+| FFmpeg test | .github/workflows/ffmpeg-test.yml | WORKING | |
+
+## Known Gaps / Issues
+1. [RESOLVED 2026-12-20] scripts/ + PROJECT_STATE.md backed up to branch checkpoint/m1-audit
+2. [MED] Provider naming mismatch: infinity_core.py (kaggle/colab/hf) vs provider_scanner.py (github/hf/colab)
+3. [MED] HARP + Story Analyzer not invoked by any workflow yet
+4. [MED] No master plan file in repo
+5. [LOW] No requirements.txt / README.md
+6. [LOW] Cloud transcription output (SRT/TXT) not yet fed to HARP/Story Analyzer
+
+## Rules (non-negotiable)
+- No rebuild of working components (Whisper cloud, HARP)
+- Heavy processing = cloud (GitHub Actions), Termux = control only
+- Free AI providers only — no paid API
+- One terminal command at a time — wait output, analyze, then next
+- No delete / commit / secret-config changes without explicit approval
+- Update PROJECT_STATE.md after each important step
+- Prioritize free AI + automatic failover for AI Router
+
+## Roadmap (full detail: MASTER_PLAN.md)
+- M1: Audit & Foundation — IN PROGRESS
+  - M1.1 Audit repo + backup checkpoint — DONE (2026-12-20)
+  - M1.2 Audit Termux env + Drive connectivity — DONE (2026-12-20)
+  - M1.3 Audit Google Drive structure — DONE (2026-12-20)
+  - M1.3b Audit local ENGINE pipeline — DONE (2026-12-20)
+  - M1.3c Backup archive ENGINE to repo — DONE (2026-12-20, legacy/engine/, 8 files + README)
+  - M1.4 Docs (requirements.txt + requirements-cloud.txt + README.md + gitignore review) — DONE (2026-12-20)
+  - M1.5 Close M1 (finalize state, merge checkpoint/m1-audit -> main) — DONE (2026-12-20, M1 CLOSED)
+  - M1.4 Docs (requirements.txt + README) — PENDING
+  - M1.5 Close M1 (merge checkpoint -> main) — PENDING
+- M2: AI Router — Design & Skeleton — NEXT
+- M3: AI Router — Failover & Observability — PENDING
+- M4: Story Analyzer v3.1 Stabilization — PENDING
+- M5: Pipeline Integration — PENDING
+- M6: Cloud Orchestration & Termux Control — PENDING
+- M7: End-to-End Testing — PENDING
+- M8: Production Hardening & Handoff — PENDING
+
+## Backup / Git Status
+- Active branch: checkpoint/m1-audit (created 2026-12-20)
+- Backup commit: 72d3fd1 — 7 files, 983 insertions (scripts + PROJECT_STATE)
+- Remote: origin/checkpoint/m1-audit (pushed, tracking enabled)
+- main branch: untouched, still synced with origin/main
+- PR: optional (GitHub link available, not created)
+
+## M1.3b Audit Findings — Local ENGINE Pipeline (2026-12-20)
+- ENGINE/ at /sdcard/AUTOCLIP/ENGINE (UNTRACKED)
+- 7 scripts: clean_subtitle.py, split_subtitle.py, harp_engine.py (v1), harp_engine_v2.py (SRT keyword: HOOK/ATTENTION/REVEAL/PAYOFF), renderer.py (v1), renderer_v2.py, renderer_v2_backup.py
+- ENGINE/INFINITY/ mirrors repo root (infinity_core.py, provider_scanner.py, .gitignore IDENTICAL)
+- state.json: status=ready, providers=kaggle/google_colab/huggingface, no jobs sent
+- autoclip.py = old-gen 30s vertical clip via ffmpeg
+- TRANSCRIPT/FINAL: FULL_VIDEO -> CLEAN -> SPLIT -> TEST_EARLY_1500MS chain
+- PRESET/, SELECTED/ = empty placeholders
+- TEMP/: audio.wav 38MB, ALIGN_TEST.json/wts, CHUNKS/
+- VALIDATION/ source NOT FOUND in repo or ENGINE (unresolved)
+- TWO HARP implementations:
+  - scripts/harp/analyzer.py (repo): visual scene detection (ffprobe/ffmpeg)
+  - ENGINE/harp_engine_v2.py (local): SRT keyword heuristics
+
+## Strategy Decision (2026-12-20)
+- FULL CLOUD pipeline. Termux = control only.
+- ALL local ENGINE scripts migrated to cloud (M5), THEN deleted locally ONLY after cloud parity proven (M5.8 -> M5.9).
+- Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
+
+## Next Steps
+- M2.1: Provider inventory — research free AI providers (Groq, Gemini free tier, OpenRouter free, HF Inference, Together) + register accounts. Document limits, models, latency, key requirements.
+  - Review .gitignore coverage
+  - Decide: fetch TRANSCRIBE-RESTORASI-002 to local?
+  - Investigate VALIDATION/ source (unresolved)
+
+## M1.3 Audit Findings (2026-12-20)
+- PROCESSING/ = empty (placeholder for cloud workflow)
+- VALIDATION/ = validation_visual.pdf (477 KB) + bagian_01-03.jpg (110-160 KB each)
+  - Timestamp 03:22-03:37, Dec 20
+  - Source script/workflow UNKNOWN (not in 6 existing workflows)
+  - Hypothesis: local Termux run or hidden script
+- INPUT/autoclip_test.txt = "AUTOCLIP CLOUD ONLINE" (connectivity marker, not URL)
+- OUTPUT/TRANSCRIBE-RESTORASI-002/TRANSCRIPTION/:
+  - transcript.srt (30.6 KB), transcript.txt (16.2 KB), report.json (127 B)
+  - Timestamp 05:06:37 Dec 20 — Whisper cloud run success
+  - Not yet fetched to local (autoclip_sync.sh not run since)
+- Drive-only: PROCESSING/, VALIDATION/
+- Not-yet-local: OUTPUT/TRANSCRIBE-RESTORASI-002/
+
+## M1.2 Audit Findings (2026-12-20)
+- Tools: Python 3.14.10, rclone v1.76.1-termux, ffmpeg 9.1, git 2.56.1
+- Storage: /storage/emulated/0/AUTOCLIP (~/storage/shared/AUTOCLIP)
+- Drive: 15 GiB total, 862.59 MiB used, 13.312 GiB free
+- Drive root: INPUT, OUTPUT, PROCESSING, VALIDATION
+- Local root: ANALYSIS, ENGINE, INPUT, OUTPUT, PRESET, SELECTED, TEMP, TRANSCRIPT
+- Drift: sync script only syncs INPUT & OUTPUT
+- Anomaly: local weird file 'autoclip.pypython autoclip.py' (identical to autoclip.py) — untouched
+- Anomaly: local CLIP_ENGINE_004 (underscore) vs Drive CLIP-ENGINE-004 (dash)
