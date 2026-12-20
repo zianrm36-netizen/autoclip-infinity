@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M2 — AI Router: Design & Skeleton (M1 CLOSED)
-**Current Step:** M2.3 — Router core implementation (NEXT)
+**Current Step:** M2.4 — Provider adapters (5 providers) (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -57,8 +57,8 @@
 - M2: AI Router — Design & Skeleton — IN PROGRESS
   - M2.1 Provider inventory — DONE (2026-12-20, docs/PROVIDER_INVENTORY.md)
   - M2.2 Design failover state machine — DONE (2026-12-20, docs/FAILOVER_DESIGN.md)
-  - M2.3 Router core — NEXT
-  - M2.4 Provider adapters — PENDING
+  - M2.3 Router core implementation — DONE (2026-12-20, router/ package, 12/12 tests)
+  - M2.4 Provider adapters (5 providers) — NEXT
   - M2.5 Config & secrets — PENDING
 - M3: AI Router — Failover & Observability — PENDING
 - M4: Story Analyzer v3.1 Stabilization — PENDING
@@ -94,7 +94,15 @@
 - Local legacy archive backed up to repo first (M1.3c -> legacy/engine/).
 
 ## Next Steps
-- M2.3: Router core implementation (refactor infinity_core.py or new router module)
+- M2.4: Provider adapters (Groq, Gemini, Cerebras, OpenRouter, HF)
+
+## M2.3 Findings (2026-12-20)
+- router/ package created (core, state, config, errors, logging_json, adapters/base, adapters/mock)
+- router/tests/test_router.py: 12 tests T1-T12, all pass (0.017s)
+- AIClipRouter.route_call orchestrates failover per docs/FAILOVER_DESIGN.md
+- MockAdapter for tests (no network, no API keys)
+- infinity_core.py untouched (legacy stub remains)
+- JSON logs emitted via log_event (one line per event)
 
 ## M2.2 Findings (2026-12-20)
 - docs/FAILOVER_DESIGN.md created (149 lines)
