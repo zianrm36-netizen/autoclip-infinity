@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M3 — AI Router: Failover & Observability (M2 CLOSED)
-**Current Step:** M3 — AI Router: Failover & Observability (NEXT)
+**Current Step:** M3.2 — Daily reset scheduler (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -60,7 +60,13 @@
   - M2.3 Router core implementation — DONE (2026-12-20, router/ package, 12/12 tests)
   - M2.4 Provider adapters (5 providers) — DONE (2026-12-20, 5 adapters + registry + tests)
   - M2.5 Config & secrets — DONE (2026-12-20, .env local verified 3/3; GitHub Secrets deferred to M3)
-- M3: AI Router — Failover & Observability — NEXT
+- M3: AI Router — Failover & Observability — IN PROGRESS
+  - M3.1 State persistence — DONE (2026-12-20, state.json save/load, 6 tests)
+  - M3.2 Daily reset scheduler — NEXT
+  - M3.3 Log file output — PENDING
+  - M3.4 Real-world failover live test — PENDING
+  - M3.5 Health check workflow — PENDING
+  - M3.6 Close M3 + merge — PENDING
 - M4: Story Analyzer v3.1 Stabilization — PENDING
 - M5: Pipeline Integration — PENDING
 - M6: Cloud Orchestration & Termux Control — PENDING
@@ -105,6 +111,14 @@
 - router_smoke.py verifies 3/3 providers = ALL PROVIDERS OK
 - GitHub Secrets deferred to M3/M5 (cloud workflows will need them)
 - Tests: 24/24 pass
+
+
+## M3.1 Findings (2026-12-20)
+- router/persistence.py: save_state (atomic tmp+replace) + load_state (graceful corrupt)
+- ProviderState: to_dict() + from_dict() methods
+- AIClipRouter: state_path param (optional), auto-load at init, auto-persist after route_call via try/finally
+- Corrupt state file -> graceful fallback to fresh state (no crash)
+- Tests: 30 total (24 existing + 6 new persistence tests), all pass
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
