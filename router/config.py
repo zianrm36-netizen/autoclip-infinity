@@ -15,6 +15,7 @@ class RouterConfig:
     max_retries: int = DEFAULT_MAX_RETRIES
     timeout_s: float = DEFAULT_TIMEOUT_S
     log_json: bool = True
+    log_file: str | None = None
 
     @classmethod
     def from_env(cls) -> "RouterConfig":
@@ -24,5 +25,7 @@ class RouterConfig:
         max_retries = int(os.environ.get("AI_ROUTER_MAX_RETRIES", DEFAULT_MAX_RETRIES))
         timeout_s = float(os.environ.get("AI_ROUTER_TIMEOUT_S", DEFAULT_TIMEOUT_S))
         log_json = os.environ.get("AI_ROUTER_LOG_JSON", "1") != "0"
+        log_file_env = os.environ.get("AI_ROUTER_LOG_FILE", "").strip()
+        log_file = None if (not log_file_env or log_file_env.lower() == "none") else log_file_env
 
-        return cls(order=order, max_retries=max_retries, timeout_s=timeout_s, log_json=log_json)
+        return cls(order=order, max_retries=max_retries, timeout_s=timeout_s, log_json=log_json, log_file=log_file)

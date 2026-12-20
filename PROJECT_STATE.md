@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M3 — AI Router: Failover & Observability (M2 CLOSED)
-**Current Step:** M3.3 — Log file output (NEXT)
+**Current Step:** M3.4 — Real-world failover live test (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -63,8 +63,8 @@
 - M3: AI Router — Failover & Observability — IN PROGRESS
   - M3.1 State persistence — DONE (2026-12-20, state.json save/load, 6 tests)
   - M3.2 Daily reset scheduler — DONE (2026-12-20, maybe_daily_reset + 7 tests)
-  - M3.3 Log file output — NEXT
-  - M3.4 Real-world failover live test — PENDING
+  - M3.3 Log file output — DONE (2026-12-20, set_log_file + config + 6 tests)
+  - M3.4 Real-world failover live test — NEXT
   - M3.5 Health check workflow — PENDING
   - M3.6 Close M3 + merge — PENDING
 - M4: Story Analyzer v3.1 Stabilization — PENDING
@@ -129,6 +129,16 @@
 - Persisted via state.json (backward compatible: old state files without last_reset_day load as '')
 - Non-quota OPEN (rate_limit) not reopened by daily reset (only quota-OPEN)
 - Tests: 37 total (30 + 7 daily reset), all pass
+
+
+## M3.3 Findings (2026-12-20)
+- logging_json.py: log_event() now writes JSON line to stdout AND optional file
+- set_log_file(path) + get_log_file() helpers; None/'' disables
+- _append_file() auto-mkdir parent, silent-fail on OSError (logging must never crash)
+- config.py: log_file field + AI_ROUTER_LOG_FILE env (empty/'none' -> None)
+- core.py __init__: auto set_log_file if config.log_file set
+- Log file is *.log -> already gitignored (never committed)
+- Tests: 43 total (37 + 6 logging), all pass
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)

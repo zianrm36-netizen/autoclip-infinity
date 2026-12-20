@@ -10,7 +10,7 @@ from typing import Any
 from .adapters.base import AdapterResponse, ProviderAdapter
 from .config import RouterConfig
 from .errors import AllProvidersExhausted, RouterFatal
-from .logging_json import log_event, now_ms
+from .logging_json import log_event, now_ms, set_log_file
 from .persistence import load_state, save_state
 from .state import ProviderState, ProviderStatus
 
@@ -70,6 +70,8 @@ class AIClipRouter:
     ) -> None:
         self.adapters = adapters
         self.config = config or RouterConfig.from_env()
+        if self.config.log_file:
+            set_log_file(self.config.log_file)
         self.state_path = Path(state_path) if state_path is not None else None
 
         if states is not None:
