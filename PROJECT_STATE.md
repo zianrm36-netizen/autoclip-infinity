@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
-**Current Step:** M5.4 — Pipeline orchestrator (NEXT)
+**Current Step:** M5.5 — Unified workflow (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -240,6 +240,20 @@
 - Pipeline tests total: 48 (20 renderer + 28 ai_verifier)
 - Grand total: 43 router + 26 harp + 48 pipeline = 117 tests
 - Batch 1-call approach: quota-efficient (1 call/video vs 20 per-candidate)
+
+
+## M5.4 Findings (2026-12-20) — Pipeline Orchestrator
+- scripts/pipeline/full_pipeline.py (250 lines)
+  - run_pipeline: validate -> parse SRT -> story analyze -> AI verify (opt) -> render -> report
+  - validate_inputs, build_story_report, _write_report helpers
+  - Status branches: completed / completed_partial / completed_no_candidates / completed_no_verified_candidates / failed / failed_render
+  - Router optional (None -> heuristic-only, ai_verified=False, fallback=no_router_provided)
+  - Whisper external (transcript SRT must exist, not run inside orchestrator)
+- scripts/pipeline/test_full_pipeline.py (299 lines, 17 tests)
+  - Validation (3), build report (1), early failures (4), full flow (9)
+- Pipeline tests total: 65 (20 renderer + 28 ai_verifier + 17 full_pipeline)
+- Grand total: 43 router + 26 harp + 65 pipeline = 134 tests
+- Report JSON structure: OUTPUT_DIR/{story_candidates, verified_candidates, clips/, pipeline_report}.json
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
