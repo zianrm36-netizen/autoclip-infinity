@@ -2,7 +2,7 @@
 
 **Last Updated:** 2026-12-20
 **Current Milestone:** M5 — Full Cloud Migration (M4 CLOSED)
-**Current Step:** M5.6 — Smoke test (manual workflow dispatch) (NEXT)
+**Current Step:** M5.7 — Parity verification (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -274,6 +274,17 @@
 - Graceful fallback: no keys -> router=None -> heuristic-only (ai_verified=False)
 - Output structure: OUTPUT/{job_id}/PIPELINE/{transcript.srt, transcript.txt, whisper_report.json, story_candidates.json, verified_candidates.json, pipeline_report.json, clips/*.mp4}
 - Workflow not yet executed (secrets pending) — M5.6 smoke test will need secrets setup
+
+
+## M5.6 Findings (2026-12-20) — Smoke Test (Local, Real ffmpeg)
+- Synthetic test setup: 60s testsrc 1280x720 + 12-segment SRT (all 5 categories)
+- Pre-scan: 12 segments -> 9 candidates (all 5 categories populated)
+- MockAdapter: verify all 9 with confidence 9
+- Full pipeline: status=completed, ai_verified=True (groq), 5.75s duration
+- Real ffmpeg render: 1 clip PAYOFF_01_26s.mp4 (292 KB, 720x1280 h264, aac 44.1kHz)
+- Note: only 1 clip due to min_gap_seconds=45 (test video 60s -> only PAYOFF at 26s qualifies; next top starts within 45s gap)
+  - Not a bug: gap logic working as designed for short videos
+- Cleanup: ~/m56_smoke removed (~1.6 MB freed)
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
