@@ -1,8 +1,8 @@
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
-**Current Milestone:** M6 — Cloud Orchestration & Termux Control (M5 CLOSED)
-**Current Step:** M6.6 — Close M6 + merge to main (NEXT)
+**Current Milestone:** M7 — End-to-End Testing (M6 CLOSED)
+**Current Step:** M7 — End-to-End Testing (NEXT)
 
 ## Repo & Environment
 - Repository: zianrm36-netizen/autoclip-infinity
@@ -69,14 +69,14 @@
   - M3.6 Close M3 + merge — DONE (2026-12-20, merged to main)
 - M4: Story Analyzer v3.1 Stabilization — CLOSED (2026-12-20)
 - M5: Pipeline Integration — PENDING
-- M6: Cloud Orchestration & Termux Control — IN PROGRESS
+- M6: Cloud Orchestration & Termux Control — CLOSED (2026-12-20)
   - M6.1 CLI skeleton + job store — DONE (2026-12-20)
   - M6.2 submit command — DONE (2026-12-20)
   - M6.3 status command — DONE (2026-12-20)
   - M6.4 fetch command — DONE (2026-12-20)
   - M6.5 list command + tests — DONE (2026-12-20, 35 tests)
-  - M6.6 Close M6 + merge — NEXT
-- M7: End-to-End Testing — PENDING
+  - M6.6 Close M6 + merge — DONE (2026-12-20, merged to main)
+- M7: End-to-End Testing — NEXT
 - M8: Production Hardening & Handoff — PENDING
 
 ## Backup / Git Status
@@ -336,6 +336,22 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Usage: python3 scripts/autoclip_cli.py <submit|status|fetch|list> [args]
 - GITHUB_TOKEN needed: PAT classic with 'workflow' scope (for workflow_dispatch)
 - yt-dlp / URL support: deferred to M7/M8
+
+
+## M6 Closure Summary (2026-12-20)
+- M6 CLOSED: Cloud Orchestration & Termux CLI complete
+- scripts/autoclip_cli.py (361 lines) — 4 subcommands:
+  - submit: upload video -> Drive INPUT + trigger workflow_dispatch
+  - status: local job record + recent GitHub runs
+  - fetch: download OUTPUT/{job_id}/PIPELINE to local
+  - list: local job records view
+- Job store: ~/.autoclip_jobs.json (atomic save)
+- Config via .env: GITHUB_TOKEN, GITHUB_REPO, DRIVE_REMOTE
+- 35 tests (foundation 12, helpers 10, commands 13), all pass
+- Side-effect cleanup: v.mp4 dummy removed from Drive INPUT after broken-patch incident
+- Patch pattern fixed: patch.object(CLI, ...) instead of string path
+- Deferred: yt-dlp URL support (M7/M8), GitHub PAT setup (manual user action), GitHub Secrets (3 AI keys)
+- Cumulative tests: 43 router + 26 harp + 65 pipeline + 35 cli = 169 tests
 
 ## Next Steps
 - M2.5: Config & secrets — API key setup (Termux .env + GitHub Secrets)
