@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: autoclip-bridge-deploy
+  cancel-in-progress: false
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -33,6 +37,7 @@ jobs:
             "$API?per_page=100")"
           echo "$LIST" | jq -e '.success == true' >/dev/null
           DB_ID="$(echo "$LIST" | jq -r '.result[]? | select(.name == "autoclip-bridge-db") | .uuid' | head -n 1)"
+          DB_CREATED=false
           if [[ -z "$DB_ID" || "$DB_ID" == "null" ]]; then
             CREATED="$(curl --silent --show-error --fail-with-body \
               -X POST "$API" \
@@ -41,9 +46,11 @@ jobs:
               --data '{"name":"autoclip-bridge-db"}')"
             echo "$CREATED" | jq -e '.success == true' >/dev/null
             DB_ID="$(echo "$CREATED" | jq -r '.result.uuid')"
+            DB_CREATED=true
           fi
           test -n "$DB_ID"
           echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
+          echo "database_created=$DB_CREATED" >> "$GITHUB_OUTPUT"
           echo "D1 database is ready."
 
       - name: Apply D1 schema and deploy Worker
@@ -53,6 +60,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_SHARED_SECRET }}
           D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
+          D1_DATABASE_CREATED: ${{ steps.d1.outputs.database_created }}
         shell: bash
         run: |
           set -euo pipefail
@@ -61,6 +69,98 @@ jobs:
             exit 1
           fi
           sed -i "s/REPLACE_DURING_DEPLOY/${D1_DATABASE_ID}/" wrangler.toml
-          npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0001_create_tasks.sql --yes
+
+          if [[ "$D1_DATABASE_CREATED" != "true" ]]; then
+            echo "Running read-only legacy schema preflight..."
+            API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}/query"
+
+            d1_query() {
+              local response
+              response="$(curl --silent --show-error --fail-with-body \
+                -X POST "$API" \
+                -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+                -H "Content-Type: application/json" \
+                --data "$(jq -cn --arg sql "$1" '{sql:$sql}')")"
+              echo "$response" | jq -e '.success == true and .result[0].success == true' >/dev/null
+              printf '%s' "$response"
+            }
+
+            TASK_SQL="$(d1_query "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks';" | jq -er '.result[0].results[0].sql // empty')"
+            echo "$TASK_SQL" | grep -Eiq "'process'" || {
+              echo "Preflight failed: tasks action constraint is incompatible." >&2
+              exit 1
+            }
+
+            TASK_COLS="$(d1_query "PRAGMA table_info(tasks);" | jq -er '[.result[0].results[].name] | sort | join(",")')"
+            [[ "$TASK_COLS" == "action,created_at,error_text,id,payload_json,result_json,status,updated_at" ]] || {
+              echo "Preflight failed: tasks columns do not match legacy schema." >&2
+              exit 1
+            }
+
+            DIAG_SQL="$(d1_query "SELECT sql FROM sqlite_master WHERE type='table' AND name='diagnostic_reports';" | jq -er '.result[0].results[0].sql // empty')"
+            [[ -n "$DIAG_SQL" ]] || {
+              echo "Preflight failed: diagnostic_reports table is missing." >&2
+              exit 1
+            }
+
+            DIAG_COLS="$(d1_query "PRAGMA table_info(diagnostic_reports);" | jq -er '[.result[0].results[].name] | sort | join(",")')"
+            [[ "$DIAG_COLS" == "created_at,expires_at,id,report_json,token_hash" ]] || {
+              echo "Preflight failed: diagnostic_reports columns do not match." >&2
+              exit 1
+            }
+
+            INDEXES="$(d1_query "SELECT name FROM sqlite_master WHERE type='index';" | jq -er '[.result[0].results[].name] | join(",")')"
+            for required in idx_tasks_created idx_tasks_status_created idx_diagnostic_reports_expiry; do
+              [[ ",$INDEXES," == *",$required,"* ]] || {
+                echo "Preflight failed: required index $required is missing." >&2
+                exit 1
+              }
+            done
+
+            RECOVERY_COLS="$(d1_query "PRAGMA table_info(tasks);" | jq -er '[.result[0].results[].name | select(. == "attempt_count" or . == "max_attempts" or . == "lease_owner" or . == "lease_token" or . == "lease_until" or . == "heartbeat_at" or . == "next_retry_at")] | length')"
+            RECOVERY_TABLE="$(d1_query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='task_recovery_logs';" | jq -er '.result[0].results[0].n')"
+
+            LEDGER_EXISTS="$(d1_query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='d1_migrations';" | jq -er '.result[0].results[0].n')"
+            LEDGER_NAMES=""
+            if [[ "$LEDGER_EXISTS" == "1" ]]; then
+              LEDGER_NAMES="$(d1_query "SELECT name FROM d1_migrations;" | jq -er '[.result[0].results[].name] | join(",")')"
+              for required in 0001_create_tasks.sql 0002_allow_process_action.sql 0003_create_diagnostic_reports.sql; do
+                [[ ",$LEDGER_NAMES," == *",$required,"* ]] || {
+                  echo "Preflight failed: existing migration ledger is incomplete." >&2
+                  exit 1
+                }
+              done
+            fi
+
+            if [[ "$RECOVERY_COLS" == "0" && "$RECOVERY_TABLE" == "0" ]]; then
+              [[ ",$LEDGER_NAMES," != *,0004_add_task_recovery.sql,* ]] || {
+                echo "Preflight failed: ledger says 0004 applied but Recovery schema is missing." >&2
+                exit 1
+              }
+              echo "Recovery schema absent; migration 0004 may proceed."
+            elif [[ "$RECOVERY_COLS" == "7" && "$RECOVERY_TABLE" == "1" ]]; then
+              [[ ",$LEDGER_NAMES," == *,0004_add_task_recovery.sql,* ]] || {
+                echo "Preflight failed: Recovery schema exists but ledger does not record 0004." >&2
+                exit 1
+              }
+              echo "Recovery schema and migration ledger are consistent."
+            else
+              echo "Preflight failed: partial or inconsistent Recovery schema." >&2
+              exit 1
+            fi
+
+            echo "Legacy schema preflight passed."
+          fi
+
+          if [[ "$D1_DATABASE_CREATED" == "true" ]]; then
+            echo "New database detected. Wrangler will apply all migrations."
+          else
+            echo "Existing database detected. Establishing verified legacy baseline."
+            npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --command "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL); INSERT OR IGNORE INTO d1_migrations (name) VALUES ('0001_create_tasks.sql'), ('0002_allow_process_action.sql'), ('0003_create_diagnostic_reports.sql');" --yes
+          fi
+
+          npx --yes wrangler@4 d1 migrations list autoclip-bridge-db --remote
+          npx --yes wrangler@4 d1 migrations apply autoclip-bridge-db --remote --force
+
           printf '%s' "$BRIDGE_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.toml
           npx --yes wrangler@4 deploy --config wrangler.toml
