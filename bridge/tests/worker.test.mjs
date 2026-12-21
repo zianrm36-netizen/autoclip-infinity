@@ -139,6 +139,8 @@ test("task can be created, claimed once, and completed", async (t) => {
   assert.equal(pollResponse.status, 200);
   assert.equal(claimed.task.id, created.task.id);
   assert.equal(claimed.task.status, "running");
+  assert.deepEqual(claimed.task.payload, { video: "test.mp4" });
+  assert.equal(typeof claimed.task.lease_token, "string");
 
   const secondPoll = await worker.fetch(
     request("/v1/agent/poll", "POST", { agent_id: "test-agent" }), env
@@ -163,7 +165,39 @@ test("task can be created, claimed once, and completed", async (t) => {
   const finalBody = await finalResponse.json();
 
   assert.equal(finalBody.task.status, "succeeded");
-  assert.deepEqual(finalBody.task.result, { returncode: 0 });
+  for (const field of ["payload", "result", "error", "lease_token"]) {
+    assert.equal(Object.hasOwn(finalBody.task, field), false, `${field} must not be exposed`);
+  }
+});
+
+
+test("task list exposes only safe task metadata", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const createdResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "submit",
+      payload: { secret: "do-not-expose" },
+    }),
+    env
+  );
+  assert.equal(createdResponse.status, 201);
+  const created = await createdResponse.json();
+
+  sqlite.prepare(
+    "UPDATE tasks SET result_json = ?, error_text = ? WHERE id = ?"
+  ).run(JSON.stringify({ private_result: true }), "private error", created.task.id);
+
+  const listResponse = await worker.fetch(request("/v1/tasks", "GET"), env);
+  const listBody = await listResponse.json();
+  assert.equal(listResponse.status, 200);
+  assert.equal(listBody.tasks.length, 1);
+  assert.equal(listBody.tasks[0].id, created.task.id);
+  assert.equal(listBody.tasks[0].status, "queued");
+  for (const field of ["payload", "result", "error", "lease_token"]) {
+    assert.equal(Object.hasOwn(listBody.tasks[0], field), false, `${field} must not be exposed`);
+  }
 });
 
 

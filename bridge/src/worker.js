@@ -118,6 +118,19 @@ function taskRow(row, includeLeaseToken = false) {
   };
 }
 
+function taskSummary(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    action: row.action,
+    status: row.status,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    attempt_count: row.attempt_count ?? 0,
+    max_attempts: row.max_attempts ?? 3,
+  };
+}
+
 
 async function recoverExpiredTasks(env, nowIso) {
   const expired = await env.DB.prepare(`
@@ -312,14 +325,14 @@ export default {
       const result = await env.DB.prepare(
         "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?"
       ).bind(limit).all();
-      return json({ ok: true, tasks: (result.results || []).map(taskRow) });
+      return json({ ok: true, tasks: (result.results || []).map(taskSummary) });
     }
 
     if (method === "GET" && path.startsWith("/v1/tasks/")) {
       const id = path.slice("/v1/tasks/".length);
       if (!id || id.includes("/")) return json({ ok: false, error: "invalid_id" }, 400);
       const row = await env.DB.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first();
-      return row ? json({ ok: true, task: taskRow(row) })
+      return row ? json({ ok: true, task: taskSummary(row) })
         : json({ ok: false, error: "not_found" }, 404);
     }
 
