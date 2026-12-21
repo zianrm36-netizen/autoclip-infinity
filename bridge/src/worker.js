@@ -21,12 +21,15 @@ async function authorized(request, env) {
   return diff === 0;
 }
 
+const BODY_TOO_LARGE = Symbol("body_too_large");
+const MAX_TASK_BODY_BYTES = 16 * 1024;
+
 async function readJson(request, maxBytes = Number.POSITIVE_INFINITY) {
   try {
     const declaredLength = Number(request.headers.get("content-length"));
     if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
       await request.body?.cancel();
-      return null;
+      return BODY_TOO_LARGE;
     }
 
     if (!request.body) return null;
@@ -42,7 +45,7 @@ async function readJson(request, maxBytes = Number.POSITIVE_INFINITY) {
       totalBytes += value.byteLength;
       if (totalBytes > maxBytes) {
         await reader.cancel();
-        return null;
+        return BODY_TOO_LARGE;
       }
 
       chunks.push(value);
@@ -268,7 +271,10 @@ export default {
     }
 
     if (method === "POST" && path === "/v1/tasks") {
-      const body = await readJson(request);
+      const body = await readJson(request, MAX_TASK_BODY_BYTES);
+      if (body === BODY_TOO_LARGE) {
+        return json({ ok: false, error: "task_payload_too_large" }, 413);
+      }
       const allowed = ["submit", "status", "fetch", "list", "process"];
       if (!body || !allowed.includes(body.action) ||
           typeof body.payload !== "object" || body.payload === null ||

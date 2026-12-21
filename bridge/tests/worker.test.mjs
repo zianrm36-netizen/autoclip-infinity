@@ -166,4 +166,27 @@ test("task can be created, claimed once, and completed", async (t) => {
   assert.deepEqual(finalBody.task.result, { returncode: 0 });
 });
 
+
+test("oversized task request is rejected without inserting a task", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const response = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "submit",
+      payload: { data: "x".repeat(16 * 1024) },
+    }),
+    env
+  );
+
+  const body = await response.json();
+  const count = sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM tasks"
+  ).get().total;
+
+  assert.equal(response.status, 413);
+  assert.equal(body.error, "task_payload_too_large");
+  assert.equal(count, 0);
+});
+
 console.log("Bridge test harness: SQLite in-memory D1 adapter");
