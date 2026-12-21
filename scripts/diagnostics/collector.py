@@ -50,6 +50,20 @@ def collect():
         "syntax_check_status": "not_run",
     }
 
+    # Automatic diagnostics checks
+    code, _ = command(
+        [sys.executable, "-m", "compileall", "-q", "scripts"],
+        cwd=ROOT, timeout=60
+    )
+    report["syntax_check_status"] = "passed" if code == 0 else "failed"
+
+    code, _ = command(
+        [sys.executable, "-m", "unittest", "discover",
+         "-s", "scripts", "-p", "test_*.py", "-q"],
+        cwd=ROOT, timeout=180
+    )
+    report["unit_test_status"] = "passed" if code == 0 else "failed"
+
     # Termux app version is not reliably available from this environment.
 
     code, value = command(["git", "branch", "--show-current"], cwd=ROOT)
@@ -111,6 +125,7 @@ def main():
         headers={
             "Content-Type": "application/json",
             "Authorization": "Bearer " + secret,
+            "User-Agent": "AUTOCLIP-Diagnostics/1.0",
         },
         method="POST",
     )
@@ -118,6 +133,11 @@ def main():
     try:
         with urllib.request.urlopen(request, timeout=25) as response:
             result = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise SystemExit(
+            f"UPLOAD FAILED: HTTP {exc.code}. "
+            "Server rejected the diagnostic request."
+        )
     except Exception as exc:
         raise SystemExit(
             "UPLOAD FAILED: " + type(exc).__name__ +
