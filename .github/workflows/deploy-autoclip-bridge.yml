@@ -63,5 +63,6 @@ jobs:
           sed -i "s/REPLACE_DURING_DEPLOY/${D1_DATABASE_ID}/" wrangler.toml
           npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0001_create_tasks.sql --yes
           npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0002_allow_process_action.sql --yes
+          npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0003_create_diagnostic_reports.sql --yes
           printf '%s' "$BRIDGE_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.toml
           npx --yes wrangler@4 deploy --config wrangler.toml

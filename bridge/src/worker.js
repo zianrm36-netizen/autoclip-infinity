@@ -1,7 +1,11 @@
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+    },
   });
 
 async function authorized(request, env) {
@@ -17,14 +21,78 @@ async function authorized(request, env) {
   return diff === 0;
 }
 
-async function readJson(request) {
+async function readJson(request, maxBytes = Number.POSITIVE_INFINITY) {
   try {
-    return await request.json();
+    const declaredLength = Number(request.headers.get("content-length"));
+    if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+      await request.body?.cancel();
+      return null;
+    }
+
+    if (!request.body) return null;
+
+    const reader = request.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel();
+        return null;
+      }
+
+      chunks.push(value);
+    }
+
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+
+    return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return null;
   }
 }
 
+async function sha256Hex(value) {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function safeDiagnosticReport(report) {
+  const rules = {
+    generated_at: (v) => typeof v === "string" && !Number.isNaN(Date.parse(v)),
+    device_alias: (v) => typeof v === "string" && /^[A-Za-z0-9._-]{1,40}$/.test(v),
+    agent_version: (v) => typeof v === "string" && /^[A-Za-z0-9._+-]{1,40}$/.test(v),
+    python_version: (v) => typeof v === "string" && /^[A-Za-z0-9._+-]{1,40}$/.test(v),
+    termux_version: (v) => typeof v === "string" && /^[A-Za-z0-9._+-]{1,60}$/.test(v),
+    repo_branch: (v) => typeof v === "string" && /^[A-Za-z0-9._/-]{1,100}$/.test(v),
+    git_commit: (v) => typeof v === "string" && /^[a-fA-F0-9]{7,64}$/.test(v),
+    git_dirty_count: (v) => Number.isInteger(v) && v >= 0 && v <= 100000,
+    bridge_health: (v) => typeof v === "boolean",
+    drive_remote_reachable: (v) => typeof v === "boolean",
+    input_count: (v) => Number.isInteger(v) && v >= 0 && v <= 1000000,
+    output_count: (v) => Number.isInteger(v) && v >= 0 && v <= 1000000,
+    disk_free_bytes: (v) => Number.isSafeInteger(v) && v >= 0,
+    unit_test_status: (v) => ["passed", "failed", "skipped", "not_run"].includes(v),
+    syntax_check_status: (v) => ["passed", "failed", "skipped", "not_run"].includes(v)
+  };
+
+  if (!report || typeof report !== "object" || Array.isArray(report)) return null;
+  for (const [key, value] of Object.entries(report)) {
+    if (!rules[key] || !rules[key](value)) return null;
+  }
+  return report;
+}
 function taskRow(row) {
   if (!row) return null;
   return {
@@ -49,8 +117,68 @@ export default {
       return json({ ok: true, service: "autoclip-bridge" });
     }
 
+    if (method === "GET" && path.startsWith("/v1/diagnostics/")) {
+      const id = path.slice("/v1/diagnostics/".length);
+      const token = url.searchParams.get("token") || "";
+      if (!/^[0-9a-f-]{36}$/i.test(id) || !/^[0-9a-f]{64}$/.test(token)) {
+        return json({ ok: false, error: "invalid_or_expired_report" }, 404);
+      }
+
+      const tokenHash = await sha256Hex(token);
+      const row = await env.DB.prepare(
+        "SELECT report_json, expires_at FROM diagnostic_reports WHERE id = ? AND token_hash = ?"
+      ).bind(id, tokenHash).first();
+
+      if (!row || Date.parse(row.expires_at) <= Date.now()) {
+        return json({ ok: false, error: "invalid_or_expired_report" }, 404);
+      }
+
+      return json({
+        ok: true,
+        report: JSON.parse(row.report_json),
+        expires_at: row.expires_at
+      });
+    }
+
     if (!(await authorized(request, env))) {
       return json({ ok: false, error: "unauthorized" }, 401);
+    }
+
+    if (method === "POST" && path === "/v1/diagnostics") {
+      const body = await readJson(request, 20000);
+      const report = safeDiagnosticReport(body?.report);
+      if (!report) {
+        return json({ ok: false, error: "invalid_diagnostic_report" }, 400);
+      }
+
+      const reportJson = JSON.stringify(report);
+      if (new TextEncoder().encode(reportJson).length > 16000) {
+        return json({ ok: false, error: "report_too_large" }, 413);
+      }
+
+      const id = crypto.randomUUID();
+      const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
+      const token = Array.from(tokenBytes)
+        .map((b) => b.toString(16).padStart(2, "0")).join("");
+      const tokenHash = await sha256Hex(token);
+      const now = new Date();
+      const createdAt = now.toISOString();
+      const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+
+      await env.DB.prepare(
+        "DELETE FROM diagnostic_reports WHERE expires_at <= ?"
+      ).bind(createdAt).run();
+
+      await env.DB.prepare(
+        "INSERT INTO diagnostic_reports (id, token_hash, report_json, created_at, expires_at) VALUES (?, ?, ?, ?, ?)"
+      ).bind(id, tokenHash, reportJson, createdAt, expiresAt).run();
+
+      return json({
+        ok: true,
+        report_id: id,
+        read_url: url.origin + "/v1/diagnostics/" + id + "?token=" + token,
+        expires_at: expiresAt
+      }, 201);
     }
 
     if (method === "POST" && path === "/v1/tasks") {
