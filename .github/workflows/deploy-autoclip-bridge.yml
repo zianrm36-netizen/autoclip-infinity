@@ -33,6 +33,7 @@ jobs:
             "$API?per_page=100")"
           echo "$LIST" | jq -e '.success == true' >/dev/null
           DB_ID="$(echo "$LIST" | jq -r '.result[]? | select(.name == "autoclip-bridge-db") | .uuid' | head -n 1)"
+          DB_CREATED=false
           if [[ -z "$DB_ID" || "$DB_ID" == "null" ]]; then
             CREATED="$(curl --silent --show-error --fail-with-body \
               -X POST "$API" \
@@ -41,9 +42,11 @@ jobs:
               --data '{"name":"autoclip-bridge-db"}')"
             echo "$CREATED" | jq -e '.success == true' >/dev/null
             DB_ID="$(echo "$CREATED" | jq -r '.result.uuid')"
+            DB_CREATED=true
           fi
           test -n "$DB_ID"
           echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
+          echo "database_created=$DB_CREATED" >> "$GITHUB_OUTPUT"
           echo "D1 database is ready."
 
       - name: Apply D1 schema and deploy Worker
@@ -53,6 +56,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_SHARED_SECRET }}
           D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
+          D1_DATABASE_CREATED: ${{ steps.d1.outputs.database_created }}
         shell: bash
         run: |
           set -euo pipefail
@@ -61,8 +65,10 @@ jobs:
             exit 1
           fi
           sed -i "s/REPLACE_DURING_DEPLOY/${D1_DATABASE_ID}/" wrangler.toml
-          npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0001_create_tasks.sql --yes
-          npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0002_allow_process_action.sql --yes
+          if [[ "$D1_DATABASE_CREATED" == "true" ]]; then
+            npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0001_create_tasks.sql --yes
+            npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0002_allow_process_action.sql --yes
+          fi
           npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0003_create_diagnostic_reports.sql --yes
           printf '%s' "$BRIDGE_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.toml
           npx --yes wrangler@4 deploy --config wrangler.toml
