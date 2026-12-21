@@ -1,0 +1,66 @@
+name: Deploy AUTOCLIP Bridge
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Create or find D1 database
+        id: d1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database"
+          LIST="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "$API?per_page=100")"
+          echo "$LIST" | jq -e '.success == true' >/dev/null
+          DB_ID="$(echo "$LIST" | jq -r '.result[]? | select(.name == "autoclip-bridge-db") | .uuid' | head -n 1)"
+          if [[ -z "$DB_ID" || "$DB_ID" == "null" ]]; then
+            CREATED="$(curl --silent --show-error --fail-with-body \
+              -X POST "$API" \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              -H 'Content-Type: application/json' \
+              --data '{"name":"autoclip-bridge-db"}')"
+            echo "$CREATED" | jq -e '.success == true' >/dev/null
+            DB_ID="$(echo "$CREATED" | jq -r '.result.uuid')"
+          fi
+          test -n "$DB_ID"
+          echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
+          echo "D1 database is ready."
+
+      - name: Apply D1 schema and deploy Worker
+        working-directory: bridge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_SHARED_SECRET }}
+          D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$BRIDGE_SHARED_SECRET" ]]; then
+            echo "BRIDGE_SHARED_SECRET is missing." >&2
+            exit 1
+          fi
+          sed -i "s/REPLACE_DURING_DEPLOY/${D1_DATABASE_ID}/" wrangler.toml
+          npx --yes wrangler@4 d1 execute autoclip-bridge-db --remote --file=migrations/0001_create_tasks.sql --yes
+          printf '%s' "$BRIDGE_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.toml
+          npx --yes wrangler@4 deploy --config wrangler.toml
