@@ -23,7 +23,7 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Create or find D1 database
+      - name: Find existing D1 database
         id: d1
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -37,22 +37,13 @@ jobs:
             "$API?per_page=100")"
           echo "$LIST" | jq -e '.success == true' >/dev/null
           DB_ID="$(echo "$LIST" | jq -r '.result[]? | select(.name == "autoclip-bridge-db") | .uuid' | head -n 1)"
-          DB_CREATED=false
           if [[ -z "$DB_ID" || "$DB_ID" == "null" ]]; then
-            CREATED="$(curl --silent --show-error --fail-with-body \
-              -X POST "$API" \
-              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-              -H 'Content-Type: application/json' \
-              --data '{"name":"autoclip-bridge-db"}')"
-            echo "$CREATED" | jq -e '.success == true' >/dev/null
-            DB_ID="$(echo "$CREATED" | jq -r '.result.uuid')"
-            DB_CREATED=true
+            echo "Required D1 database autoclip-bridge-db not found. Refusing to create a new database." >&2
+            exit 1
           fi
-          test -n "$DB_ID"
           echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
-          echo "database_created=$DB_CREATED" >> "$GITHUB_OUTPUT"
-          echo "D1 database is ready."
-
+          echo "database_created=false" >> "$GITHUB_OUTPUT"
+          echo "Existing D1 database found."
       - name: Apply D1 schema and deploy Worker
         working-directory: bridge
         env:
