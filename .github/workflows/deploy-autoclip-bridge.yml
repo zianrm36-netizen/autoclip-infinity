@@ -83,9 +83,11 @@ jobs:
               exit 1
             }
 
-            TASK_COLS="$(d1_query "PRAGMA table_info(tasks);" | jq -er '[.result[0].results[].name] | sort | join(",")')"
-            [[ "$TASK_COLS" == "action,created_at,error_text,id,payload_json,result_json,status,updated_at" ]] || {
-              echo "Preflight failed: tasks columns do not match legacy schema." >&2
+            TASK_INFO="$(d1_query "PRAGMA table_info(tasks);")"
+            TASK_COLUMN_COUNT="$(printf '%s' "$TASK_INFO" | jq -er '.result[0].results | length')"
+            TASK_BASE_COLS="$(printf '%s' "$TASK_INFO" | jq -er '[.result[0].results[].name | select(. != "attempt_count" and . != "max_attempts" and . != "lease_owner" and . != "lease_token" and . != "lease_until" and . != "heartbeat_at" and . != "next_retry_at")] | sort | join(",")')"
+            [[ "$TASK_BASE_COLS" == "action,created_at,error_text,id,payload_json,result_json,status,updated_at" ]] || {
+              echo "Preflight failed: tasks base columns do not match expected schema." >&2
               exit 1
             }
 
@@ -125,12 +127,20 @@ jobs:
             fi
 
             if [[ "$RECOVERY_COLS" == "0" && "$RECOVERY_TABLE" == "0" ]]; then
+              [[ "$TASK_COLUMN_COUNT" == "8" ]] || {
+                echo "Preflight failed: legacy tasks schema has unexpected columns." >&2
+                exit 1
+              }
               [[ ",$LEDGER_NAMES," != *,0004_add_task_recovery.sql,* ]] || {
                 echo "Preflight failed: ledger says 0004 applied but Recovery schema is missing." >&2
                 exit 1
               }
               echo "Recovery schema absent; migration 0004 may proceed."
             elif [[ "$RECOVERY_COLS" == "7" && "$RECOVERY_TABLE" == "1" ]]; then
+              [[ "$TASK_COLUMN_COUNT" == "15" ]] || {
+                echo "Preflight failed: complete Recovery schema has unexpected tasks columns." >&2
+                exit 1
+              }
               [[ ",$LEDGER_NAMES," == *,0004_add_task_recovery.sql,* ]] || {
                 echo "Preflight failed: Recovery schema exists but ledger does not record 0004." >&2
                 exit 1
