@@ -19,30 +19,40 @@ def select_clips(
     max_clips: int = DEFAULT_MAX_CLIPS,
     min_gap_seconds: float = DEFAULT_MIN_GAP_SECONDS,
 ) -> list[dict[str, Any]]:
-    """Pick top candidates by rule_score, dedupe by start gap, return chronological."""
-    sorted_cands = sorted(
-        candidates,
-        key=lambda c: (
-            -float(c.get("rule_score", 0)),
-            float(c.get("start_seconds", 0)),
-        ),
-    )
-    selected: list[dict[str, Any]] = []
-    used_starts: list[float] = []
-    for c in sorted_cands:
+    """Pick valid top candidates, dedupe by start gap, return chronological."""
+    import math
+
+    if max_clips < 1:
+        return []
+
+    valid = []
+    for c in candidates:
         try:
             start = float(c["start_seconds"])
             end = float(c["end_seconds"])
-        except (KeyError, TypeError, ValueError):
+            score = float(c.get("rule_score", 0))
+        except (KeyError, TypeError, ValueError, OverflowError):
             continue
-        if end <= start:
+
+        if not all(math.isfinite(v) for v in (start, end, score)):
             continue
-        if any(abs(start - s) < min_gap_seconds for s in used_starts):
+        if start < 0 or end <= start:
+            continue
+
+        valid.append((c, start, end, score))
+
+    valid.sort(key=lambda item: (-item[3], item[1]))
+
+    selected = []
+    used_starts = []
+    for c, start, end, score in valid:
+        if any(abs(start - used) < min_gap_seconds for used in used_starts):
             continue
         selected.append(c)
         used_starts.append(start)
         if len(selected) >= max_clips:
             break
+
     selected.sort(key=lambda c: float(c["start_seconds"]))
     return selected
 
@@ -93,6 +103,33 @@ def render_clip(
     return True, ""
 
 
+
+def get_video_duration(video_path: Path) -> float:
+    """Read source video duration using ffprobe."""
+    import math
+
+    cmd = [
+        "ffprobe", "-v", "error",
+        "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1",
+        str(video_path),
+    ]
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=30
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"ffprobe failed: {(result.stderr or '').strip()[:300]}"
+        )
+    try:
+        duration = float(result.stdout.strip())
+    except (TypeError, ValueError):
+        raise RuntimeError("ffprobe returned an invalid video duration")
+    if not math.isfinite(duration) or duration <= 0:
+        raise RuntimeError("ffprobe returned a non-positive or non-finite duration")
+    return duration
+
+
 def render_all(
     video_path: Path,
     candidates: list[dict[str, Any]],
@@ -103,15 +140,29 @@ def render_all(
 ) -> list[dict[str, Any]]:
     """Render all selected clips. Returns list of result dicts (JSON-friendly)."""
     selected = select_clips(candidates, max_clips, min_gap_seconds)
+    if not selected:
+        return []
+
+    video_duration = get_video_duration(video_path)
     output_dir.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
     for idx, c in enumerate(selected, 1):
-        cat = str(c.get("category", "MISC"))
         start = float(c["start_seconds"])
         end = float(c["end_seconds"])
+        cat = str(c.get("category", "MISC"))
         filename = f"{cat}_{idx:02d}_{int(start)}s.mp4"
         out_path = output_dir / filename
-        ok, err = render_clip(video_path, start, end, out_path, video_filter)
+
+        if end > video_duration:
+            ok, err = False, (
+                f"candidate ends at {end:.3f}s, "
+                f"beyond video duration {video_duration:.3f}s"
+            )
+        else:
+            ok, err = render_clip(
+                video_path, start, end, out_path, video_filter
+            )
+
         results.append({
             "index": idx,
             "category": cat,

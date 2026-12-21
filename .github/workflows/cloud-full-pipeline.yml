@@ -1,4 +1,5 @@
 name: AUTOCLIP INFINITY FULL PIPELINE
+run-name: AUTOCLIP-${{ inputs.job_id }}-${{ inputs.mode }}
 
 on:
   workflow_dispatch:
@@ -45,11 +46,12 @@ on:
       keep_output_jobs:
         description: "Keep last N OUTPUT jobs (0=skip cleanup)"
         required: false
-        default: "5"
+        default: "0"
         type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   full-pipeline:
@@ -118,6 +120,16 @@ jobs:
             exit 1
           fi
           ls -la input/
+
+      - name: Upload URL video to Drive INPUT (for render stage)
+        if: inputs.mode == 'analyze' && inputs.video_url != ''
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          SAFE_ID="$(printf '%s' "$JOB_ID" | tr -cd 'A-Za-z0-9._-')"
+          rclone copyto "input/${SAFE_ID}.mp4" "gdrive:AUTOCLIP_INFINITY/INPUT/${SAFE_ID}.mp4"
+          echo "Uploaded URL video to Drive INPUT: ${SAFE_ID}.mp4"
 
       - name: Prepare output dir
         run: |
@@ -197,6 +209,8 @@ jobs:
           MODE: ${{ inputs.mode }}
           JOB_ID: ${{ inputs.job_id }}
           MAX_CLIPS: ${{ inputs.max_clips }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_RUN_ATTEMPT: ${{ github.run_attempt }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -275,6 +289,9 @@ jobs:
             DEST="gdrive:AUTOCLIP_INFINITY/OUTPUT/${SAFE_ID}/PIPELINE"
           fi
           rclone copy "$OUT_DIR" "$DEST" --stats 10s
+          echo "Verifying uploaded OUTPUT..."
+          rclone check "$OUT_DIR" "$DEST"
+          echo "OUTPUT verification passed."
           rclone lsf "$DEST" --recursive
 
       - name: Cleanup INPUT video (after render)

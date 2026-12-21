@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from datetime import datetime, timezone
@@ -70,6 +71,13 @@ def _write_report(output_dir: Path, report: dict[str, Any], started_ts: float) -
     """Write pipeline_report.json + fill duration."""
     report["finished_at"] = datetime.now(timezone.utc).isoformat()
     report["duration_seconds"] = round(time.time() - started_ts, 3)
+
+    run_id = os.environ.get("GITHUB_RUN_ID", "").strip()
+    run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "").strip()
+    if run_id:
+        report["github_run_id"] = run_id
+    if run_attempt:
+        report["github_run_attempt"] = run_attempt
     path = output_dir / "pipeline_report.json"
     report.setdefault("files", {})["pipeline_report"] = str(path)
     path.write_text(

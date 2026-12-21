@@ -297,3 +297,31 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertIn("duration_seconds", data)
             self.assertIn("finished_at", data)
             self.assertEqual(data["files"]["pipeline_report"], str(report_file))
+
+    def test_report_includes_github_run_metadata(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            report = {"job_id": "TEST-JOB"}
+            with patch.dict("os.environ", {
+                "GITHUB_RUN_ID": "123456",
+                "GITHUB_RUN_ATTEMPT": "2",
+            }):
+                FP._write_report(out, report, 0.0)
+
+            data = json.loads((out / "pipeline_report.json").read_text())
+            self.assertEqual(data["github_run_id"], "123456")
+            self.assertEqual(data["github_run_attempt"], "2")
+
+    def test_report_without_github_metadata(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td)
+            report = {"job_id": "LOCAL-JOB"}
+            with patch.dict("os.environ", {
+                "GITHUB_RUN_ID": "",
+                "GITHUB_RUN_ATTEMPT": "",
+            }):
+                FP._write_report(out, report, 0.0)
+
+            data = json.loads((out / "pipeline_report.json").read_text())
+            self.assertNotIn("github_run_id", data)
+            self.assertNotIn("github_run_attempt", data)

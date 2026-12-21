@@ -144,6 +144,11 @@ class TestRenderClip(unittest.TestCase):
 
 
 class TestRenderAll(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(R, "get_video_duration", return_value=1000.0)
+        self.mock_duration = patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_empty_candidates(self):
         with tempfile.TemporaryDirectory() as td:
             results = R.render_all(Path("v.mp4"), [], Path(td))
@@ -193,6 +198,33 @@ class TestRenderAll(unittest.TestCase):
             with patch.object(R, "render_clip", return_value=(True, "")):
                 results = R.render_all(Path("v.mp4"), cands, Path(td), max_clips=3)
                 self.assertEqual(len(results), 3)
+
+    def test_candidate_beyond_video_duration(self):
+        with tempfile.TemporaryDirectory() as td:
+            cands = [
+                mk_cand("HOOK", 10, 12),
+                mk_cand("PAYOFF", 990, 1005),
+            ]
+            with patch.object(R, "render_clip", return_value=(True, "")) as rc:
+                results = R.render_all(Path("v.mp4"), cands, Path(td))
+
+            self.assertEqual(len(results), 2)
+            self.assertTrue(results[0]["ok"])
+            self.assertFalse(results[1]["ok"])
+            self.assertIn("beyond video duration", results[1]["error"])
+            rc.assert_called_once()
+
+    def test_ffprobe_failure_stops_rendering(self):
+        with tempfile.TemporaryDirectory() as td:
+            cands = [mk_cand("HOOK", 10, 12)]
+            with patch.object(
+                R, "get_video_duration",
+                side_effect=RuntimeError("ffprobe failed"),
+            ):
+                with patch.object(R, "render_clip") as rc:
+                    with self.assertRaisesRegex(RuntimeError, "ffprobe failed"):
+                        R.render_all(Path("v.mp4"), cands, Path(td))
+                    rc.assert_not_called()
 
     def test_output_dir_created(self):
         with tempfile.TemporaryDirectory() as td:
