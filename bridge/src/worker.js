@@ -55,11 +55,27 @@ export default {
 
     if (method === "POST" && path === "/v1/tasks") {
       const body = await readJson(request);
-      const allowed = ["submit", "status", "fetch", "list"];
+      const allowed = ["submit", "status", "fetch", "list", "process"];
       if (!body || !allowed.includes(body.action) ||
           typeof body.payload !== "object" || body.payload === null ||
           Array.isArray(body.payload)) {
         return json({ ok: false, error: "invalid_task" }, 400);
+      }
+
+      if (body.action === "process") {
+        const p = body.payload;
+        const keys = ["video", "job_id", "language", "max_clips"];
+        if (Object.keys(p).some((key) => !keys.includes(key)) ||
+            typeof p.video !== "string" || !p.video.trim() ||
+            p.video.includes("://") ||
+            (p.job_id !== undefined &&
+              (typeof p.job_id !== "string" || !/^[A-Za-z0-9._-]{1,100}$/.test(p.job_id))) ||
+            (p.language !== undefined &&
+              (typeof p.language !== "string" || !/^[A-Za-z0-9_-]{2,12}$/.test(p.language))) ||
+            (p.max_clips !== undefined &&
+              (!Number.isInteger(p.max_clips) || p.max_clips < 1 || p.max_clips > 5))) {
+          return json({ ok: false, error: "invalid_process_payload" }, 400);
+        }
       }
 
       const id = crypto.randomUUID();
