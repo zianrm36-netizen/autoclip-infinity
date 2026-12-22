@@ -13,9 +13,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-BASE_URL = os.environ.get(
-    "BRIDGE_BASE_URL", "https://autoclip-bridge.zianrm36.workers.dev"
-).rstrip("/")
+BASE_URL = os.environ.get("BRIDGE_BASE_URL", "").strip().rstrip("/")
 SECRET = os.environ.get("BRIDGE_SHARED_SECRET", "").strip()
 AGENT_ID = os.environ.get("CLOUD_AGENT_ID", "github-actions-cloud-runner")
 ROOT = Path.cwd()
@@ -34,6 +32,8 @@ class LeaseLost(RuntimeError):
 
 
 def api(method: str, path: str, body: dict | None = None) -> dict:
+    if not BASE_URL:
+        raise RuntimeError("BRIDGE_BASE_URL is not configured; refusing to contact any Bridge")
     if not SECRET:
         raise RuntimeError("BRIDGE_SHARED_SECRET is not configured")
     data = None if body is None else json.dumps(body).encode("utf-8")
