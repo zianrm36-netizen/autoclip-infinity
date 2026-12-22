@@ -102,13 +102,28 @@ jobs:
           if not isinstance(free, int) or free < 2 * 1024**3:
               raise SystemExit("Drive has less than the required 2 GiB reserve; refusing to enqueue.")
 
-          # Fixed one-shot job ID and no existing OUTPUT folder.
+          # Reuse an existing one-shot result only after reading its manifest.
           folders = subprocess.run(
               ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT", "--dirs-only"],
               check=True, capture_output=True, text=True, timeout=120,
           ).stdout.splitlines()
           if any(item.strip().rstrip("/") == job_id for item in folders):
-              raise SystemExit("The one-shot OUTPUT folder already exists; refusing duplicate execution.")
+              manifest_path = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/AUTOCLIP_SUCCESS_MANIFEST.json"
+              raw = subprocess.run(
+                  ["rclone", "cat", manifest_path],
+                  check=True, capture_output=True, timeout=120,
+              ).stdout
+              manifest = json.loads(raw)
+              task_id = manifest.get("task_id")
+              if (manifest.get("schema_version") != 1 or manifest.get("job_id") != job_id
+                      or not isinstance(task_id, str) or not task_id):
+                  raise SystemExit("Existing OUTPUT manifest identity is invalid; refusing to enqueue or overwrite.")
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  output.write("task_id=" + task_id + "\\n")
+              output.write("run_processing=true\\n")
+                  output.write("run_processing=false\\n")
+              print(f"Existing one-shot result found; reusing task_id={task_id}. No new task will be created.")
+              raise SystemExit(0)
 
           # Staging must be idle and have no prior process task. This makes re-runs fail closed.
           snapshot = request("GET", "/v1/tasks?limit=100")
@@ -154,6 +169,7 @@ jobs:
           PY
 
       - name: Run one cloud process task
+        if: steps.enqueue.outputs.run_processing == 'true'
         run: python scripts/cloud_runner.py
 
       - name: Verify Bridge completion and remote success manifest
