@@ -228,7 +228,7 @@ test("process task submission rejects paths and accepts plain filenames", async 
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
 
-  for (const video of ["../secret.mp4", "folder/video.mp4", "folder\\\\video.mp4", ".", "..", "https://example.com/video.mp4"]) {
+  for (const video of ["../secret.mp4", "folder/video.mp4", "folder\\video.mp4", ".", "..", "https://example.com/video.mp4"]) {
     const response = await worker.fetch(
       request("/v1/tasks", "POST", {
         action: "process",
