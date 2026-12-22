@@ -70,6 +70,28 @@ class TestSelectClips(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0]["category"], "A")
 
+    def test_rejects_non_positive_or_boolean_max_clips(self):
+        for value in (0, -1, True, 1.5):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "max_clips"):
+                    R.select_clips([mk_cand("A", 10, 12)], max_clips=value)
+
+    def test_rejects_invalid_min_gap(self):
+        for value in (-1, float("nan"), float("inf"), True, "invalid"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "min_gap_seconds"):
+                    R.select_clips([mk_cand("A", 10, 12)], min_gap_seconds=value)
+
+    def test_skips_non_finite_and_non_numeric_candidates(self):
+        cands = [
+            mk_cand("NAN_START", float("nan"), 12),
+            mk_cand("INF_END", 10, float("inf")),
+            mk_cand("BAD_SCORE", 20, 22, score="not-a-number"),
+            mk_cand("VALID", 100, 102, score=50),
+        ]
+        result = R.select_clips(cands)
+        self.assertEqual([item["category"] for item in result], ["VALID"])
+
 
 class TestBuildCommand(unittest.TestCase):
     def test_structure(self):
