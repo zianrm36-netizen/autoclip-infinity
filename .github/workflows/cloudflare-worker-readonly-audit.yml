@@ -56,7 +56,6 @@ jobs:
 
           echo "===== CUSTOM DOMAINS ====="
           DOMAINS="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/domains?per_page=100&page=1")"
-          jq -e '.success == true' <<< "$DOMAINS" >/dev/null
           if ! jq -e '.success == true' <<< "$DOMAINS" >/dev/null; then
             echo "FAIL: Domains API response validation failed."
             exit 1
@@ -72,8 +71,6 @@ jobs:
             jq -c '{result_type: (.result | type), result_info}' <<< "$DOMAINS"
             exit 1
           fi
-            exit 1
-          fi
           jq -r '.result[]? | [.hostname, .service, .zone_name, (.enabled|tostring), (.previews_enabled|tostring)] | @tsv' <<< "$DOMAINS"
 
           echo "===== WORKERS.DEV SUBDOMAIN ====="
@@ -83,7 +80,11 @@ jobs:
 
           echo "===== ACCOUNT ZONES ====="
           ZONES="$(api_get "$BASE/zones?account.id=$ACCOUNT_ID&per_page=50&page=1")"
-          jq -e '.success == true' <<< "$ZONES" >/dev/null
+          if ! jq -e '.success == true' <<< "$ZONES" >/dev/null; then
+            echo "FAIL: Zones API response validation failed."
+            jq -c '{success, errors: [.errors[]? | {code, message}]}' <<< "$ZONES"
+            exit 1
+          fi
           if ! jq -e '
             .result_info |
             (.page == 1 and
@@ -94,8 +95,6 @@ jobs:
           ' <<< "$ZONES" >/dev/null; then
             echo "FAIL: Zone pagination is incomplete or exceeds the 50-zone audit limit."
             jq -c '{result_type: (.result | type), result_info}' <<< "$ZONES"
-            exit 1
-          fi
             exit 1
           fi
 
