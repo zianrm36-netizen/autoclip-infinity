@@ -120,6 +120,40 @@ class HeartbeatTests(unittest.TestCase):
         self.assertEqual(len(calls), 3)
 
 
+class LeaseAwareCommandTests(unittest.TestCase):
+    def test_terminates_active_command_when_lease_is_lost(self):
+        import sys
+        from scripts.cloud_runner import run_command_with_heartbeat, LeaseLost
+
+        class LostHeartbeat:
+            def __init__(self):
+                self.calls = 0
+            def check(self):
+                self.calls += 1
+                if self.calls >= 2:
+                    raise LeaseLost("lease lost")
+
+        heartbeat = LostHeartbeat()
+        with self.assertRaises(LeaseLost):
+            run_command_with_heartbeat(
+                [sys.executable, "-c", "import time; time.sleep(30)"],
+                heartbeat,
+                timeout=5,
+            )
+
+    def test_rejects_lost_lease_before_starting_command(self):
+        from scripts.cloud_runner import run_command_with_heartbeat, LeaseLost
+
+        class LostHeartbeat:
+            def check(self):
+                raise LeaseLost("lease lost")
+
+        with patch("scripts.cloud_runner.subprocess.Popen") as popen:
+            with self.assertRaises(LeaseLost):
+                run_command_with_heartbeat(["rclone", "copy"], LostHeartbeat())
+            popen.assert_not_called()
+
+
 class RunnerTimeoutTests(unittest.TestCase):
     def test_command_timeout_is_reported_clearly(self):
         from subprocess import TimeoutExpired
