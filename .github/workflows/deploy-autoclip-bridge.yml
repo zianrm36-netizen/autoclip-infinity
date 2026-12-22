@@ -75,6 +75,49 @@ jobs:
           echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
           echo "database_created=false" >> "$GITHUB_OUTPUT"
           echo "Existing D1 database found."
+      - name: Capture D1 pre-migration recovery bookmark
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database/${D1_DATABASE_ID}"
+
+          META="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$API")"
+
+          jq -e --arg id "$D1_DATABASE_ID" \
+            '.success == true and .result.uuid == $id and .result.version == "production"' \
+            <<< "$META" >/dev/null
+
+          CAPTURED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          RESPONSE="$(curl --silent --show-error --fail-with-body --get \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            --data-urlencode "timestamp=${CAPTURED_AT}" \
+            "${API}/time_travel/bookmark")"
+
+          jq -e '.success == true and (.result.bookmark | type == "string" and length > 0)' \
+            <<< "$RESPONSE" >/dev/null
+
+          mkdir -p d1-recovery-checkpoint
+          jq -n \
+            --arg database_id "$D1_DATABASE_ID" \
+            --arg captured_at "$CAPTURED_AT" \
+            --arg commit "$GITHUB_SHA" \
+            '{database_id:$database_id, captured_at:$captured_at, commit:$commit}' \
+            > d1-recovery-checkpoint/checkpoint.json
+          echo "Pre-migration recovery bookmark captured."
+
+      - name: Upload D1 recovery checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: d1-recovery-checkpoint-${{ github.run_id }}-${{ github.run_attempt }}
+          path: d1-recovery-checkpoint/checkpoint.json
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Apply D1 schema and deploy Worker
         working-directory: bridge
         env:
@@ -116,6 +159,14 @@ jobs:
 
           npx --yes wrangler@4 d1 migrations list autoclip-bridge-db --remote
           npx --yes wrangler@4 d1 migrations apply autoclip-bridge-db --remote --force
+
+          echo "===== VERIFY RECOVERY MIGRATION ====="
+          validate_recovery_schema
+          echo "Recovery schema: PASS"
+
+          LEDGER="$(d1_query "SELECT COUNT(*) AS count FROM d1_migrations WHERE name='0004_add_task_recovery.sql';")"
+          jq -e '.result[0].results[0].count == 1' <<< "$LEDGER" >/dev/null
+          echo "Migration ledger: PASS"
 
           printf '%s' "$BRIDGE_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.toml
           npx --yes wrangler@4 deploy --config wrangler.toml
