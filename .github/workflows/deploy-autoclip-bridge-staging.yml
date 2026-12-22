@@ -1,0 +1,110 @@
+name: Deploy AUTOCLIP Bridge Staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: autoclip-bridge-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy-staging:
+    if: github.ref == 'refs/heads/cloud-agent-integration-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout staging branch
+        uses: actions/checkout@v4
+
+      - name: Verify latest staging CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNS="$(gh api "repos/${GH_REPO}/actions/workflows/bridge-tests.yml/runs?head_sha=${TARGET_SHA}&per_page=100")"
+          MATCH="$(jq -r '[.workflow_runs[] | select(.head_sha == env.TARGET_SHA and .name == "AUTOCLIP Bridge Tests" and .event == "push")] | sort_by(.run_number) | last // empty' <<< "$RUNS")"
+          STATUS="$(jq -r '.status // "missing"' <<< "$MATCH")"
+          CONCLUSION="$(jq -r '.conclusion // "missing"' <<< "$MATCH")"
+          if [[ "$STATUS" != "completed" || "$CONCLUSION" != "success" ]]; then
+            echo "Staging Bridge CI must pass for this exact commit before deployment." >&2
+            exit 1
+          fi
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Create or reuse isolated staging D1 database
+        id: d1
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database"
+          LIST="$(curl --silent --show-error --fail-with-body -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$API?per_page=100")"
+          echo "$LIST" | jq -e '.success == true' >/dev/null
+          DB_ID="$(echo "$LIST" | jq -r '.result[]? | select(.name == "autoclip-bridge-staging-db") | .uuid' | head -n 1)"
+          if [[ -z "$DB_ID" || "$DB_ID" == "null" ]]; then
+            CREATED="$(curl --silent --show-error --fail-with-body -X POST "$API" -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" -H "Content-Type: application/json" --data '{"name":"autoclip-bridge-staging-db"}')"
+            echo "$CREATED" | jq -e '.success == true' >/dev/null
+            DB_ID="$(echo "$CREATED" | jq -r '.result.uuid')"
+          fi
+          test -n "$DB_ID"
+          test "$DB_ID" != "null"
+          echo "database_id=$DB_ID" >> "$GITHUB_OUTPUT"
+          echo "Confirmed isolated database: autoclip-bridge-staging-db"
+
+      - name: Apply fresh staging schema and deploy isolated Worker
+        working-directory: bridge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRIDGE_STAGING_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BRIDGE_STAGING_SHARED_SECRET"
+          test -n "$D1_DATABASE_ID"
+          cp wrangler.staging.toml wrangler.staging.deploy.toml
+          sed -i "s/REPLACE_DURING_STAGING_DEPLOY/${D1_DATABASE_ID}/" wrangler.staging.deploy.toml
+          grep -q '^name = "autoclip-bridge-staging"$' wrangler.staging.deploy.toml
+          grep -q '^database_name = "autoclip-bridge-staging-db"$' wrangler.staging.deploy.toml
+          if grep -q 'REPLACE_DURING_STAGING_DEPLOY' wrangler.staging.deploy.toml; then
+            echo "Staging D1 ID was not substituted." >&2
+            exit 1
+          fi
+          npx --yes wrangler@4 d1 migrations apply autoclip-bridge-staging-db --remote --config wrangler.staging.deploy.toml
+          printf '%s' "$BRIDGE_STAGING_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.staging.deploy.toml
+          npx --yes wrangler@4 deploy --config wrangler.staging.deploy.toml
+          echo "Staging Worker deployed. Production Worker and D1 were not targeted."
+
+      - name: Verify staging health endpoint
+        working-directory: bridge
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          SUBDOMAIN="$(curl --silent --show-error --fail-with-body -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain" | jq -r '.result.subdomain // empty')"
+          if [[ -z "$SUBDOMAIN" ]]; then
+            echo "Could not determine Workers subdomain; deployment completed but health URL needs manual verification."
+            exit 0
+          fi
+          URL="https://autoclip-bridge-staging.${SUBDOMAIN}.workers.dev/health"
+          curl --silent --show-error --fail "$URL" | tee /tmp/health.json
+          jq -e '.ok == true and .service == "autoclip-bridge"' /tmp/health.json >/dev/null
+          echo "STAGING_BRIDGE_URL=https://autoclip-bridge-staging.${SUBDOMAIN}.workers.dev"
