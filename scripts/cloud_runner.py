@@ -220,6 +220,32 @@ def require_successful_pipeline(report: dict) -> str:
     return status
 
 
+def verify_drive_upload(local_path: Path, remote_path: str, expected_clip_count: int) -> list[str]:
+    """Verify uploaded files match local output and every rendered MP4 exists remotely."""
+    subprocess.run(
+        ["rclone", "check", str(local_path), remote_path, "--one-way", "--size-only"],
+        check=True, capture_output=True, text=True,
+    )
+    result = subprocess.run(
+        ["rclone", "lsf", f"{remote_path}/clips", "--files-only"],
+        check=True, capture_output=True, text=True,
+    )
+    clips = sorted(
+        name.strip() for name in result.stdout.splitlines()
+        if name.strip().lower().endswith(".mp4")
+    )
+    if len(clips) != expected_clip_count:
+        raise RuntimeError(
+            f"Drive upload verification found {len(clips)} MP4 clips; "
+            f"expected {expected_clip_count}"
+        )
+    print(
+        f"Drive upload verified: files match and {len(clips)} MP4 clips are present.",
+        flush=True,
+    )
+    return clips
+
+
 def ensure_drive_space(path: Path, min_free_bytes: int | None = None) -> tuple[int, int]:
     """Fail closed unless Drive has room for the upload plus a safety reserve."""
     reserve = (
@@ -300,11 +326,13 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     # Check quota immediately before writing anything to Drive. Never delete
     # existing INPUT or OUTPUT files to make room automatically.
     ensure_drive_space(out_dir)
+    remote_output = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE"
     run_command([
-        "rclone", "copy", str(out_dir),
-        f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE",
-        "--stats", "10s",
+        "rclone", "copy", str(out_dir), remote_output, "--stats", "10s",
     ])
+    heartbeat.check()
+    expected_clips = int(report.get("counts", {}).get("clips_rendered", 0))
+    verified_clips = verify_drive_upload(out_dir, remote_output, expected_clips)
     heartbeat.check()
     return {
         "returncode": 0,
@@ -312,6 +340,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         "pipeline_status": status,
         "counts": report.get("counts", {}),
         "ai_verified": report.get("ai_verified", False),
+        "verified_drive_clips": verified_clips,
         "output": f"OUTPUT/{job_id}/PIPELINE",
     }
 
