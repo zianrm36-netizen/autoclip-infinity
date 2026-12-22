@@ -166,10 +166,18 @@ jobs:
           secret = os.environ["BRIDGE_SHARED_SECRET"]
           task_id = os.environ["TASK_ID"]
           job_id = os.environ["TEST_JOB_ID"]
-          headers = {"Authorization": "Bearer " + secret}
+          headers = {
+              "Authorization": "Bearer " + secret,
+              "User-Agent": "AUTOCLIP-Cloud-Runner/1.0",
+              "Accept": "application/json",
+          }
           req = urllib.request.Request(base + "/v1/tasks/" + task_id, headers=headers)
-          with urllib.request.urlopen(req, timeout=30) as response:
-              task = json.loads(response.read().decode()).get("task") or {}
+          try:
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  task = json.loads(response.read().decode()).get("task") or {}
+          except urllib.error.HTTPError as exc:
+              detail = exc.read(300).decode("utf-8", "replace")
+              raise SystemExit(f"Bridge task verification HTTP {exc.code}: {detail}") from None
           if task.get("status") != "succeeded":
               raise SystemExit("Bridge task is not marked succeeded; refusing to report E2E success.")
 
