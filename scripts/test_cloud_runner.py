@@ -16,7 +16,7 @@ class CloudRunnerPayloadTests(unittest.TestCase):
         )
 
     def test_rejects_path_traversal_and_urls(self):
-        for value in ("../secret.mp4", "..", "folder/video.mp4", r"..\\secret.mp4", "https://example/video.mp4"):
+        for value in ("../secret.mp4", "..", "folder/video.mp4", r"..\secret.mp4", "https://example/video.mp4"):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     validate_task_payload({"id": "task-1", "payload": {"video": value}})
