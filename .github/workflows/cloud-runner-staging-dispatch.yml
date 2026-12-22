@@ -58,13 +58,30 @@ jobs:
           TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
           MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
           if [[ -z "$MATCH" ]]; then
-            echo "Approved ADV source is not present in Drive INPUT; refusing to poll or claim any task."
+            echo "Approved ADV source is not present in Drive INPUT; refusing to create or claim any task."
             exit 2
           fi
           rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("ADV_SOURCE_FOUND size_bytes=", x.get("Size", "unknown"))'
           echo "Read-only source preflight passed; no Drive files were changed."
 
-      - name: Run one staging Bridge process task if available
+      - name: Create exactly one approved staging E2E task
+        env:
+          BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
+          BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+        run: |
+          set -euo pipefail
+          if [[ "$BRIDGE_BASE_URL" != https://autoclip-bridge-staging.* ]]; then
+            echo "Bridge URL is not the isolated staging Worker; refusing to create a task."
+            exit 1
+          fi
+          test -n "$BRIDGE_SHARED_SECRET"
+          curl --fail-with-body --silent --show-error \
+            -X POST "$BRIDGE_BASE_URL/v1/tasks" \
+            -H "Authorization: Bearer $BRIDGE_SHARED_SECRET" \
+            -H "Content-Type: application/json" \
+            --data-binary '{"action":"process","payload":{"video":"RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov","job_id":"ADV150-STAGING-E2E-20261223","language":"id","max_clips":3}}'
+
+      - name: Run one staging Bridge process task
         env:
           BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
           BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
