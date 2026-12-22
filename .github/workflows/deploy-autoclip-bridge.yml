@@ -16,22 +16,35 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - name: Require successful CI for this exact commit
+      - name: Require main branch and latest successful CI
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TARGET_SHA: ${{ github.sha }}
           TARGET_BRANCH: ${{ github.ref_name }}
+          TARGET_REF: ${{ github.ref }}
         shell: bash
         run: |
           set -euo pipefail
-          RUNS="$(gh api "repos/${GH_REPO}/actions/workflows/bridge-tests.yml/runs?head_sha=${TARGET_SHA}&branch=${TARGET_BRANCH}&per_page=100")"
-          SUCCESS_COUNT="$(jq --arg sha "$TARGET_SHA" --arg branch "$TARGET_BRANCH" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch and .name == "AUTOCLIP Bridge Tests" and .event == "push" and .status == "completed" and .conclusion == "success")] | length' <<< "$RUNS")"
-          if [[ "$SUCCESS_COUNT" -lt 1 ]]; then
-            echo "No successful CI for exact commit ${TARGET_SHA}. Refusing deployment." >&2
+
+          if [[ "$TARGET_REF" != "refs/heads/main" ]]; then
+            echo "Deployment is allowed only from main." >&2
             exit 1
           fi
-          echo "Verified successful CI for ${TARGET_SHA}."
+
+          RUNS="$(gh api "repos/${GH_REPO}/actions/workflows/bridge-tests.yml/runs?head_sha=${TARGET_SHA}&branch=${TARGET_BRANCH}&per_page=100")"
+
+          MATCHING_RUNS="$(jq --arg sha "$TARGET_SHA" --arg branch "$TARGET_BRANCH" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch and .name == "AUTOCLIP Bridge Tests" and .event == "push")] | sort_by(.run_number)' <<< "$RUNS")"
+
+          LATEST_STATUS="$(jq -r 'if length == 0 then "missing" else .[-1].status end' <<< "$MATCHING_RUNS")"
+          LATEST_CONCLUSION="$(jq -r 'if length == 0 then "missing" else .[-1].conclusion // "none" end' <<< "$MATCHING_RUNS")"
+
+          if [[ "$LATEST_STATUS" != "completed" || "$LATEST_CONCLUSION" != "success" ]]; then
+            echo "Latest push CI is not successful. Refusing deployment." >&2
+            exit 1
+          fi
+
+          echo "Verified latest successful push CI for ${TARGET_SHA} on main."
 
       - name: Checkout repository
         uses: actions/checkout@v4
