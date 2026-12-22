@@ -47,6 +47,39 @@ jobs:
 
           [[ -n "$DB_ID" && "$DB_ID" != "null" ]]
 
+          echo "===== D1 DATABASE METADATA ====="
+          DB_META="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "${API}/${DB_ID}")"
+
+          jq -e '.success == true and
+            .result.uuid != null and
+            .result.version != null' <<< "$DB_META" >/dev/null
+
+          DB_VERSION="$(jq -er '.result.version' <<< "$DB_META")"
+          jq -r '.result |
+            "Name: \(.name)\nVersion: \(.version)\nCreated: \(.created_at)\nFile size: \(.file_size) bytes"' \
+            <<< "$DB_META"
+
+          if [[ "$DB_VERSION" == "production" ]]; then
+            echo "===== D1 TIME TRAVEL BOOKMARK ====="
+            BOOKMARK="$(curl --silent --show-error --fail-with-body \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              "${API}/${DB_ID}/time_travel/bookmark")"
+
+            jq -e '.success == true and
+              (.result.bookmark | type == "string" and length > 0)' \
+              <<< "$BOOKMARK" >/dev/null
+            echo "Time Travel bookmark: AVAILABLE"
+          elif [[ "$DB_VERSION" == "alpha" ]]; then
+            echo "BLOCKED: Alpha storage has no Time Travel protection." >&2
+            echo "Legacy snapshot backup must be verified before deployment." >&2
+            exit 1
+          else
+            echo "Unknown D1 storage version: ${DB_VERSION}" >&2
+            exit 1
+          fi
+
           d1_query() {
             local response
             response="$(curl --silent --show-error --fail-with-body \
