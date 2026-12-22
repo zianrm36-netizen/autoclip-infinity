@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -23,6 +25,11 @@ WORK = ROOT / "cloud-runner-work"
 INPUT = WORK / "input"
 OUTPUT = WORK / "out"
 HEARTBEAT_SECONDS = 60
+HEARTBEAT_RETRIES = 3
+HEARTBEAT_RETRY_DELAY_SECONDS = 5
+COMMAND_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_COMMAND_TIMEOUT_SECONDS", "900"))
+TRANSCRIBE_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_TRANSCRIBE_TIMEOUT_SECONDS", "3600"))
+PIPELINE_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_PIPELINE_TIMEOUT_SECONDS", "2400"))
 SUCCESS_PIPELINE_STATES = {
     "completed", "completed_partial",
     "completed_no_candidates", "completed_no_verified_candidates",
@@ -72,16 +79,26 @@ class Heartbeat:
 
     def _run(self):
         while not self.stop_event.wait(HEARTBEAT_SECONDS):
-            try:
-                api(
-                    "POST",
-                    f"/v1/agent/tasks/{self.task_id}/heartbeat",
-                    {"lease_token": self.token},
-                )
-            except Exception as exc:
-                print(f"HEARTBEAT FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
-                self.lost_event.set()
-                return
+            for attempt in range(HEARTBEAT_RETRIES):
+                try:
+                    api(
+                        "POST",
+                        f"/v1/agent/tasks/{self.task_id}/heartbeat",
+                        {"lease_token": self.token},
+                    )
+                    break
+                except Exception as exc:
+                    print(
+                        f"HEARTBEAT RETRY {attempt + 1}/{HEARTBEAT_RETRIES}: "
+                        f"{type(exc).__name__}: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    if attempt + 1 == HEARTBEAT_RETRIES:
+                        self.lost_event.set()
+                        return
+                    if self.stop_event.wait(HEARTBEAT_RETRY_DELAY_SECONDS * (attempt + 1)):
+                        return
 
     def check(self):
         if self.lost_event.is_set():
@@ -93,24 +110,51 @@ class Heartbeat:
         self.check()
 
 
-def run_command(args: list[str]):
-    print("+", " ".join(args), flush=True)
-    subprocess.run(args, check=True)
+def run_command(args: list[str], timeout: int | None = None):
+    """Run an external command with a hard timeout to avoid stuck runner jobs."""
+    limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
+    print(f"+ (timeout={limit}s)", " ".join(args), flush=True)
+    try:
+        subprocess.run(args, check=True, timeout=limit)
+    except subprocess.TimeoutExpired:
+        raise TimeoutError(
+            f"Command exceeded its {limit}s timeout: {args[0]}"
+        ) from None
+
+
+@contextmanager
+def stage_timeout(label: str, seconds: int):
+    """Bound a CPU-bound stage on the Linux GitHub Actions runner."""
+    if seconds <= 0:
+        raise ValueError("Stage timeout must be positive")
+    previous_handler = signal.getsignal(signal.SIGALRM)
+
+    def expired(_signum, _frame):
+        raise TimeoutError(f"{label} exceeded its {seconds}s timeout")
+
+    signal.signal(signal.SIGALRM, expired)
+    signal.setitimer(signal.ITIMER_REAL, seconds)
+    try:
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous_handler)
 
 
 def transcribe(audio_path: Path, srt_path: Path, txt_path: Path, language: str):
     from faster_whisper import WhisperModel
 
     print("Loading Whisper large-v3-turbo (CPU int8)...", flush=True)
-    model = WhisperModel(
-        "large-v3-turbo", device="cpu", compute_type="int8",
-        cpu_threads=4, num_workers=1,
-    )
-    segments, info = model.transcribe(
-        str(audio_path), language=language, beam_size=5,
-        vad_filter=True, condition_on_previous_text=True,
-    )
-    segments = list(segments)
+    with stage_timeout("Whisper transcription", TRANSCRIBE_TIMEOUT_SECONDS):
+        model = WhisperModel(
+            "large-v3-turbo", device="cpu", compute_type="int8",
+            cpu_threads=4, num_workers=1,
+        )
+        segments, info = model.transcribe(
+            str(audio_path), language=language, beam_size=5,
+            vad_filter=True, condition_on_previous_text=True,
+        )
+        segments = list(segments)
 
     def stamp(seconds):
         ms = round(seconds * 1000)
@@ -308,14 +352,15 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
 
     router = build_router()
     from scripts.pipeline.full_pipeline import run_pipeline
-    report = run_pipeline(
-        video_path=video_path,
-        transcript_srt_path=srt_path,
-        output_dir=out_dir,
-        router=router,
-        job_id=job_id,
-        max_clips=max_clips,
-    )
+    with stage_timeout("Clip analysis and rendering", PIPELINE_TIMEOUT_SECONDS):
+        report = run_pipeline(
+            video_path=video_path,
+            transcript_srt_path=srt_path,
+            output_dir=out_dir,
+            router=router,
+            job_id=job_id,
+            max_clips=max_clips,
+        )
     heartbeat.check()
 
     # Refuse to upload failed/incomplete results; only successful final outputs
