@@ -1,0 +1,91 @@
+name: AUTOCLIP Cloud Runner (Staging Dispatch)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-cloud-runner-staging
+  cancel-in-progress: false
+
+jobs:
+  cloud-runner:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout staging runner code only
+        uses: actions/checkout@v4
+        with:
+          ref: cloud-agent-integration-staging
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate staging Cloud Runner
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py
+          python -m unittest scripts.test_cloud_runner -v
+
+      - name: Configure Google Drive
+        env:
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONFIG_CONTENT"
+          mkdir -p "$HOME/.config/rclone"
+          chmod 700 "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+
+      - name: Install rclone for read-only Drive preflight
+        run: |
+          set -euo pipefail
+          sudo -v
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Read-only preflight for approved ADV source
+        shell: bash
+        run: |
+          set -euo pipefail
+          REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
+          TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
+          MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
+          if [[ -z "$MATCH" ]]; then
+            echo "Approved ADV source is not present in Drive INPUT; refusing to poll or claim any task."
+            exit 2
+          fi
+          rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("ADV_SOURCE_FOUND size_bytes=", x.get("Size", "unknown"))'
+          echo "Read-only source preflight passed; no Drive files were changed."
+
+      - name: Run one staging Bridge process task if available
+        env:
+          BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
+          BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CLOUD_AGENT_ID: github-actions-cloud-runner
+        run: |
+          set -euo pipefail
+          if [[ "$BRIDGE_BASE_URL" != https://autoclip-bridge-staging.* ]]; then
+            echo "Bridge URL is not the isolated staging Worker; refusing to poll."
+            exit 1
+          fi
+          test -n "$BRIDGE_SHARED_SECRET"
+          python scripts/cloud_runner.py
+
+      - name: Preserve runner logs and reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoclip-cloud-runner-staging-${{ github.run_id }}
+          path: cloud-runner-work/
+          if-no-files-found: ignore
+          retention-days: 7
