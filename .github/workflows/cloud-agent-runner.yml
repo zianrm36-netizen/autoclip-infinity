@@ -1,6 +1,13 @@
 name: AUTOCLIP Cloud Runner
 
 on:
+  push:
+    branches:
+      - cloud-agent-integration-staging
+    paths:
+      - "scripts/cloud_runner.py"
+      - "scripts/test_cloud_runner.py"
+      - ".github/workflows/cloud-agent-runner.yml"
   workflow_dispatch:
   schedule:
     # Conservative polling interval; scheduled runs are best-effort, not always-on.
