@@ -54,6 +54,7 @@ jobs:
           rclone version
 
       - name: Preflight and enqueue exactly one staging task
+        id: enqueue
         shell: bash
         run: |
           set -euo pipefail
