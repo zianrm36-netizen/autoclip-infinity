@@ -127,6 +127,13 @@ class RunnerTimeoutTests(unittest.TestCase):
             with self.assertRaisesRegex(TimeoutError, "exceeded its 1s timeout"):
                 run_command(["ffmpeg", "-version"], timeout=1)
 
+    def test_capture_timeout_is_reported_clearly(self):
+        from subprocess import TimeoutExpired
+        from scripts.cloud_runner import run_capture
+        with patch("scripts.cloud_runner.subprocess.run", side_effect=TimeoutExpired("rclone", 2)):
+            with self.assertRaisesRegex(TimeoutError, "exceeded its 2s timeout"):
+                run_capture(["rclone", "lsjson", "gdrive:OUTPUT"], timeout=2)
+
     def test_stage_timeout_rejects_non_positive_values(self):
         with self.assertRaisesRegex(ValueError, "must be positive"):
             with stage_timeout("test", 0):
