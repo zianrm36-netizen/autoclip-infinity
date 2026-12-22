@@ -163,6 +163,18 @@ class LeaseAwareCommandTests(unittest.TestCase):
 
 
 class RunnerTimeoutTests(unittest.TestCase):
+    def test_capture_refuses_to_start_when_lease_is_already_lost(self):
+        from scripts.cloud_runner import run_capture
+
+        class LostHeartbeat:
+            def check(self):
+                raise LeaseLost("lease lost")
+
+        with patch("scripts.cloud_runner.subprocess.Popen") as popen:
+            with self.assertRaises(LeaseLost):
+                run_capture(["rclone", "lsjson", "gdrive:OUTPUT"], heartbeat=LostHeartbeat())
+            popen.assert_not_called()
+
     def test_command_timeout_is_reported_clearly(self):
         from subprocess import TimeoutExpired
         with patch("scripts.cloud_runner.subprocess.run", side_effect=TimeoutExpired("ffmpeg", 1)):
