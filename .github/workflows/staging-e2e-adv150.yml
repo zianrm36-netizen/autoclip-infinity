@@ -119,9 +119,8 @@ jobs:
                       or not isinstance(task_id, str) or not task_id):
                   raise SystemExit("Existing OUTPUT manifest identity is invalid; refusing to enqueue or overwrite.")
               with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  output.write("task_id=" + task_id + "\\n")
-              output.write("run_processing=true\\n")
-                  output.write("run_processing=false\\n")
+                  output.write("task_id=" + task_id + "\n")
+                  output.write("run_processing=false\n")
               print(f"Existing one-shot result found; reusing task_id={task_id}. No new task will be created.")
               raise SystemExit(0)
 
