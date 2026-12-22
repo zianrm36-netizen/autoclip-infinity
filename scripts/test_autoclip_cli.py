@@ -93,21 +93,42 @@ class TestJobsStore(unittest.TestCase):
 
 
 class TestGetConfig(unittest.TestCase):
-    def test_missing_token_exits(self):
+    def test_saved_gh_login_is_preferred_and_env_tokens_are_sanitized(self):
+        with patch.dict(CLI.os.environ, {
+            "GITHUB_TOKEN": "stale-token",
+            "GH_TOKEN": "stale-gh-token",
+        }, clear=False):
+            with patch(
+                "scripts.autoclip_cli.subprocess.run",
+                return_value=MagicMock(stdout="saved-gh-token\n"),
+            ) as run:
+                cfg = CLI.get_config()
+
+        self.assertEqual(cfg["github_token"], "saved-gh-token")
+        child_env = run.call_args.kwargs["env"]
+        self.assertNotIn("GITHUB_TOKEN", child_env)
+        self.assertNotIn("GH_TOKEN", child_env)
+
+    def test_environment_token_is_ci_fallback(self):
+        with patch.dict(CLI.os.environ, {"GITHUB_TOKEN": "ghp_ci"}, clear=False):
+            with patch(
+                "scripts.autoclip_cli.subprocess.run",
+                side_effect=FileNotFoundError,
+            ):
+                cfg = CLI.get_config()
+        self.assertEqual(cfg["github_token"], "ghp_ci")
+
+    def test_missing_authentication_exits(self):
         with patch.dict(CLI.os.environ, {}, clear=False):
             CLI.os.environ.pop("GITHUB_TOKEN", None)
-            with self.assertRaises(SystemExit) as ctx:
-                CLI.get_config()
-            self.assertIn("GITHUB_TOKEN", str(ctx.exception))
-
-    def test_with_token_defaults(self):
-        with patch.dict(CLI.os.environ, {"GITHUB_TOKEN": "ghp_xxx"}, clear=False):
-            CLI.os.environ.pop("GITHUB_REPO", None)
-            CLI.os.environ.pop("DRIVE_REMOTE", None)
-            cfg = CLI.get_config()
-            self.assertEqual(cfg["github_token"], "ghp_xxx")
-            self.assertEqual(cfg["github_repo"], CLI.DEFAULT_REPO)
-            self.assertEqual(cfg["drive_remote"], CLI.DRIVE_REMOTE)
+            CLI.os.environ.pop("GH_TOKEN", None)
+            with patch(
+                "scripts.autoclip_cli.subprocess.run",
+                side_effect=FileNotFoundError,
+            ):
+                with self.assertRaises(SystemExit) as ctx:
+                    CLI.get_config()
+        self.assertIn("gh auth login", str(ctx.exception))
 
     def test_with_overrides(self):
         with patch.dict(CLI.os.environ, {
@@ -115,9 +136,13 @@ class TestGetConfig(unittest.TestCase):
             "GITHUB_REPO": "me/myrepo",
             "DRIVE_REMOTE": "drive2:FOO",
         }, clear=False):
-            cfg = CLI.get_config()
-            self.assertEqual(cfg["github_repo"], "me/myrepo")
-            self.assertEqual(cfg["drive_remote"], "drive2:FOO")
+            with patch(
+                "scripts.autoclip_cli.subprocess.run",
+                side_effect=FileNotFoundError,
+            ):
+                cfg = CLI.get_config()
+        self.assertEqual(cfg["github_repo"], "me/myrepo")
+        self.assertEqual(cfg["drive_remote"], "drive2:FOO")
 
 
 class TestGitHubHelpers(unittest.TestCase):
