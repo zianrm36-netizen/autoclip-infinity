@@ -164,7 +164,8 @@ jobs:
               raise SystemExit("Bridge did not confirm task creation.")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("task_id=" + task_id + "\n")
-          print(f"Created exactly one staging task: {task_id}; job_id={job_id}; max_clips=3")
+              output.write("run_processing=true\n")
+          print(f"Created exactly one staging task: {task_id}; job_id={job_id}; max_clips=3; processing enabled for this newly created task only")
           PY
 
       - name: Run one cloud process task
