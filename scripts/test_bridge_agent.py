@@ -259,5 +259,65 @@ class TestFatalAgentErrors(unittest.TestCase):
         )
 
 
+
+    def test_run_once_executes_list_heartbeats_and_reports_success(self):
+        request_fn = Mock(side_effect=[
+            {
+                "task": {
+                    "id": "TASK-LIST-001",
+                    "lease_token": "mock-lease-token",
+                    "action": "list",
+                    "payload": {},
+                }
+            },
+            {"ok": True},
+            {"task": {"status": "succeeded"}},
+        ])
+
+        def fake_run(command, task_id, token, heartbeat, **kwargs):
+            self.assertEqual(
+                command,
+                [sys.executable, str(Agent.CLI), "list"],
+            )
+            self.assertEqual(task_id, "TASK-LIST-001")
+            self.assertEqual(token, "mock-lease-token")
+            heartbeat(task_id, token)
+            return 0
+
+        with patch.object(
+            Agent, "run_with_heartbeat", side_effect=fake_run
+        ) as run_mock:
+            result = Agent.run_once(
+                "agent-test", request_fn=request_fn
+            )
+
+        self.assertEqual(result, (0, True, False))
+        run_mock.assert_called_once()
+
+        self.assertEqual(
+            request_fn.call_args_list,
+            [
+                unittest.mock.call(
+                    "POST",
+                    "/v1/agent/poll",
+                    {"agent_id": "agent-test"},
+                ),
+                unittest.mock.call(
+                    "POST",
+                    "/v1/agent/tasks/TASK-LIST-001/heartbeat",
+                    {"lease_token": "mock-lease-token"},
+                ),
+                unittest.mock.call(
+                    "POST",
+                    "/v1/agent/tasks/TASK-LIST-001/result",
+                    {
+                        "status": "succeeded",
+                        "lease_token": "mock-lease-token",
+                        "result": {"returncode": 0},
+                    },
+                ),
+            ],
+        )
+
 if __name__ == "__main__":
     unittest.main()
