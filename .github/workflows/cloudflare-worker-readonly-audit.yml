@@ -36,8 +36,16 @@ jobs:
 
           echo "===== WORKERS ====="
           WORKERS="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/workers?per_page=100&page=1")"
-          jq -e '.success == true' <<< "$WORKERS" >/dev/null
-          WORKER_PAGES="$(jq -er '.result_info.total_pages' <<< "$WORKERS")"
+          if ! jq -e '.success == true' <<< "$WORKERS" >/dev/null; then
+            echo "FAIL: Workers API response validation failed."
+            jq -c '{success, errors: [.errors[]? | {code, message}], result_type: (.result | type), result_info}' <<< "$WORKERS" || echo "FAIL: Workers response is not valid JSON."
+            exit 1
+          fi
+          if ! WORKER_PAGES="$(jq -er '.result_info.total_pages' <<< "$WORKERS")"; then
+            echo "FAIL: Workers API pagination metadata missing or invalid."
+            jq -c '{result_type: (.result | type), result_info}' <<< "$WORKERS"
+            exit 1
+          fi
           if (( WORKER_PAGES != 1 )); then
             echo "FAIL: Worker pagination requires a complete audit."
             exit 1
