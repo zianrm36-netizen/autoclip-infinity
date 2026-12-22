@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - recovery-engine-staging
+      - cloud-agent-integration-staging
     paths:
       - "bridge/**"
       - "scripts/bridge_agent.py"
@@ -15,6 +16,7 @@ on:
   pull_request:
     branches:
       - main
+      - recovery-engine-staging
     paths:
       - "bridge/**"
       - "scripts/bridge_agent.py"
