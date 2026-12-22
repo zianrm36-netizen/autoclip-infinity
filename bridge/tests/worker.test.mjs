@@ -224,6 +224,39 @@ test("oversized task request is rejected without inserting a task", async (t) =>
 });
 
 
+test("process task submission rejects paths and accepts plain filenames", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  for (const video of ["../secret.mp4", "folder/video.mp4", "folder\\\\video.mp4", ".", "..", "https://example.com/video.mp4"]) {
+    const response = await worker.fetch(
+      request("/v1/tasks", "POST", {
+        action: "process",
+        payload: { video },
+      }),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 400, `must reject ${JSON.stringify(video)}`);
+    assert.equal(body.error, "invalid_process_payload");
+  }
+
+  const valid = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov" },
+    }),
+    env
+  );
+  assert.equal(valid.status, 201);
+
+  const count = sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM tasks"
+  ).get().total;
+  assert.equal(count, 1);
+});
+
+
 test("agent action filters isolate process tasks and preserve legacy polling", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
