@@ -8,7 +8,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.cloud_runner import build_router, ensure_drive_space, validate_task_payload
+from scripts.cloud_runner import (
+    build_router,
+    ensure_drive_space,
+    require_successful_pipeline,
+    validate_task_payload,
+)
 
 
 
@@ -36,6 +41,20 @@ class DriveCapacityGuardTests(unittest.TestCase):
                 run.return_value.stdout = json.dumps({})
                 with self.assertRaisesRegex(RuntimeError, "free-space value unavailable"):
                     ensure_drive_space(Path(tmp), min_free_bytes=0)
+
+
+class PipelineUploadGuardTests(unittest.TestCase):
+    def test_allows_only_successful_pipeline_states(self):
+        self.assertEqual(
+            require_successful_pipeline({"status": "completed"}),
+            "completed",
+        )
+
+    def test_blocks_failed_or_incomplete_pipeline_uploads(self):
+        for status in ("failed", "failed_render", "in_progress", None):
+            with self.subTest(status=status):
+                with self.assertRaisesRegex(RuntimeError, "Pipeline ended with status"):
+                    require_successful_pipeline({"status": status})
 
 
 class CloudRunnerPayloadTests(unittest.TestCase):
