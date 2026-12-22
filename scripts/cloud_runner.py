@@ -223,29 +223,35 @@ def run_capture(
 
 
 @contextmanager
-def stage_timeout(label: str, seconds: int):
-    """Bound a CPU-bound stage on the Linux GitHub Actions runner."""
+def stage_timeout(label: str, seconds: int, heartbeat: Heartbeat | None = None):
+    """Bound CPU-bound work and interrupt it promptly when its task lease is lost."""
     if seconds <= 0:
         raise ValueError("Stage timeout must be positive")
     previous_handler = signal.getsignal(signal.SIGALRM)
+    started = time.monotonic()
 
-    def expired(_signum, _frame):
-        raise TimeoutError(f"{label} exceeded its {seconds}s timeout")
+    def tick(_signum, _frame):
+        if heartbeat is not None:
+            heartbeat.check()
+        if time.monotonic() - started >= seconds:
+            raise TimeoutError(f"{label} exceeded its {seconds}s timeout")
 
-    signal.signal(signal.SIGALRM, expired)
-    signal.setitimer(signal.ITIMER_REAL, seconds)
+    signal.signal(signal.SIGALRM, tick)
+    signal.setitimer(signal.ITIMER_REAL, 1, 1)
     try:
+        if heartbeat is not None:
+            heartbeat.check()
         yield
     finally:
         signal.setitimer(signal.ITIMER_REAL, 0)
         signal.signal(signal.SIGALRM, previous_handler)
 
 
-def transcribe(audio_path: Path, srt_path: Path, txt_path: Path, language: str):
+def transcribe(audio_path: Path, srt_path: Path, txt_path: Path, language: str, heartbeat: Heartbeat | None = None):
     from faster_whisper import WhisperModel
 
     print("Loading Whisper large-v3-turbo (CPU int8)...", flush=True)
-    with stage_timeout("Whisper transcription", TRANSCRIBE_TIMEOUT_SECONDS):
+    with stage_timeout("Whisper transcription", TRANSCRIBE_TIMEOUT_SECONDS, heartbeat):
         model = WhisperModel(
             "large-v3-turbo", device="cpu", compute_type="int8",
             cpu_threads=4, num_workers=1,
@@ -681,7 +687,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path),
     ], heartbeat=heartbeat)
     heartbeat.check()
-    whisper_report = transcribe(audio_path, srt_path, txt_path, language)
+    whisper_report = transcribe(audio_path, srt_path, txt_path, language, heartbeat)
     (out_dir / "whisper_report.json").write_text(
         json.dumps(whisper_report, indent=2), encoding="utf-8"
     )
@@ -689,7 +695,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
 
     router = build_router()
     from scripts.pipeline.full_pipeline import run_pipeline
-    with stage_timeout("Clip analysis and rendering", PIPELINE_TIMEOUT_SECONDS):
+    with stage_timeout("Clip analysis and rendering", PIPELINE_TIMEOUT_SECONDS, heartbeat):
         report = run_pipeline(
             video_path=video_path,
             transcript_srt_path=srt_path,
