@@ -1,0 +1,81 @@
+name: D1 Read-Only Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: d1-readonly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Audit existing D1 database
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          [[ -n "$CLOUDFLARE_API_TOKEN" ]]
+          [[ -n "$CLOUDFLARE_ACCOUNT_ID" ]]
+
+          curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            https://api.cloudflare.com/client/v4/user/tokens/verify |
+            jq -e '.success == true and .result.status == "active"' >/dev/null
+
+          API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database"
+
+          DATABASES="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "$API?per_page=100")"
+
+          DB_ID="$(jq -er \
+            '.result[] | select(.name == "autoclip-bridge-db") | .uuid' \
+            <<< "$DATABASES" | head -n 1)"
+
+          [[ -n "$DB_ID" && "$DB_ID" != "null" ]]
+
+          d1_query() {
+            local response
+            response="$(curl --silent --show-error --fail-with-body \
+              -X POST "${API}/${DB_ID}/query" \
+              -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+              -H "Content-Type: application/json" \
+              --data "$(jq -cn --arg sql "$1" '{sql:$sql}')")"
+
+            jq -e '.success == true and .result[0].success == true' \
+              <<< "$response" >/dev/null
+            printf '%s' "$response"
+          }
+
+          echo "===== DATABASE PREFLIGHT ====="
+          source scripts/deploy/recovery_preflight.sh
+          validate_legacy_schema
+
+          echo "===== MIGRATION LEDGER ====="
+          LEDGER_EXISTS="$(d1_query \
+            "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='d1_migrations';" |
+            jq -er '.result[0].results[0].n')"
+
+          if [[ "$LEDGER_EXISTS" == "1" ]]; then
+            LEDGER="$(d1_query \
+              "SELECT name, applied_at FROM d1_migrations ORDER BY id;")"
+            jq -r '.result[0].results[] |
+              "\(.name) | \(.applied_at)"' <<< "$LEDGER"
+          else
+            echo "Migration ledger absent; no ledger rows to report."
+          fi
+
+          echo "===== READ-ONLY AUDIT PASSED ====="
