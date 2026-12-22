@@ -49,7 +49,7 @@ class DriveUploadVerificationTests(unittest.TestCase):
         with patch("scripts.cloud_runner.subprocess.run") as run:
             run.side_effect = [
                 type("Result", (), {"stdout": "", "stderr": ""})(),
-                type("Result", (), {"stdout": "clip_01.mp4\\nclip_02.mp4\\nclip_03.mp4\\n", "stderr": ""})(),
+                type("Result", (), {"stdout": "clip_01.mp4\nclip_02.mp4\nclip_03.mp4\n", "stderr": ""})(),
             ]
             clips = verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 3)
         self.assertEqual(clips, ["clip_01.mp4", "clip_02.mp4", "clip_03.mp4"])
@@ -59,7 +59,7 @@ class DriveUploadVerificationTests(unittest.TestCase):
         with patch("scripts.cloud_runner.subprocess.run") as run:
             run.side_effect = [
                 type("Result", (), {"stdout": "", "stderr": ""})(),
-                type("Result", (), {"stdout": "clip_01.mp4\\n", "stderr": ""})(),
+                type("Result", (), {"stdout": "clip_01.mp4\n", "stderr": ""})(),
             ]
             with self.assertRaisesRegex(RuntimeError, "expected 3"):
                 verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 3)
