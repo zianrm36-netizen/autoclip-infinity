@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import subprocess
+import math
 from pathlib import Path
 from typing import Any
 
@@ -20,30 +21,44 @@ def select_clips(
     min_gap_seconds: float = DEFAULT_MIN_GAP_SECONDS,
 ) -> list[dict[str, Any]]:
     """Pick top candidates by rule_score, dedupe by start gap, return chronological."""
-    sorted_cands = sorted(
-        candidates,
-        key=lambda c: (
-            -float(c.get("rule_score", 0)),
-            float(c.get("start_seconds", 0)),
-        ),
-    )
-    selected: list[dict[str, Any]] = []
-    used_starts: list[float] = []
-    for c in sorted_cands:
+    if isinstance(max_clips, bool) or not isinstance(max_clips, int) or max_clips < 1:
+        raise ValueError("max_clips must be a positive integer")
+    if isinstance(min_gap_seconds, bool):
+        raise ValueError("min_gap_seconds must be a finite non-negative number")
+    try:
+        min_gap = float(min_gap_seconds)
+    except (TypeError, ValueError):
+        raise ValueError("min_gap_seconds must be a finite non-negative number") from None
+    if not math.isfinite(min_gap) or min_gap < 0:
+        raise ValueError("min_gap_seconds must be a finite non-negative number")
+
+    ranked: list[tuple[float, float, dict[str, Any]]] = []
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
         try:
-            start = float(c["start_seconds"])
-            end = float(c["end_seconds"])
-        except (KeyError, TypeError, ValueError):
+            start = float(candidate["start_seconds"])
+            end = float(candidate["end_seconds"])
+            score = float(candidate.get("rule_score", 0))
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if not all(math.isfinite(value) for value in (start, end, score)):
             continue
         if end <= start:
             continue
-        if any(abs(start - s) < min_gap_seconds for s in used_starts):
+        ranked.append((-score, start, candidate))
+
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    selected: list[dict[str, Any]] = []
+    used_starts: list[float] = []
+    for _negative_score, start, candidate in ranked:
+        if any(abs(start - previous) < min_gap for previous in used_starts):
             continue
-        selected.append(c)
+        selected.append(candidate)
         used_starts.append(start)
         if len(selected) >= max_clips:
             break
-    selected.sort(key=lambda c: float(c["start_seconds"]))
+    selected.sort(key=lambda item: float(item["start_seconds"]))
     return selected
 
 
