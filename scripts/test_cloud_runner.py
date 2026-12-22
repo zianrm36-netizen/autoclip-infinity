@@ -165,6 +165,114 @@ class DriveCapacityGuardTests(unittest.TestCase):
                     ensure_drive_space(Path(tmp), min_free_bytes=0)
 
 
+class SuccessManifestReconciliationTests(unittest.TestCase):
+    def _manifest(self):
+        return {
+            "schema_version": 1,
+            "task_id": "task-1",
+            "job_id": "job-1",
+            "source_sha256": "a" * 64,
+            "pipeline_status": "completed",
+            "counts": {"clips_rendered": 1},
+            "ai_verified": True,
+            "files": [{"path": "clips/clip.mp4", "size": 4, "sha256": "b" * 64}],
+        }
+
+    def _run_result(self, value):
+        return type("Result", (), {"stdout": value, "stderr": ""})()
+
+    def test_reconciles_matching_manifest_inventory_and_remote_hashes_read_only(self):
+        from scripts.cloud_runner import reconcile_existing_output
+
+        manifest = self._manifest()
+        with patch("scripts.cloud_runner.subprocess.run") as run, \\
+             patch("scripts.cloud_runner.sha256_remote_file", return_value="b" * 64):
+            run.side_effect = [
+                self._run_result(json.dumps(manifest)),
+                self._run_result(json.dumps([{"Path": "clips/clip.mp4", "Size": 4}])),
+            ]
+            result = reconcile_existing_output(
+                "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
+            )
+        self.assertTrue(result["reconciled_existing_output"])
+        self.assertEqual(result["verified_drive_clips"], ["clip.mp4"])
+        self.assertEqual(run.call_count, 2)
+        self.assertTrue(all(call.args[0][1] in ("cat", "lsjson") for call in run.call_args_list))
+
+    def test_rejects_manifest_for_different_task_or_source(self):
+        from scripts.cloud_runner import reconcile_existing_output
+
+        for task_id, source_hash in (("other-task", "a" * 64), ("task-1", "c" * 64)):
+            with self.subTest(task_id=task_id, source_hash=source_hash):
+                manifest = self._manifest()
+                with patch("scripts.cloud_runner.subprocess.run") as run:
+                    run.return_value = self._run_result(json.dumps(manifest))
+                    with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
+                        reconcile_existing_output(
+                            task_id, "job-1", source_hash, "gdrive:OUTPUT/job-1/PIPELINE",
+                        )
+                    run.assert_called_once()
+
+    def test_rejects_malformed_or_non_object_manifest(self):
+        from scripts.cloud_runner import reconcile_existing_output
+
+        for raw in ("{partial", "[]"):
+            with self.subTest(raw=raw):
+                with patch("scripts.cloud_runner.subprocess.run") as run:
+                    run.return_value = self._run_result(raw)
+                    with self.assertRaises(RuntimeError):
+                        reconcile_existing_output(
+                            "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
+                        )
+
+    def test_rejects_missing_or_extra_remote_files(self):
+        from scripts.cloud_runner import reconcile_existing_output
+
+        manifest = self._manifest()
+        for inventory in (
+            [],
+            [{"Path": "clips/clip.mp4", "Size": 4}, {"Path": "unexpected.txt", "Size": 1}],
+            [{"Path": "clips/clip.mp4", "Size": 5}],
+        ):
+            with self.subTest(inventory=inventory):
+                with patch("scripts.cloud_runner.subprocess.run") as run:
+                    run.side_effect = [
+                        self._run_result(json.dumps(manifest)),
+                        self._run_result(json.dumps(inventory)),
+                    ]
+                    with self.assertRaisesRegex(RuntimeError, "inventory differs"):
+                        reconcile_existing_output(
+                            "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
+                        )
+
+    def test_rejects_remote_checksum_mismatch(self):
+        from scripts.cloud_runner import reconcile_existing_output
+
+        manifest = self._manifest()
+        with patch("scripts.cloud_runner.subprocess.run") as run, \\
+             patch("scripts.cloud_runner.sha256_remote_file", return_value="c" * 64):
+            run.side_effect = [
+                self._run_result(json.dumps(manifest)),
+                self._run_result(json.dumps([{"Path": "clips/clip.mp4", "Size": 4}])),
+            ]
+            with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
+                reconcile_existing_output(
+                    "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
+                )
+
+    def test_rejects_unsafe_manifest_paths(self):
+        from scripts.cloud_runner import reconcile_existing_output
+
+        manifest = self._manifest()
+        manifest["files"][0]["path"] = "../outside.mp4"
+        with patch("scripts.cloud_runner.subprocess.run") as run:
+            run.return_value = self._run_result(json.dumps(manifest))
+            with self.assertRaisesRegex(RuntimeError, "Unsafe"):
+                reconcile_existing_output(
+                    "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
+                )
+
+
 class DriveUploadVerificationTests(unittest.TestCase):
     def test_verifies_remote_files_and_expected_mp4_count(self):
         with patch("scripts.cloud_runner.subprocess.run") as run:
