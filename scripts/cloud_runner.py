@@ -674,7 +674,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         f"gdrive:AUTOCLIP_INFINITY/INPUT/{video_name}", str(video_path),
     ], heartbeat=heartbeat)
     heartbeat.check()
-    source_sha256 = sha256_file(video_path)
+    source_sha256 = sha256_file(video_path, heartbeat)
     remote_output = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE"
     if remote_output_exists(job_id, heartbeat):
         # Retry path: verify task identity, source identity, exact inventory and
@@ -713,7 +713,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
 
     # Recheck the destination immediately before upload. The initial check
     # avoids wasted compute; this second check narrows the external-writer race.
-    if remote_output_exists(job_id):
+    if remote_output_exists(job_id, heartbeat):
         raise RuntimeError(
             f"Drive OUTPUT job appeared during processing: {job_id}; refusing to upload"
         )
