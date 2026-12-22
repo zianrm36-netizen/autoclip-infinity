@@ -605,6 +605,13 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     status = require_successful_pipeline(report)
     heartbeat.check()
 
+    # Recheck the destination immediately before upload. The initial check
+    # avoids wasted compute; this second check narrows the external-writer race.
+    if remote_output_exists(job_id):
+        raise RuntimeError(
+            f"Drive OUTPUT job appeared during processing: {job_id}; refusing to upload"
+        )
+
     # Check quota immediately before writing anything to Drive. Never delete
     # existing INPUT or OUTPUT files to make room automatically.
     ensure_drive_space(out_dir)
