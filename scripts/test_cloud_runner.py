@@ -4,12 +4,15 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from scripts.cloud_runner import (
     build_router,
+    Heartbeat,
+    LeaseLost,
     run_command,
     stage_timeout,
     ensure_drive_space,
@@ -18,6 +21,50 @@ from scripts.cloud_runner import (
     verify_drive_upload,
 )
 
+
+
+class HeartbeatTests(unittest.TestCase):
+    def test_retries_transient_heartbeat_failure(self):
+        calls = []
+        recovered = threading.Event()
+
+        def flaky_api(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError("temporary network failure")
+            recovered.set()
+            return {}
+
+        with patch("scripts.cloud_runner.api", side_effect=flaky_api):
+            with patch("scripts.cloud_runner.HEARTBEAT_SECONDS", 0.01):
+                with patch("scripts.cloud_runner.HEARTBEAT_RETRY_DELAY_SECONDS", 0):
+                    heartbeat = Heartbeat("task-1", "lease-token")
+                    heartbeat.start()
+                    self.assertTrue(recovered.wait(1))
+                    heartbeat.close()
+
+        self.assertEqual(len(calls), 2)
+
+    def test_marks_lease_lost_after_all_heartbeat_retries_fail(self):
+        calls = []
+        exhausted = threading.Event()
+
+        def failing_api(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 3:
+                exhausted.set()
+            raise RuntimeError("network unavailable")
+
+        with patch("scripts.cloud_runner.api", side_effect=failing_api):
+            with patch("scripts.cloud_runner.HEARTBEAT_SECONDS", 0.01):
+                with patch("scripts.cloud_runner.HEARTBEAT_RETRY_DELAY_SECONDS", 0):
+                    heartbeat = Heartbeat("task-1", "lease-token")
+                    heartbeat.start()
+                    self.assertTrue(exhausted.wait(1))
+                    with self.assertRaises(LeaseLost):
+                        heartbeat.close()
+
+        self.assertEqual(len(calls), 3)
 
 
 class RunnerTimeoutTests(unittest.TestCase):
