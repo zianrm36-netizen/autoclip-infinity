@@ -13,6 +13,7 @@ from scripts.cloud_runner import (
     ensure_drive_space,
     require_successful_pipeline,
     validate_task_payload,
+    verify_drive_upload,
 )
 
 
@@ -41,6 +42,27 @@ class DriveCapacityGuardTests(unittest.TestCase):
                 run.return_value.stdout = json.dumps({})
                 with self.assertRaisesRegex(RuntimeError, "free-space value unavailable"):
                     ensure_drive_space(Path(tmp), min_free_bytes=0)
+
+
+class DriveUploadVerificationTests(unittest.TestCase):
+    def test_verifies_remote_files_and_expected_mp4_count(self):
+        with patch("scripts.cloud_runner.subprocess.run") as run:
+            run.side_effect = [
+                type("Result", (), {"stdout": "", "stderr": ""})(),
+                type("Result", (), {"stdout": "clip_01.mp4\\nclip_02.mp4\\nclip_03.mp4\\n", "stderr": ""})(),
+            ]
+            clips = verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 3)
+        self.assertEqual(clips, ["clip_01.mp4", "clip_02.mp4", "clip_03.mp4"])
+        self.assertEqual(run.call_count, 2)
+
+    def test_fails_when_remote_clip_count_does_not_match(self):
+        with patch("scripts.cloud_runner.subprocess.run") as run:
+            run.side_effect = [
+                type("Result", (), {"stdout": "", "stderr": ""})(),
+                type("Result", (), {"stdout": "clip_01.mp4\\n", "stderr": ""})(),
+            ]
+            with self.assertRaisesRegex(RuntimeError, "expected 3"):
+                verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 3)
 
 
 class PipelineUploadGuardTests(unittest.TestCase):
