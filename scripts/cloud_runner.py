@@ -334,8 +334,33 @@ def ensure_drive_space(path: Path, min_free_bytes: int | None = None) -> tuple[i
     return free, upload_bytes
 
 
+
+def ensure_remote_output_absent(job_id: str) -> None:
+    """Refuse to reuse a Drive OUTPUT job folder; never overwrite prior results."""
+    result = subprocess.run(
+        [
+            "rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT",
+            "--dirs-only",
+        ],
+        check=True, capture_output=True, text=True,
+    )
+    existing = {
+        entry.strip().rstrip("/")
+        for entry in result.stdout.splitlines()
+        if entry.strip()
+    }
+    if job_id in existing:
+        raise RuntimeError(
+            f"Drive OUTPUT job already exists: {job_id}; refusing to overwrite"
+        )
+
+
 def process(task: dict, heartbeat: Heartbeat) -> dict:
     video_name, job_id, language, max_clips = validate_task_payload(task)
+
+    # Check the remote destination before spending compute or downloading input.
+    # Listing failures fail closed; existing outputs are never overwritten.
+    ensure_remote_output_absent(job_id)
 
     INPUT.mkdir(parents=True, exist_ok=True)
     out_dir = OUTPUT / job_id / "PIPELINE"
