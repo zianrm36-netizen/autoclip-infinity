@@ -182,6 +182,19 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
     return video_name, job_id, language, max_clips
 
 
+def prepare_runtime(heartbeat: Heartbeat):
+    """Install heavy processing dependencies only after a task is claimed."""
+    run_command(["sudo", "apt-get", "update"])
+    heartbeat.check()
+    run_command(["sudo", "apt-get", "install", "-y", "ffmpeg", "rclone"])
+    heartbeat.check()
+    run_command([
+        sys.executable, "-m", "pip", "install", "--upgrade",
+        "-r", "requirements-cloud.txt",
+    ])
+    heartbeat.check()
+
+
 def process(task: dict, heartbeat: Heartbeat) -> dict:
     video_name, job_id, language, max_clips = validate_task_payload(task)
 
@@ -259,6 +272,7 @@ def main() -> int:
     heartbeat = Heartbeat(task_id, token)
     heartbeat.start()
     try:
+        prepare_runtime(heartbeat)
         result = process(task, heartbeat)
         heartbeat.close()
         api("POST", f"/v1/agent/tasks/{task_id}/result", {
