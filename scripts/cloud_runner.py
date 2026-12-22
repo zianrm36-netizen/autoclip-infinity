@@ -106,7 +106,11 @@ class Heartbeat:
 
     def close(self):
         self.stop_event.set()
-        self.thread.join(timeout=5)
+        # api() has a 30-second network timeout; wait long enough for an
+        # in-flight heartbeat to finish before submitting the task result.
+        self.thread.join(timeout=35)
+        if self.thread.is_alive():
+            self.lost_event.set()
         self.check()
 
 
