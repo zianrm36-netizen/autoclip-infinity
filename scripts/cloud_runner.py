@@ -128,6 +128,20 @@ def run_command(args: list[str], timeout: int | None = None):
         ) from None
 
 
+def run_capture(args: list[str], timeout: int | None = None):
+    """Capture a bounded external command, failing clearly on timeout or nonzero exit."""
+    limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
+    print(f"+ (timeout={limit}s)", " ".join(args), flush=True)
+    try:
+        return subprocess.run(
+            args, check=True, capture_output=True, text=True, timeout=limit,
+        )
+    except subprocess.TimeoutExpired:
+        raise TimeoutError(
+            f"Command exceeded its {limit}s timeout: {args[0]}"
+        ) from None
+
+
 @contextmanager
 def stage_timeout(label: str, seconds: int):
     """Bound a CPU-bound stage on the Linux GitHub Actions runner."""
@@ -376,9 +390,8 @@ def sha256_remote_file(remote_path: str) -> str:
 
 
 def remote_output_exists(job_id: str) -> bool:
-    result = subprocess.run(
+    result = run_capture(
         ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT", "--dirs-only"],
-        check=True, capture_output=True, text=True,
     )
     existing = {
         entry.strip().rstrip("/")
@@ -419,9 +432,7 @@ def publish_success_manifest(manifest: dict, local_output: Path, remote_output: 
     marker.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     remote_marker = f"{remote_output}/{SUCCESS_MANIFEST_NAME}"
     run_command(["rclone", "copyto", str(marker), remote_marker])
-    check = subprocess.run(
-        ["rclone", "cat", remote_marker], check=True, capture_output=True, text=True,
-    )
+    check = run_capture(["rclone", "cat", remote_marker])
     if json.loads(check.stdout) != manifest:
         raise RuntimeError("Drive success manifest read-back did not match the published marker")
 
@@ -431,9 +442,7 @@ def reconcile_existing_output(
 ) -> dict:
     """Accept an existing output only when its completion manifest and every byte match."""
     marker = f"{remote_output}/{SUCCESS_MANIFEST_NAME}"
-    raw = subprocess.run(
-        ["rclone", "cat", marker], check=True, capture_output=True, text=True,
-    ).stdout
+    raw = run_capture(["rclone", "cat", marker]).stdout
     try:
         manifest = json.loads(raw)
     except json.JSONDecodeError:
@@ -467,9 +476,8 @@ def reconcile_existing_output(
             raise RuntimeError("Duplicate file path in Drive success manifest")
         expected_by_path[path] = (size, digest)
 
-    listing = subprocess.run(
+    listing = run_capture(
         ["rclone", "lsjson", remote_output, "--recursive", "--files-only"],
-        check=True, capture_output=True, text=True,
     )
     try:
         remote_entries = json.loads(listing.stdout)
