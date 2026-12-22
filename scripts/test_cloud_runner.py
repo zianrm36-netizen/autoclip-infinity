@@ -23,6 +23,59 @@ from scripts.cloud_runner import (
 
 
 
+class SuccessReportRecoveryTests(unittest.TestCase):
+    def test_reconciles_lost_success_response_from_bridge_status(self):
+        from scripts.cloud_runner import report_success_with_retry
+
+        def api_side_effect(method, path, body=None):
+            if method == "POST":
+                raise TimeoutError("response lost after request")
+            if method == "GET":
+                return {"task": {"status": "succeeded"}}
+            raise AssertionError(f"unexpected API call: {method} {path}")
+
+        with patch("scripts.cloud_runner.api", side_effect=api_side_effect):
+            self.assertTrue(report_success_with_retry(
+                "task-1", "lease-token", {"job_id": "job-1"}
+            ))
+
+    def test_retries_success_report_when_bridge_still_shows_running(self):
+        from scripts.cloud_runner import report_success_with_retry
+
+        calls = []
+        def api_side_effect(method, path, body=None):
+            calls.append((method, path))
+            if method == "POST" and calls.count(("POST", path)) == 1:
+                raise TimeoutError("temporary network failure")
+            if method == "GET":
+                return {"task": {"status": "running"}}
+            if method == "POST":
+                return {"ok": True, "task": {"status": "succeeded"}}
+            raise AssertionError(f"unexpected API call: {method} {path}")
+
+        with patch("scripts.cloud_runner.api", side_effect=api_side_effect):
+            with patch("scripts.cloud_runner.time.sleep"):
+                self.assertTrue(report_success_with_retry(
+                    "task-1", "lease-token", {"job_id": "job-1"}
+                ))
+
+        self.assertEqual(sum(1 for method, _ in calls if method == "POST"), 2)
+
+    def test_returns_uncertain_after_all_success_reports_fail(self):
+        from scripts.cloud_runner import report_success_with_retry
+
+        def api_side_effect(method, path, body=None):
+            if method == "POST":
+                raise TimeoutError("network unavailable")
+            return {"task": {"status": "running"}}
+
+        with patch("scripts.cloud_runner.api", side_effect=api_side_effect):
+            with patch("scripts.cloud_runner.time.sleep"):
+                self.assertFalse(report_success_with_retry(
+                    "task-1", "lease-token", {"job_id": "job-1"}, retries=2
+                ))
+
+
 class HeartbeatTests(unittest.TestCase):
     def test_retries_transient_heartbeat_failure(self):
         calls = []
