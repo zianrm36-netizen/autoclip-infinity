@@ -154,18 +154,20 @@ def build_router():
     return make_router(order=present)
 
 
-def process(task: dict, heartbeat: Heartbeat) -> dict:
+def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
     payload = task.get("payload")
     if not isinstance(payload, dict):
         raise ValueError("Task payload must be an object")
 
     video_name = payload.get("video")
     if (not isinstance(video_name, str) or not video_name.strip()
+            or video_name in {".", ".."}
+            or "/" in video_name or "\\\\" in video_name
             or video_name != Path(video_name).name
             or "://" in video_name):
         raise ValueError("video must be a plain filename in Google Drive INPUT")
 
-    job_id = payload.get("job_id") or task["id"]
+    job_id = payload.get("job_id") or task.get("id")
     if not isinstance(job_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", job_id):
         raise ValueError("Invalid job_id")
 
@@ -175,6 +177,13 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     max_clips = payload.get("max_clips", 5)
     if isinstance(max_clips, bool) or not isinstance(max_clips, int) or not 1 <= max_clips <= 5:
         raise ValueError("max_clips must be an integer from 1 to 5")
+    if set(payload) - {"video", "job_id", "language", "max_clips"}:
+        raise ValueError("Unsupported process parameter")
+    return video_name, job_id, language, max_clips
+
+
+def process(task: dict, heartbeat: Heartbeat) -> dict:
+    video_name, job_id, language, max_clips = validate_task_payload(task)
 
     INPUT.mkdir(parents=True, exist_ok=True)
     out_dir = OUTPUT / job_id / "PIPELINE"
