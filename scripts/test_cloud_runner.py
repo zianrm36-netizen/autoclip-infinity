@@ -199,6 +199,21 @@ class RunnerTimeoutTests(unittest.TestCase):
             with stage_timeout("test stage", 1):
                 time.sleep(1.2)
 
+    def test_stage_timeout_interrupts_when_lease_is_lost(self):
+        import time
+
+        class LostHeartbeat:
+            def __init__(self):
+                self.calls = 0
+            def check(self):
+                self.calls += 1
+                if self.calls >= 2:
+                    raise LeaseLost("lease lost during CPU stage")
+
+        with self.assertRaisesRegex(LeaseLost, "lease lost during CPU stage"):
+            with stage_timeout("long CPU stage", 30, LostHeartbeat()):
+                time.sleep(5)
+
 
 class DriveCapacityGuardTests(unittest.TestCase):
     def test_allows_upload_only_when_upload_and_reserve_fit(self):
