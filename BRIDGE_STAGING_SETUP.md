@@ -27,15 +27,11 @@ repository secrets:
 4. `RCLONE_CONFIG_CONTENT`: the existing Google Drive rclone configuration
    needed by the Cloud Runner. This is read from GitHub Actions secrets.
 
-After the staging deployment succeeds, add this repository Actions variable:
-
-- Name: `BRIDGE_BASE_URL`
-- Value: the exact staging Worker URL printed by the deployment workflow,
-  without a trailing slash. It must look like
-  `https://autoclip-bridge-staging.<your-workers-subdomain>.workers.dev`.
-
-The staging runner deliberately fails closed until that variable and the
-staging-only secret are configured.
+The current staging workflows explicitly target the isolated Worker URL
+`https://autoclip-bridge-staging.zianrm36.workers.dev` and use the dedicated
+`BRIDGE_STAGING_SHARED_SECRET`. No separate `BRIDGE_BASE_URL` Actions variable
+is consumed by these workflow definitions. If the staging Worker URL changes,
+update and review the workflow environment values before dispatching a run.
 
 ## Deploy staging
 
