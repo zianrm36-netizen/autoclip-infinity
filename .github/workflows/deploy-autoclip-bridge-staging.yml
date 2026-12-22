@@ -93,6 +93,15 @@ jobs:
             exit 1
           fi
           npx --yes wrangler@4 d1 migrations apply autoclip-bridge-staging-db --remote --config wrangler.staging.deploy.toml
+
+          # Verify the actual remote schema after migrations and before deploying
+          # a Worker that depends on the recovery columns and indexes.
+          d1_query() {
+            npx --yes wrangler@4 d1 execute autoclip-bridge-staging-db --remote --command "$1" --json --config wrangler.staging.deploy.toml
+          }
+          source ../scripts/deploy/recovery_preflight.sh
+          validate_legacy_schema
+
           printf '%s' "$BRIDGE_STAGING_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.staging.deploy.toml
           DEPLOY_LOG="$(npx --yes wrangler@4 deploy --config wrangler.staging.deploy.toml 2>&1)" || { printf '%s\n' "$DEPLOY_LOG"; exit 1; }
           printf '%s\n' "$DEPLOY_LOG"
