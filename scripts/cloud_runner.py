@@ -9,6 +9,7 @@ import re
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from contextlib import contextmanager
@@ -348,23 +349,30 @@ def sha256_file(path: Path) -> str:
 
 
 def sha256_remote_file(remote_path: str) -> str:
-    """Hash a remote file as a stream; never load a large MP4 into memory."""
-    process = subprocess.Popen(
-        ["rclone", "cat", remote_path],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-    )
-    digest = hashlib.sha256()
-    assert process.stdout is not None
-    for chunk in iter(lambda: process.stdout.read(1024 * 1024), b""):
-        digest.update(chunk)
-    stderr = process.stderr.read() if process.stderr else b""
-    code = process.wait()
-    if code:
-        raise RuntimeError(
-            f"Could not hash remote Drive file {remote_path}: "
-            f"{stderr.decode('utf-8', 'replace')[:300]}"
+    """Hash a remote file via a temporary disk stream with a hard timeout."""
+    with tempfile.TemporaryFile() as downloaded:
+        process = subprocess.Popen(
+            ["rclone", "cat", remote_path],
+            stdout=downloaded, stderr=subprocess.PIPE,
         )
-    return digest.hexdigest()
+        try:
+            _stdout, stderr = process.communicate(timeout=COMMAND_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            raise TimeoutError(
+                f"Remote checksum exceeded its {COMMAND_TIMEOUT_SECONDS}s timeout"
+            ) from None
+        if process.returncode:
+            detail = (stderr or b"").decode("utf-8", "replace")[:300]
+            raise RuntimeError(
+                f"Could not hash remote Drive file {remote_path}: {detail}"
+            )
+        digest = hashlib.sha256()
+        downloaded.seek(0)
+        for chunk in iter(lambda: downloaded.read(1024 * 1024), b""):
+            digest.update(chunk)
+        return digest.hexdigest()
 
 
 def remote_output_exists(job_id: str) -> bool:
