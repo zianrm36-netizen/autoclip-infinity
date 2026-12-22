@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: autoclip-staging-e2e-adv150
+  group: autoclip-cloud-runner
   cancel-in-progress: false
 
 jobs:
