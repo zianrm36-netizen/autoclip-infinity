@@ -23,7 +23,7 @@ concurrency:
 jobs:
   cloud-runner:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 90
     steps:
       - name: Checkout staging runner code
         uses: actions/checkout@v4
@@ -93,6 +93,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: autoclip-cloud-runner-${{ github.run_id }}
-          path: cloud-runner-work/
+          # Archive only final deliverables; source video and temporary audio stay out of artifacts.
+          path: cloud-runner-work/out/
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
