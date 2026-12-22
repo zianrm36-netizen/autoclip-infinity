@@ -111,4 +111,16 @@ jobs:
             echo "Migration ledger absent; no ledger rows to report."
           fi
 
+          echo "===== LEGACY TASK STATUS AUDIT ====="
+          STATUS_COUNTS="$(d1_query \
+            "SELECT status, COUNT(*) AS count FROM tasks GROUP BY status ORDER BY status;")"
+          jq -r '.result[0].results[] |
+            "\(.status) | \(.count)"' <<< "$STATUS_COUNTS"
+
+          RUNNING_SUMMARY="$(d1_query \
+            "SELECT COUNT(*) AS running_count, MIN(updated_at) AS oldest_updated_at, MAX(updated_at) AS newest_updated_at FROM tasks WHERE status = 'running';")"
+          jq -r '.result[0].results[] |
+            "Running tasks: \(.running_count)\nOldest update: \(.oldest_updated_at // "none")\nNewest update: \(.newest_updated_at // "none")"' \
+            <<< "$RUNNING_SUMMARY"
+
           echo "===== READ-ONLY AUDIT PASSED ====="
