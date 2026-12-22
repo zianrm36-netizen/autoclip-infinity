@@ -13,6 +13,7 @@ on:
       - ".github/workflows/deploy-autoclip-bridge.yml"
       - ".github/workflows/bridge-tests.yml"
       - ".github/workflows/d1-readonly-audit.yml"
+      - ".github/workflows/cloudflare-worker-readonly-audit.yml"
   pull_request:
     branches:
       - main
@@ -24,6 +25,7 @@ on:
       - ".github/workflows/deploy-autoclip-bridge.yml"
       - ".github/workflows/bridge-tests.yml"
       - ".github/workflows/d1-readonly-audit.yml"
+      - ".github/workflows/cloudflare-worker-readonly-audit.yml"
   workflow_dispatch:
 
 permissions:
