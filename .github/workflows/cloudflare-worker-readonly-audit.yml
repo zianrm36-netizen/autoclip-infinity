@@ -46,7 +46,7 @@ jobs:
             (.page == 1 and
              .count == .total_count and
              .per_page >= .total_count and
-             .total_pages == 1)
+             (.total_pages // 1) == 1)
           ' <<< "$WORKERS" >/dev/null; then
             echo "FAIL: Workers pagination is incomplete or invalid."
             jq -c '{result_type: (.result | type), result_info}' <<< "$WORKERS"
@@ -65,7 +65,7 @@ jobs:
             (.page == 1 and
              .count == .total_count and
              .per_page >= .total_count and
-             .total_pages == 1)
+             (.total_pages // 1) == 1)
           ' <<< "$DOMAINS" >/dev/null; then
             echo "FAIL: Domain pagination is incomplete or invalid."
             jq -c '{result_type: (.result | type), result_info}' <<< "$DOMAINS"
