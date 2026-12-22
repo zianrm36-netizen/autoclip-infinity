@@ -185,7 +185,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
         from scripts.cloud_runner import reconcile_existing_output
 
         manifest = self._manifest()
-        with patch("scripts.cloud_runner.subprocess.run") as run, \\
+        with patch("scripts.cloud_runner.subprocess.run") as run, \
              patch("scripts.cloud_runner.sha256_remote_file", return_value="b" * 64):
             run.side_effect = [
                 self._run_result(json.dumps(manifest)),
@@ -249,7 +249,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
         from scripts.cloud_runner import reconcile_existing_output
 
         manifest = self._manifest()
-        with patch("scripts.cloud_runner.subprocess.run") as run, \\
+        with patch("scripts.cloud_runner.subprocess.run") as run, \
              patch("scripts.cloud_runner.sha256_remote_file", return_value="c" * 64):
             run.side_effect = [
                 self._run_result(json.dumps(manifest)),
