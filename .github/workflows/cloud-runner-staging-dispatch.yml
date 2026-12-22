@@ -2,6 +2,11 @@ name: AUTOCLIP Cloud Runner (Staging Dispatch)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/cloud-runner-staging-dispatch.yml"
 
 permissions:
   contents: read
@@ -79,7 +84,7 @@ jobs:
             -X POST "$BRIDGE_BASE_URL/v1/tasks" \
             -H "Authorization: Bearer $BRIDGE_SHARED_SECRET" \
             -H "Content-Type: application/json" \
-            --data-binary '{"action":"process","payload":{"video":"RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov","job_id":"ADV150-STAGING-E2E-20261223","language":"id","max_clips":3}}'
+            --data-binary "{\"action\":\"process\",\"payload\":{\"video\":\"RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov\",\"job_id\":\"ADV150-STAGING-E2E-$GITHUB_RUN_ID\",\"language\":\"id\",\"max_clips\":3}}"
 
       - name: Run one staging Bridge process task
         env:
