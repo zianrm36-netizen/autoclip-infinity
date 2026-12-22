@@ -140,6 +140,26 @@ class DriveUploadVerificationTests(unittest.TestCase):
                 verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 3)
 
 
+
+class RemoteOutputCollisionTests(unittest.TestCase):
+    def test_blocks_reuse_of_existing_drive_output_job_id(self):
+        with patch("scripts.cloud_runner.subprocess.run") as run:
+            run.return_value.stdout = "existing-job/\\nother-job/\\n"
+            with self.assertRaisesRegex(RuntimeError, "refusing to overwrite"):
+                from scripts.cloud_runner import ensure_remote_output_absent
+                ensure_remote_output_absent("existing-job")
+            run.assert_called_once()
+
+    def test_allows_new_drive_output_job_id(self):
+        with patch("scripts.cloud_runner.subprocess.run") as run:
+            run.return_value.stdout = "existing-job/\\n"
+            from scripts.cloud_runner import ensure_remote_output_absent
+            ensure_remote_output_absent("new-job")
+            run.assert_called_once()
+
+
+
+
 class PipelineUploadGuardTests(unittest.TestCase):
     def test_allows_only_successful_pipeline_states(self):
         self.assertEqual(
