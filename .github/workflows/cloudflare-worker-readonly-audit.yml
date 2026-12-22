@@ -30,8 +30,24 @@ jobs:
           }
 
           api_get() {
-            curl --silent --show-error --fail-with-body \
-              -H "Authorization: Bearer ${CF_TOKEN}" "$1"
+            local response status body
+            response="$(curl --silent --show-error \
+              --write-out '\n%{http_code}' \
+              -H "Authorization: Bearer ${CF_TOKEN}" "$1")" || {
+                echo "FAIL: Cloudflare API transport error." >&2
+                return 1
+              }
+            status="${response##*$'\n'}"
+            body="${response%$'\n'*}"
+
+            if [[ "$status" != "200" ]]; then
+              echo "FAIL: Cloudflare API returned HTTP $status." >&2
+              jq -c '{success, errors: [.errors[]? | {code, message}]}' \
+                <<< "$body" >&2 || echo "Response was not valid JSON." >&2
+              return 1
+            fi
+
+            printf '%s' "$body"
           }
 
           echo "===== WORKERS ====="
