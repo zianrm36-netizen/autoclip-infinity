@@ -36,20 +36,42 @@ jobs:
 
           echo "===== WORKERS ====="
           WORKERS="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/workers?per_page=100&page=1")"
-          jq -e '.success == true' <<< "$WORKERS" >/dev/null
-          WORKER_PAGES="$(jq -er '.result_info.total_pages' <<< "$WORKERS")"
-          if (( WORKER_PAGES != 1 )); then
-            echo "FAIL: Worker pagination requires a complete audit."
+          if ! jq -e '.success == true' <<< "$WORKERS" >/dev/null; then
+            echo "FAIL: Workers API response validation failed."
+            jq -c '{success, errors: [.errors[]? | {code, message}], result_type: (.result | type), result_info}' <<< "$WORKERS" || echo "FAIL: Workers response is not valid JSON."
             exit 1
           fi
-          jq -r '.result[]? | [.name, .id, (.deployed_on // "unknown")] | @tsv' <<< "$WORKERS"
+          if ! jq -e '
+            .result_info |
+            (.page == 1 and
+             .count == .total_count and
+             .per_page >= .total_count and
+             .total_pages == 1)
+          ' <<< "$WORKERS" >/dev/null; then
+            echo "FAIL: Workers pagination is incomplete or invalid."
+            jq -c '{result_type: (.result | type), result_info}' <<< "$WORKERS"
+            exit 1
+          fi
+          jq -r '.result[]? | [.name, .id, (.deployed_on // "unknown"), ((.subdomain.enabled // false) | tostring), (.subdomain.url // "unavailable"), (.subdomain.preview_url_suffix // "unavailable")] | @tsv' <<< "$WORKERS"
 
           echo "===== CUSTOM DOMAINS ====="
           DOMAINS="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/domains?per_page=100&page=1")"
           jq -e '.success == true' <<< "$DOMAINS" >/dev/null
-          DOMAIN_PAGES="$(jq -er '.result_info.total_pages' <<< "$DOMAINS")"
-          if (( DOMAIN_PAGES != 1 )); then
-            echo "FAIL: Domain pagination requires a complete audit."
+          if ! jq -e '.success == true' <<< "$DOMAINS" >/dev/null; then
+            echo "FAIL: Domains API response validation failed."
+            exit 1
+          fi
+          if ! jq -e '
+            .result_info |
+            (.page == 1 and
+             .count == .total_count and
+             .per_page >= .total_count and
+             .total_pages == 1)
+          ' <<< "$DOMAINS" >/dev/null; then
+            echo "FAIL: Domain pagination is incomplete or invalid."
+            jq -c '{result_type: (.result | type), result_info}' <<< "$DOMAINS"
+            exit 1
+          fi
             exit 1
           fi
           jq -r '.result[]? | [.hostname, .service, .zone_name, (.enabled|tostring), (.previews_enabled|tostring)] | @tsv' <<< "$DOMAINS"
@@ -62,9 +84,18 @@ jobs:
           echo "===== ACCOUNT ZONES ====="
           ZONES="$(api_get "$BASE/zones?account.id=$ACCOUNT_ID&per_page=50&page=1")"
           jq -e '.success == true' <<< "$ZONES" >/dev/null
-          PAGES="$(jq -r '.result_info.total_pages // 1' <<< "$ZONES")"
-          if (( PAGES > 1 )); then
-            echo "FAIL: More than 50 zones; pagination audit required."
+          if ! jq -e '
+            .result_info |
+            (.page == 1 and
+             .count == .total_count and
+             .per_page >= .total_count and
+             .per_page <= 50 and
+             (.total_pages // 1) == 1)
+          ' <<< "$ZONES" >/dev/null; then
+            echo "FAIL: Zone pagination is incomplete or exceeds the 50-zone audit limit."
+            jq -c '{result_type: (.result | type), result_info}' <<< "$ZONES"
+            exit 1
+          fi
             exit 1
           fi
 

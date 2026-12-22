@@ -219,6 +219,10 @@ export default {
       return json({ ok: true, service: "autoclip-bridge" });
     }
 
+    if (env.MAINTENANCE_MODE === "true") {
+      return json({ ok: false, error: "maintenance_mode" }, 503);
+    }
+
     if (method === "GET" && path.startsWith("/v1/diagnostics/")) {
       const id = path.slice("/v1/diagnostics/".length);
       const token = url.searchParams.get("token") || "";

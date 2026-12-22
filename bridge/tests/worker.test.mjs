@@ -104,6 +104,45 @@ test("health endpoint works without authentication", async () => {
   assert.equal(body.service, "autoclip-bridge");
 });
 
+test("maintenance mode keeps health available and blocks database routes", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+  env.MAINTENANCE_MODE = "true";
+  env.DB = {
+    prepare() { throw new Error("D1 must not be accessed during maintenance"); },
+    batch() { throw new Error("D1 must not be accessed during maintenance"); },
+  };
+
+  const health = await worker.fetch(
+    request("/health", "GET", undefined, false), env
+  );
+  assert.equal(health.status, 200);
+
+  const id = "00000000-0000-4000-8000-000000000000";
+  const token = "a".repeat(64);
+  const lease = "00000000-0000-4000-8000-000000000001";
+  const blocked = [
+    request(`/v1/diagnostics/${id}?token=${token}`),
+    request("/v1/diagnostics", "POST", { report: {} }),
+    request("/v1/tasks"),
+    request("/v1/tasks", "POST", {
+      action: "submit", payload: { video: "test.mp4" },
+    }),
+    request("/v1/agent/poll", "POST", { agent_id: "test-agent" }),
+    request(`/v1/agent/tasks/${id}/heartbeat`, "POST", { lease_token: lease }),
+    request(`/v1/agent/tasks/${id}/result`, "POST", {
+      status: "succeeded", lease_token: lease,
+    }),
+  ];
+
+  for (const req of blocked) {
+    const response = await worker.fetch(req, env);
+    const body = await response.json();
+    assert.equal(response.status, 503);
+    assert.equal(body.error, "maintenance_mode");
+  }
+});
+
 test("protected routes reject invalid credentials", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
