@@ -408,7 +408,7 @@ def build_success_manifest(
 def publish_success_manifest(manifest: dict, local_output: Path, remote_output: str) -> None:
     """Publish the completion marker only after the output upload has been verified."""
     marker = local_output / SUCCESS_MANIFEST_NAME
-    marker.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    marker.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     remote_marker = f"{remote_output}/{SUCCESS_MANIFEST_NAME}"
     run_command(["rclone", "copyto", str(marker), remote_marker])
     check = subprocess.run(
@@ -430,6 +430,8 @@ def reconcile_existing_output(
         manifest = json.loads(raw)
     except json.JSONDecodeError:
         raise RuntimeError("Existing Drive OUTPUT has a malformed success manifest; refusing reuse") from None
+    if not isinstance(manifest, dict):
+        raise RuntimeError("Existing Drive OUTPUT success manifest is not an object; refusing reuse")
     if (manifest.get("schema_version") != 1
             or manifest.get("task_id") != task_id
             or manifest.get("job_id") != job_id
@@ -482,12 +484,15 @@ def reconcile_existing_output(
             raise RuntimeError(f"Drive OUTPUT checksum mismatch for {path}; refusing reuse")
 
     counts = manifest.get("counts")
-    if not isinstance(counts, dict):
-        raise RuntimeError("Drive success manifest counts are invalid")
+    pipeline_status = manifest.get("pipeline_status")
+    if (not isinstance(counts, dict)
+            or pipeline_status not in SUCCESS_PIPELINE_STATES
+            or not isinstance(manifest.get("ai_verified", False), bool)):
+        raise RuntimeError("Drive success manifest result metadata is invalid")
     return {
         "returncode": 0,
         "job_id": job_id,
-        "pipeline_status": manifest.get("pipeline_status"),
+        "pipeline_status": pipeline_status,
         "counts": counts,
         "ai_verified": manifest.get("ai_verified", False),
         "verified_drive_clips": sorted(
