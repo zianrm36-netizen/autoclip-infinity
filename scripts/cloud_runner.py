@@ -355,6 +355,46 @@ def ensure_remote_output_absent(job_id: str) -> None:
         )
 
 
+def report_success_with_retry(task_id: str, token: str, result: dict, retries: int = 3) -> bool:
+    """Retry an uncertain success report and reconcile lost HTTP responses via task status."""
+    if retries < 1:
+        raise ValueError("retries must be at least 1")
+
+    for attempt in range(retries):
+        try:
+            api("POST", f"/v1/agent/tasks/{task_id}/result", {
+                "status": "succeeded", "lease_token": token, "result": result,
+            })
+            return True
+        except Exception as exc:
+            # A response may be lost after Bridge committed the result. Check
+            # server state before retrying; never convert an uploaded success
+            # into a failed task just because its acknowledgement was lost.
+            try:
+                current = api("GET", f"/v1/tasks/{task_id}")
+                if current.get("task", {}).get("status") == "succeeded":
+                    print("Task success confirmed by Bridge status after uncertain response.", flush=True)
+                    return True
+            except Exception as status_exc:
+                print(
+                    f"RESULT STATUS CHECK {attempt + 1}/{retries} failed: "
+                    f"{type(status_exc).__name__}: {status_exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+            print(
+                f"RESULT REPORT RETRY {attempt + 1}/{retries}: "
+                f"{type(exc).__name__}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            if attempt + 1 < retries:
+                time.sleep(min(2 ** attempt, 8))
+
+    return False
+
+
 def process(task: dict, heartbeat: Heartbeat) -> dict:
     video_name, job_id, language, max_clips = validate_task_payload(task)
 
@@ -447,9 +487,14 @@ def main() -> int:
         prepare_runtime(heartbeat)
         result = process(task, heartbeat)
         heartbeat.close()
-        api("POST", f"/v1/agent/tasks/{task_id}/result", {
-            "status": "succeeded", "lease_token": token, "result": result,
-        })
+        if not report_success_with_retry(task_id, token, result):
+            print(
+                "OUTPUT UPLOADED AND VERIFIED, BUT BRIDGE SUCCESS ACKNOWLEDGEMENT "
+                "IS UNKNOWN; leaving lease recovery to Bridge without overwriting Drive.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 2
         print("Task completed:", task_id, result)
         return 0
     except LeaseLost:
