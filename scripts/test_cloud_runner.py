@@ -123,6 +123,13 @@ class DriveUploadVerificationTests(unittest.TestCase):
         self.assertEqual(clips, ["clip_01.mp4", "clip_02.mp4", "clip_03.mp4"])
         self.assertEqual(run.call_count, 2)
 
+    def test_accepts_successful_pipeline_output_with_zero_clips(self):
+        with patch("scripts.cloud_runner.subprocess.run") as run:
+            run.return_value = type("Result", (), {"stdout": "", "stderr": ""})()
+            clips = verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 0)
+        self.assertEqual(clips, [])
+        run.assert_called_once()
+
     def test_fails_when_remote_clip_count_does_not_match(self):
         with patch("scripts.cloud_runner.subprocess.run") as run:
             run.side_effect = [
