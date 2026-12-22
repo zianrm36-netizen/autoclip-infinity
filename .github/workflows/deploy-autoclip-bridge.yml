@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: autoclip-bridge-deploy
@@ -15,6 +16,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - name: Require successful CI for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          RUNS="$(gh api "repos/${GH_REPO}/actions/workflows/bridge-tests.yml/runs?head_sha=${TARGET_SHA}&branch=${TARGET_BRANCH}&per_page=100")"
+          SUCCESS_COUNT="$(jq --arg sha "$TARGET_SHA" --arg branch "$TARGET_BRANCH" '[.workflow_runs[] | select(.head_sha == $sha and .head_branch == $branch and .name == "AUTOCLIP Bridge Tests" and .event == "push" and .status == "completed" and .conclusion == "success")] | length' <<< "$RUNS")"
+          if [[ "$SUCCESS_COUNT" -lt 1 ]]; then
+            echo "No successful CI for exact commit ${TARGET_SHA}. Refusing deployment." >&2
+            exit 1
+          fi
+          echo "Verified successful CI for ${TARGET_SHA}."
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
