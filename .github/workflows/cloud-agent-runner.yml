@@ -26,6 +26,12 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Validate Cloud Runner
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py
+          python -m unittest scripts.test_cloud_runner -v
+
       - name: Install system dependencies
         run: |
           set -euo pipefail
