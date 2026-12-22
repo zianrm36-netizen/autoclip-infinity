@@ -1,0 +1,79 @@
+name: Cloudflare Worker Read-only Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare-worker-readonly-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Audit Workers, domains, subdomain and routes
+        env:
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://api.cloudflare.com/client/v4"
+
+          [[ -n "$CF_TOKEN" && -n "$ACCOUNT_ID" ]] || {
+            echo "FAIL: Cloudflare secrets missing."
+            exit 1
+          }
+
+          api_get() {
+            curl --silent --show-error --fail-with-body \
+              -H "Authorization: Bearer ${CF_TOKEN}" "$1"
+          }
+
+          echo "===== WORKERS ====="
+          WORKERS="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/workers?per_page=100&page=1")"
+          jq -e '.success == true' <<< "$WORKERS" >/dev/null
+          WORKER_PAGES="$(jq -er '.result_info.total_pages' <<< "$WORKERS")"
+          if (( WORKER_PAGES != 1 )); then
+            echo "FAIL: Worker pagination requires a complete audit."
+            exit 1
+          fi
+          jq -r '.result[]? | [.name, .id, (.deployed_on // "unknown")] | @tsv' <<< "$WORKERS"
+
+          echo "===== CUSTOM DOMAINS ====="
+          DOMAINS="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/domains?per_page=100&page=1")"
+          jq -e '.success == true' <<< "$DOMAINS" >/dev/null
+          DOMAIN_PAGES="$(jq -er '.result_info.total_pages' <<< "$DOMAINS")"
+          if (( DOMAIN_PAGES != 1 )); then
+            echo "FAIL: Domain pagination requires a complete audit."
+            exit 1
+          fi
+          jq -r '.result[]? | [.hostname, .service, .zone_name, (.enabled|tostring), (.previews_enabled|tostring)] | @tsv' <<< "$DOMAINS"
+
+          echo "===== WORKERS.DEV SUBDOMAIN ====="
+          SUBDOMAIN="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/subdomain")"
+          jq -e '.success == true and (.result.subdomain | type == "string" and length > 0)' <<< "$SUBDOMAIN" >/dev/null
+          jq -r '.result.subdomain' <<< "$SUBDOMAIN"
+
+          echo "===== ACCOUNT ZONES ====="
+          ZONES="$(api_get "$BASE/zones?account.id=$ACCOUNT_ID&per_page=50&page=1")"
+          jq -e '.success == true' <<< "$ZONES" >/dev/null
+          PAGES="$(jq -r '.result_info.total_pages // 1' <<< "$ZONES")"
+          if (( PAGES > 1 )); then
+            echo "FAIL: More than 50 zones; pagination audit required."
+            exit 1
+          fi
+
+          while IFS=$'\t' read -r ZONE_ID ZONE_NAME; do
+            [[ -n "$ZONE_ID" ]] || continue
+            echo "===== ROUTES: $ZONE_NAME ====="
+            ROUTES="$(api_get "$BASE/zones/$ZONE_ID/workers/routes")"
+            jq -e '.success == true' <<< "$ROUTES" >/dev/null
+            jq -r '.result[]? | [.pattern, (.script // "(no script)")] | @tsv' <<< "$ROUTES"
+          done < <(jq -r '.result[]? | [.id,.name] | @tsv' <<< "$ZONES")
+
+          echo "===== READ-ONLY AUDIT PASSED ====="
