@@ -449,7 +449,7 @@ def reconcile_existing_output(
         size = item.get("size")
         digest = item.get("sha256")
         if (not isinstance(path, str) or not path or path.startswith("/")
-                or "\\\\" in path or any(part in ("", ".", "..") for part in path.split("/"))
+                or "\\" in path or any(part in ("", ".", "..") for part in path.split("/"))
                 or path == SUCCESS_MANIFEST_NAME
                 or isinstance(size, bool) or not isinstance(size, int) or size < 0
                 or not isinstance(digest, str) or len(digest) != 64
