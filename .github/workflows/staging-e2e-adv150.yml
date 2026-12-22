@@ -1,0 +1,208 @@
+name: AUTOCLIP Staging E2E - ADV 150
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-staging-e2e-adv150
+  cancel-in-progress: false
+
+jobs:
+  staging-e2e:
+    if: github.ref == 'refs/heads/cloud-agent-integration-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
+      BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+      RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      CLOUD_AGENT_ID: github-actions-staging-e2e
+      TEST_VIDEO: RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov
+      TEST_JOB_ID: E2E-ADV150-MANIFEST-001
+
+    steps:
+      - name: Checkout staging code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Configure Google Drive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONFIG_CONTENT"
+          test -n "$BRIDGE_SHARED_SECRET"
+          mkdir -p "$HOME/.config/rclone"
+          chmod 700 "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          sudo -v
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Preflight and enqueue exactly one staging task
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BRIDGE_BASE_URL" == https://autoclip-bridge-staging.* ]]
+          python - <<'PY'
+          import json, os, subprocess, urllib.request
+          base = os.environ["BRIDGE_BASE_URL"].rstrip("/")
+          secret = os.environ["BRIDGE_SHARED_SECRET"]
+          video = os.environ["TEST_VIDEO"]
+          job_id = os.environ["TEST_JOB_ID"]
+          headers = {"Authorization": "Bearer " + secret, "Content-Type": "application/json"}
+
+          def request(method, path, body=None):
+              data = None if body is None else json.dumps(body).encode()
+              req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  return json.loads(response.read().decode())
+
+          # Confirm source exists and Drive has a conservative 2 GiB free-space reserve.
+          stat = subprocess.run(
+              ["rclone", "lsjson", f"gdrive:AUTOCLIP_INFINITY/INPUT/{video}", "--stat"],
+              check=True, capture_output=True, text=True, timeout=120,
+          )
+          source = json.loads(stat.stdout)
+          if not isinstance(source.get("Size"), int) or source["Size"] <= 0:
+              raise SystemExit("Source size unavailable; refusing to enqueue.")
+          about = subprocess.run(
+              ["rclone", "about", "gdrive:", "--json"],
+              check=True, capture_output=True, text=True, timeout=120,
+          )
+          free = json.loads(about.stdout).get("free")
+          if not isinstance(free, int) or free < 2 * 1024**3:
+              raise SystemExit("Drive has less than the required 2 GiB reserve; refusing to enqueue.")
+
+          # Fixed one-shot job ID and no existing OUTPUT folder.
+          folders = subprocess.run(
+              ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT", "--dirs-only"],
+              check=True, capture_output=True, text=True, timeout=120,
+          ).stdout.splitlines()
+          if any(item.strip().rstrip("/") == job_id for item in folders):
+              raise SystemExit("The one-shot OUTPUT folder already exists; refusing duplicate execution.")
+
+          # Staging must be idle and have no prior process task. This makes re-runs fail closed.
+          snapshot = request("GET", "/v1/tasks?limit=100")
+          tasks = snapshot.get("tasks")
+          if not isinstance(tasks, list):
+              raise SystemExit("Could not verify staging task queue; refusing to enqueue.")
+          if any(t.get("status") in ("queued", "running") for t in tasks):
+              raise SystemExit("Staging has queued/running work; refusing to interfere.")
+          if any(t.get("action") == "process" for t in tasks):
+              raise SystemExit("A process task already exists in staging; one-shot E2E will not duplicate it.")
+
+          created = request("POST", "/v1/tasks", {
+              "action": "process",
+              "payload": {
+                  "video": video,
+                  "job_id": job_id,
+                  "language": "id",
+                  "max_clips": 3,
+              },
+          })
+          task = created.get("task") or {}
+          task_id = task.get("id")
+          if created.get("ok") is not True or not isinstance(task_id, str):
+              raise SystemExit("Bridge did not confirm task creation.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("task_id=" + task_id + "\n")
+          print(f"Created exactly one staging task: {task_id}; job_id={job_id}; max_clips=3")
+          PY
+
+      - name: Run one cloud process task
+        run: python scripts/cloud_runner.py
+
+      - name: Verify Bridge completion and remote success manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, json, os, re, subprocess, tempfile, urllib.request
+          base = os.environ["BRIDGE_BASE_URL"].rstrip("/")
+          secret = os.environ["BRIDGE_SHARED_SECRET"]
+          task_id = os.environ["TASK_ID"]
+          job_id = os.environ["TEST_JOB_ID"]
+          headers = {"Authorization": "Bearer " + secret}
+          req = urllib.request.Request(base + "/v1/tasks/" + task_id, headers=headers)
+          with urllib.request.urlopen(req, timeout=30) as response:
+              task = json.loads(response.read().decode()).get("task") or {}
+          if task.get("status") != "succeeded":
+              raise SystemExit("Bridge task is not marked succeeded; refusing to report E2E success.")
+
+          remote = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/AUTOCLIP_SUCCESS_MANIFEST.json"
+          marker = subprocess.run(
+              ["rclone", "cat", remote], check=True, capture_output=True, timeout=120,
+          ).stdout
+          manifest = json.loads(marker)
+          if manifest.get("schema_version") != 1 or manifest.get("task_id") != task_id or manifest.get("job_id") != job_id:
+              raise SystemExit("Remote manifest identity mismatch.")
+          if not re.fullmatch(r"[0-9a-f]{64}", manifest.get("source_sha256", "")):
+              raise SystemExit("Remote manifest source hash is invalid.")
+          files = manifest.get("files")
+          if not isinstance(files, list) or not files:
+              raise SystemExit("Remote success manifest has no file inventory.")
+
+          # Independently verify every listed remote file against its manifest SHA-256.
+          for entry in files:
+              rel = entry.get("path")
+              expected_size = entry.get("size")
+              expected_hash = entry.get("sha256")
+              if not isinstance(rel, str) or rel.startswith("/") or ".." in rel.split("/") or "\\" in rel:
+                  raise SystemExit("Unsafe path in remote success manifest.")
+              if not isinstance(expected_size, int) or expected_size < 0 or not re.fullmatch(r"[0-9a-f]{64}", str(expected_hash)):
+                  raise SystemExit("Invalid file metadata in remote success manifest.")
+              path = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/{rel}"
+              with tempfile.TemporaryFile() as tmp:
+                  proc = subprocess.Popen(["rclone", "cat", path], stdout=tmp, stderr=subprocess.PIPE)
+                  try:
+                      _, err = proc.communicate(timeout=900)
+                  except subprocess.TimeoutExpired:
+                      proc.kill()
+                      proc.communicate()
+                      raise SystemExit(f"Remote verification timed out: {rel}")
+                  if proc.returncode:
+                      raise SystemExit(f"Could not read remote output {rel}: {err[:200]!r}")
+                  size = tmp.tell()
+                  tmp.seek(0)
+                  digest = hashlib.sha256()
+                  for chunk in iter(lambda: tmp.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              if size != expected_size or digest.hexdigest() != expected_hash:
+                  raise SystemExit(f"Remote output integrity mismatch: {rel}")
+
+          print(json.dumps({
+              "status": "E2E_VERIFIED",
+              "task_id": task_id,
+              "job_id": job_id,
+              "pipeline_status": manifest.get("pipeline_status"),
+              "file_count": len(files),
+              "counts": manifest.get("counts"),
+              "ai_verified": manifest.get("ai_verified"),
+          }, indent=2))
+          PY
+        env:
+          TASK_ID: ${{ steps.enqueue.outputs.task_id }}
+
+      - name: Preserve final output artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoclip-staging-e2e-adv150-${{ github.run_id }}
+          path: cloud-runner-work/out/
+          if-no-files-found: ignore
+          retention-days: 3
