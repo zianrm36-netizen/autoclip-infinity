@@ -9,8 +9,14 @@ on:
       - "scripts/test_cloud_runner.py"
       - ".github/workflows/cloud-agent-runner.yml"
   workflow_dispatch:
+    inputs:
+      run_queue:
+        description: "Explicitly allow this staging run to claim one queued task"
+        required: true
+        type: boolean
+        default: false
   schedule:
-    # Conservative polling interval; scheduled runs are best-effort, not always-on.
+    # Scheduled runs perform validation and read-only preflight only.
     - cron: "*/15 * * * *"
 
 permissions:
@@ -66,13 +72,14 @@ jobs:
           TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
           MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
           if [[ -z "$MATCH" ]]; then
-            echo "Approved ADV source is not present in Drive INPUT; refusing to poll or claim any task."
+            echo "Approved ADV source is not present in Drive INPUT; refusing to continue."
             exit 2
           fi
           rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("ADV_SOURCE_FOUND size_bytes=", x.get("Size", "unknown"))'
           echo "Read-only source preflight passed; no Drive files were changed."
 
-      - name: Run one Bridge process task if available
+      - name: Run one Bridge process task if explicitly enabled
+        if: github.event_name == 'workflow_dispatch' && inputs.run_queue == true
         env:
           BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
           BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
@@ -88,6 +95,10 @@ jobs:
           fi
           test -n "$BRIDGE_SHARED_SECRET"
           python scripts/cloud_runner.py
+
+      - name: Report that queue polling was intentionally skipped
+        if: github.event_name != 'workflow_dispatch' || inputs.run_queue != true
+        run: echo "Queue polling skipped; explicit workflow_dispatch run_queue=true is required."
 
       - name: Preserve runner logs and reports
         if: always()
