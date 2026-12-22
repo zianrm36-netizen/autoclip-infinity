@@ -1,0 +1,66 @@
+name: AUTOCLIP Bridge Tests
+
+on:
+  push:
+    branches:
+      - main
+      - recovery-engine-staging
+    paths:
+      - "bridge/**"
+      - "scripts/bridge_agent.py"
+      - "scripts/test_bridge_agent.py"
+      - "scripts/deploy/**"
+      - ".github/workflows/deploy-autoclip-bridge.yml"
+      - ".github/workflows/bridge-tests.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "bridge/**"
+      - "scripts/bridge_agent.py"
+      - "scripts/test_bridge_agent.py"
+      - "scripts/deploy/**"
+      - ".github/workflows/deploy-autoclip-bridge.yml"
+      - ".github/workflows/bridge-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bridge-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bridge-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check Worker syntax
+        run: node --check bridge/src/worker.js
+
+      - name: Run Worker and Recovery tests
+        run: node --test bridge/tests/*.test.mjs
+
+      - name: Run D1 Recovery preflight tests
+        run: bash scripts/deploy/test_recovery_preflight.sh
+
+      - name: Check Agent Python syntax
+        run: python -m py_compile scripts/bridge_agent.py scripts/test_bridge_agent.py
+
+      - name: Run Bridge Agent tests
+        run: python -m unittest scripts.test_bridge_agent -v

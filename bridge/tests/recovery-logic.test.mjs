@@ -1,0 +1,405 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+
+const root = new URL("../", import.meta.url);
+const source = await readFile(new URL("src/worker.js", root), "utf8");
+const worker = (await import(
+  "data:text/javascript;base64," + Buffer.from(source).toString("base64")
+)).default;
+
+class Statement {
+  constructor(db, sql, values = []) {
+    this.db = db;
+    this.sql = sql;
+    this.values = values;
+  }
+  bind(...values) { return new Statement(this.db, this.sql, values); }
+  first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
+  all() { return { results: this.db.prepare(this.sql).all(...this.values) }; }
+  run() { return this.db.prepare(this.sql).run(...this.values); }
+}
+
+async function setup(t) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+
+  for (const file of [
+    "0001_create_tasks.sql",
+    "0002_allow_process_action.sql",
+    "0003_create_diagnostic_reports.sql",
+    "0004_add_task_recovery.sql",
+  ]) {
+    sqlite.exec(await readFile(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
+  }
+
+  const env = {
+    DB: {
+      prepare: (sql) => new Statement(sqlite, sql),
+      async batch(statements) {
+        sqlite.exec("BEGIN IMMEDIATE");
+        try {
+          const results = statements.map((statement) => statement.run());
+          sqlite.exec("COMMIT");
+          return results;
+        } catch (error) {
+          sqlite.exec("ROLLBACK");
+          throw error;
+        }
+      },
+    },
+    BRIDGE_SHARED_SECRET: "test-secret",
+  };
+
+  async function call(path, body, method = "POST") {
+    const headers = { Authorization: "Bearer test-secret" };
+    if (method !== "GET") headers["Content-Type"] = "application/json";
+
+    const response = await worker.fetch(new Request(
+      `https://test.local${path}`,
+      {
+        method,
+        headers,
+        ...(method === "GET" ? {} : { body: JSON.stringify(body ?? {}) }),
+      }
+    ), env);
+    return { status: response.status, body: await response.json() };
+  }
+
+  return { sqlite, call };
+}
+
+test("claim requires a valid agent identity and returns a fencing token", async (t) => {
+  const { call } = await setup(t);
+
+  const created = await call("/v1/tasks", {
+    action: "list",
+    payload: {},
+  });
+  assert.equal(created.status, 201);
+
+  const claimed = await call("/v1/agent/poll", {
+    agent_id: "agent-A",
+  });
+
+  assert.equal(claimed.status, 200);
+  assert.equal(claimed.body.task.lease_owner, "agent-A");
+  assert.match(claimed.body.task.lease_token, /^[0-9a-f-]{36}$/i);
+  assert.equal(claimed.body.task.attempt_count, 1);
+  assert.ok(Date.parse(claimed.body.task.lease_until) > Date.now());
+});
+
+test("heartbeat rejects an invalid fencing token", async (t) => {
+  const { call } = await setup(t);
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+  const claimed = await call("/v1/agent/poll", { agent_id: "agent-A" });
+  const id = claimed.body.task?.id;
+
+  assert.ok(id, "task must be claimed first");
+
+  const heartbeat = await call(
+    `/v1/agent/tasks/${id}/heartbeat`,
+    { lease_token: "invalid-token" }
+  );
+
+  assert.equal(heartbeat.status, 409);
+});
+
+test("result rejects a missing fencing token", async (t) => {
+  const { call } = await setup(t);
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+  const claimed = await call("/v1/agent/poll", { agent_id: "agent-A" });
+  const id = claimed.body.task?.id;
+
+  assert.ok(id, "task must be claimed first");
+
+  const result = await call(
+    `/v1/agent/tasks/${id}/result`,
+    { status: "succeeded", result: { test: true } }
+  );
+
+  assert.equal(result.status, 409);
+});
+
+
+test("ordinary task GET does not expose lease metadata", async (t) => {
+  const { call } = await setup(t);
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+  const claimed = await call("/v1/agent/poll", { agent_id: "agent-A" });
+  const id = claimed.body.task?.id;
+  assert.ok(id);
+
+  const response = await call(`/v1/tasks/${id}`, undefined, "GET");
+
+  assert.equal(response.status, 200);
+  assert.equal("lease_token" in response.body.task, false);
+  assert.equal("lease_owner" in response.body.task, false);
+  assert.equal("lease_until" in response.body.task, false);
+  assert.equal("heartbeat_at" in response.body.task, false);
+});
+
+test("heartbeat accepts the current fencing token", async (t) => {
+  const { call } = await setup(t);
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+  const claimed = await call("/v1/agent/poll", { agent_id: "agent-A" });
+  const task = claimed.body.task;
+  assert.ok(task?.lease_token);
+
+  const heartbeat = await call(
+    `/v1/agent/tasks/${task.id}/heartbeat`,
+    { lease_token: task.lease_token }
+  );
+
+  assert.equal(heartbeat.status, 200);
+  assert.ok(Date.parse(heartbeat.body.task.lease_until) > Date.now());
+});
+
+
+test("stale fencing token cannot complete a task", async (t) => {
+  const { sqlite, call } = await setup(t);
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+  const first = await call("/v1/agent/poll", { agent_id: "agent-A" });
+  const task = first.body.task;
+  assert.ok(task?.lease_token);
+
+  const expired = new Date(Date.now() - 1000).toISOString();
+  sqlite.prepare(
+    "UPDATE tasks SET lease_until = ? WHERE id = ?"
+  ).run(expired, task.id);
+
+  const result = await call(`/v1/agent/tasks/${task.id}/result`, {
+    status: "succeeded",
+    result: { test: true },
+    lease_token: task.lease_token,
+  });
+
+  assert.equal(result.status, 409);
+
+  const row = sqlite.prepare(
+    "SELECT status FROM tasks WHERE id = ?"
+  ).get(task.id);
+  assert.equal(row.status, "running");
+});
+
+test("expired lease cannot be renewed by its former owner", async (t) => {
+  const { sqlite, call } = await setup(t);
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+  const claimed = await call("/v1/agent/poll", { agent_id: "agent-A" });
+  const task = claimed.body.task;
+  assert.ok(task?.lease_token);
+
+  const expired = new Date(Date.now() - 1000).toISOString();
+  sqlite.prepare(
+    "UPDATE tasks SET lease_until = ? WHERE id = ?"
+  ).run(expired, task.id);
+
+  const heartbeat = await call(`/v1/agent/tasks/${task.id}/heartbeat`, {
+    lease_token: task.lease_token,
+  });
+
+  assert.equal(heartbeat.status, 409);
+});
+
+test("expired lease is requeued with backoff and recovery logs", async (t) => {
+  const { sqlite, call } = await setup(t);
+  await call("/v1/tasks", { action: "list", payload: {} });
+
+  const claimed = await call("/v1/agent/poll", { agent_id: "agent-A" });
+  const task = claimed.body.task;
+  assert.ok(task?.lease_token);
+
+  sqlite.prepare(`
+    UPDATE tasks SET lease_until = ?
+    WHERE id = ?
+  `).run(new Date(Date.now() - 1000).toISOString(), task.id);
+
+  const poll = await call("/v1/agent/poll", { agent_id: "agent-B" });
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.task, null);
+
+  const row = sqlite.prepare(
+    "SELECT * FROM tasks WHERE id = ?"
+  ).get(task.id);
+
+  assert.equal(row.status, "queued");
+  assert.equal(row.lease_token, null);
+  assert.ok(Date.parse(row.next_retry_at) > Date.now());
+
+  const events = sqlite.prepare(`
+    SELECT event FROM task_recovery_logs
+    WHERE task_id = ? ORDER BY created_at
+  `).all(task.id).map((item) => item.event);
+
+  assert.ok(events.includes("lease_expired"));
+  assert.ok(events.includes("retry_scheduled"));
+
+  const stale = await call(`/v1/agent/tasks/${task.id}/result`, {
+    status: "succeeded",
+    lease_token: task.lease_token,
+    result: { test: true },
+  });
+  assert.equal(stale.status, 409);
+});
+
+test("expired lease at max attempts becomes failed", async (t) => {
+  const { sqlite, call } = await setup(t);
+  await call("/v1/tasks", { action: "list", payload: {} });
+
+  const claimed = await call("/v1/agent/poll", { agent_id: "agent-A" });
+  const task = claimed.body.task;
+  assert.ok(task?.id);
+
+  sqlite.prepare(`
+    UPDATE tasks
+    SET max_attempts = attempt_count, lease_until = ?
+    WHERE id = ?
+  `).run(new Date(Date.now() - 1000).toISOString(), task.id);
+
+  const poll = await call("/v1/agent/poll", { agent_id: "agent-B" });
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.task, null);
+
+  const row = sqlite.prepare(
+    "SELECT status, lease_token FROM tasks WHERE id = ?"
+  ).get(task.id);
+
+  assert.equal(row.status, "failed");
+  assert.equal(row.lease_token, null);
+
+  const exhausted = sqlite.prepare(`
+    SELECT COUNT(*) AS total FROM task_recovery_logs
+    WHERE task_id = ? AND event = 'retry_exhausted'
+  `).get(task.id);
+
+  assert.equal(exhausted.total, 1);
+});
+
+
+test("retry lifecycle respects backoff and increments attempts exactly once", async (t) => {
+  const { sqlite, call } = await setup(t);
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+
+  const firstClaim = await call("/v1/agent/poll", {
+    agent_id: "agent-first",
+  });
+
+  const task = firstClaim.body.task;
+  assert.ok(task?.id);
+  assert.equal(task.attempt_count, 1);
+
+  sqlite.prepare(`
+    UPDATE tasks
+    SET lease_until = ?
+    WHERE id = ?
+  `).run(new Date(Date.now() - 1000).toISOString(), task.id);
+
+  const recoveryPoll = await call("/v1/agent/poll", {
+    agent_id: "agent-recovery",
+  });
+
+  assert.equal(recoveryPoll.status, 200);
+  assert.equal(recoveryPoll.body.task, null);
+
+  let row = sqlite.prepare(
+    "SELECT * FROM tasks WHERE id = ?"
+  ).get(task.id);
+
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempt_count, 1);
+  assert.ok(Date.parse(row.next_retry_at) > Date.now());
+
+  const earlyPoll = await call("/v1/agent/poll", {
+    agent_id: "agent-early",
+  });
+
+  assert.equal(earlyPoll.status, 200);
+  assert.equal(earlyPoll.body.task, null);
+
+  sqlite.prepare(`
+    UPDATE tasks
+    SET next_retry_at = ?
+    WHERE id = ?
+  `).run(new Date(Date.now() - 1000).toISOString(), task.id);
+
+  const retryPoll = await call("/v1/agent/poll", {
+    agent_id: "agent-retry",
+  });
+
+  assert.equal(retryPoll.status, 200);
+  assert.equal(retryPoll.body.task.id, task.id);
+  assert.equal(retryPoll.body.task.attempt_count, 2);
+  assert.equal(retryPoll.body.task.lease_owner, "agent-retry");
+
+  row = sqlite.prepare(
+    "SELECT * FROM tasks WHERE id = ?"
+  ).get(task.id);
+
+  assert.equal(row.status, "running");
+  assert.equal(row.attempt_count, 2);
+  assert.equal(row.next_retry_at, null);
+
+  const logs = sqlite.prepare(`
+    SELECT event, COUNT(*) AS total
+    FROM task_recovery_logs
+    WHERE task_id = ?
+    GROUP BY event
+  `).all(task.id);
+
+  const counts = Object.fromEntries(
+    logs.map((item) => [item.event, item.total])
+  );
+
+  assert.equal(counts.lease_expired, 1);
+  assert.equal(counts.retry_scheduled, 1);
+});
+
+
+test("concurrent agents cannot claim the same task", async (t) => {
+  const { sqlite, call } = await setup(t);
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+
+  const agentIds = Array.from(
+    { length: 12 },
+    (_, index) => `race-agent-${index + 1}`
+  );
+
+  const responses = await Promise.all(
+    agentIds.map((agent_id) =>
+      call("/v1/agent/poll", { agent_id })
+    )
+  );
+
+  for (const response of responses) {
+    assert.equal(response.status, 200);
+  }
+
+  const claims = responses
+    .map((response) => response.body.task)
+    .filter(Boolean);
+
+  assert.equal(claims.length, 1);
+
+  const claimed = claims[0];
+  assert.ok(claimed.lease_token);
+  assert.ok(agentIds.includes(claimed.lease_owner));
+  assert.equal(claimed.attempt_count, 1);
+
+  const rows = sqlite.prepare(
+    "SELECT status, attempt_count, lease_owner, lease_token FROM tasks WHERE id = ?"
+  ).all(claimed.id);
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, "running");
+  assert.equal(rows[0].attempt_count, 1);
+  assert.equal(rows[0].lease_owner, claimed.lease_owner);
+  assert.equal(rows[0].lease_token, claimed.lease_token);
+});

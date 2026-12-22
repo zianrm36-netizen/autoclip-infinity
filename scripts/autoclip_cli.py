@@ -75,15 +75,44 @@ def get_job(job_id: str) -> dict[str, Any] | None:
     return jobs.get(job_id)
 
 
-def get_config() -> dict[str, str]:
-    """Load config from env. Validates required vars."""
-    token = os.environ.get("GITHUB_TOKEN", "").strip()
-    if not token:
-        raise SystemExit(
-            "ERROR: GITHUB_TOKEN not set. Add to .env (GitHub PAT with 'workflow' scope)."
+def _get_github_token() -> str:
+    """Prefer the saved GitHub CLI login; use environment tokens as CI fallback."""
+    env = os.environ.copy()
+    env.pop("GITHUB_TOKEN", None)
+    env.pop("GH_TOKEN", None)
+
+    try:
+        result = subprocess.run(
+            ["gh", "auth", "token"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=10,
+            env=env,
         )
+        token = result.stdout.strip()
+        if token:
+            return token
+    except (FileNotFoundError, subprocess.SubprocessError, OSError):
+        pass
+
+    token = (
+        os.environ.get("GITHUB_TOKEN", "").strip()
+        or os.environ.get("GH_TOKEN", "").strip()
+    )
+    if token:
+        return token
+
+    raise SystemExit(
+        "ERROR: GitHub authentication unavailable. "
+        "Run `gh auth login` once, or set GITHUB_TOKEN in CI."
+    )
+
+
+def get_config() -> dict[str, str]:
+    """Load config using saved GitHub CLI login or CI environment token."""
     return {
-        "github_token": token,
+        "github_token": _get_github_token(),
         "github_repo": os.environ.get("GITHUB_REPO", DEFAULT_REPO).strip(),
         "drive_remote": os.environ.get("DRIVE_REMOTE", DRIVE_REMOTE).strip(),
     }

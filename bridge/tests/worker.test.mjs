@@ -1,0 +1,226 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+
+const root = new URL("../", import.meta.url);
+const workerSource = await readFile(
+  new URL("src/worker.js", root), "utf8"
+);
+const workerUrl =
+  "data:text/javascript;base64," +
+  Buffer.from(workerSource).toString("base64");
+const worker = (await import(workerUrl)).default;
+
+class D1Statement {
+  constructor(db, sql, values = []) {
+    this.db = db;
+    this.sql = sql;
+    this.values = values;
+  }
+
+  bind(...values) {
+    return new D1Statement(this.db, this.sql, values);
+  }
+
+  first() {
+    return this.db.prepare(this.sql).get(...this.values) ?? null;
+  }
+
+  all() {
+    return { results: this.db.prepare(this.sql).all(...this.values) };
+  }
+
+  run() {
+    return this.db.prepare(this.sql).run(...this.values);
+  }
+}
+
+class D1Memory {
+  constructor(db) {
+    this.db = db;
+  }
+
+  prepare(sql) {
+    return new D1Statement(this.db, sql);
+  }
+
+  async batch(statements) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const results = statements.map((statement) => statement.run());
+      this.db.exec("COMMIT");
+      return results;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+}
+
+async function setup() {
+  const sqlite = new DatabaseSync(":memory:");
+  const db = new D1Memory(sqlite);
+
+  for (const file of [
+    "0001_create_tasks.sql",
+    "0002_allow_process_action.sql",
+    "0003_create_diagnostic_reports.sql",
+    "0004_add_task_recovery.sql",
+  ]) {
+    const sql = await readFile(
+      new URL(`migrations/${file}`, root), "utf8"
+    );
+    sqlite.exec(sql);
+  }
+
+  return {
+    sqlite,
+    env: { DB: db, BRIDGE_SHARED_SECRET: "test-secret" },
+  };
+}
+
+function request(path, method = "GET", body, authorized = true) {
+  return new Request(`https://test.local${path}`, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(authorized
+        ? { Authorization: "Bearer test-secret" }
+        : { Authorization: "Bearer invalid-secret" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+test("health endpoint works without authentication", async () => {
+  const response = await worker.fetch(
+    request("/health", "GET", undefined, false), {}
+  );
+  const body = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.service, "autoclip-bridge");
+});
+
+test("protected routes reject invalid credentials", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const response = await worker.fetch(
+    request("/v1/tasks", "GET", undefined, false), env
+  );
+
+  assert.equal(response.status, 401);
+});
+
+test("task can be created, claimed once, and completed", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const createdResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "submit",
+      payload: { video: "test.mp4" },
+    }),
+    env
+  );
+
+  assert.equal(createdResponse.status, 201);
+  const created = await createdResponse.json();
+  assert.equal(created.task.status, "queued");
+
+  const pollResponse = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "test-agent" }), env
+  );
+  const claimed = await pollResponse.json();
+
+  assert.equal(pollResponse.status, 200);
+  assert.equal(claimed.task.id, created.task.id);
+  assert.equal(claimed.task.status, "running");
+  assert.deepEqual(claimed.task.payload, { video: "test.mp4" });
+  assert.equal(typeof claimed.task.lease_token, "string");
+
+  const secondPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "test-agent" }), env
+  );
+  const emptyQueue = await secondPoll.json();
+  assert.equal(emptyQueue.task, null);
+
+  const resultResponse = await worker.fetch(
+    request(`/v1/agent/tasks/${created.task.id}/result`, "POST", {
+      status: "succeeded",
+      result: { returncode: 0 },
+      lease_token: claimed.task.lease_token,
+    }),
+    env
+  );
+
+  assert.equal(resultResponse.status, 200);
+
+  const finalResponse = await worker.fetch(
+    request(`/v1/tasks/${created.task.id}`), env
+  );
+  const finalBody = await finalResponse.json();
+
+  assert.equal(finalBody.task.status, "succeeded");
+  for (const field of ["payload", "result", "error", "lease_token"]) {
+    assert.equal(Object.hasOwn(finalBody.task, field), false, `${field} must not be exposed`);
+  }
+});
+
+
+test("task list exposes only safe task metadata", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const createdResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "submit",
+      payload: { secret: "do-not-expose" },
+    }),
+    env
+  );
+  assert.equal(createdResponse.status, 201);
+  const created = await createdResponse.json();
+
+  sqlite.prepare(
+    "UPDATE tasks SET result_json = ?, error_text = ? WHERE id = ?"
+  ).run(JSON.stringify({ private_result: true }), "private error", created.task.id);
+
+  const listResponse = await worker.fetch(request("/v1/tasks", "GET"), env);
+  const listBody = await listResponse.json();
+  assert.equal(listResponse.status, 200);
+  assert.equal(listBody.tasks.length, 1);
+  assert.equal(listBody.tasks[0].id, created.task.id);
+  assert.equal(listBody.tasks[0].status, "queued");
+  for (const field of ["payload", "result", "error", "lease_token"]) {
+    assert.equal(Object.hasOwn(listBody.tasks[0], field), false, `${field} must not be exposed`);
+  }
+});
+
+
+test("oversized task request is rejected without inserting a task", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const response = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "submit",
+      payload: { data: "x".repeat(16 * 1024) },
+    }),
+    env
+  );
+
+  const body = await response.json();
+  const count = sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM tasks"
+  ).get().total;
+
+  assert.equal(response.status, 413);
+  assert.equal(body.error, "task_payload_too_large");
+  assert.equal(count, 0);
+});
+
+console.log("Bridge test harness: SQLite in-memory D1 adapter");

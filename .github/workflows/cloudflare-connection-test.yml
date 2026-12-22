@@ -57,3 +57,33 @@ jobs:
             '.result | any(.[]; .name == "autoclip-bridge-db")' >/dev/null
 
           echo "PASS: D1 read access confirmed; target database found."
+
+      - name: Verify read-only D1 query API
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database"
+
+          DATABASES="$(curl --silent --show-error --fail-with-body \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "$API?per_page=100")"
+
+          DB_ID="$(echo "$DATABASES" | jq -er \
+            '.result[] | select(.name == "autoclip-bridge-db") | .uuid' | head -n 1)"
+
+          QUERY_API="${API}/${DB_ID}/query"
+          RESPONSE="$(curl --silent --show-error --fail-with-body \
+            -X POST "$QUERY_API" \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data '{"sql":"SELECT 1 AS probe"}')"
+
+          echo "$RESPONSE" | jq -e \
+            '.success == true and
+             .result[0].success == true and
+             .result[0].results[0].probe == 1' >/dev/null
+
+          echo "PASS: D1 query API works; SELECT 1 returned expected result."
