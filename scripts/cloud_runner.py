@@ -286,9 +286,8 @@ def require_successful_pipeline(report: dict) -> str:
 
 def verify_drive_upload(local_path: Path, remote_path: str, expected_clip_count: int) -> list[str]:
     """Verify uploaded files match local output and every rendered MP4 exists remotely."""
-    subprocess.run(
+    run_capture(
         ["rclone", "check", str(local_path), remote_path, "--one-way", "--size-only"],
-        check=True, capture_output=True, text=True,
     )
     if expected_clip_count == 0:
         print(
@@ -297,9 +296,8 @@ def verify_drive_upload(local_path: Path, remote_path: str, expected_clip_count:
         )
         return []
 
-    result = subprocess.run(
+    result = run_capture(
         ["rclone", "lsf", f"{remote_path}/clips", "--files-only"],
-        check=True, capture_output=True, text=True,
     )
     clips = sorted(
         name.strip() for name in result.stdout.splitlines()
@@ -323,10 +321,7 @@ def ensure_drive_space(path: Path, min_free_bytes: int | None = None) -> tuple[i
         min_free_bytes if min_free_bytes is not None
         else int(os.environ.get("DRIVE_MIN_FREE_BYTES", str(1024 ** 3)))
     )
-    result = subprocess.run(
-        ["rclone", "about", "gdrive:", "--json"],
-        check=True, capture_output=True, text=True,
-    )
+    result = run_capture(["rclone", "about", "gdrive:", "--json"])
     try:
         free = json.loads(result.stdout).get("free")
     except (json.JSONDecodeError, AttributeError):
