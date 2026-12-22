@@ -10,12 +10,33 @@ from unittest.mock import patch
 
 from scripts.cloud_runner import (
     build_router,
+    run_command,
+    stage_timeout,
     ensure_drive_space,
     require_successful_pipeline,
     validate_task_payload,
     verify_drive_upload,
 )
 
+
+
+class RunnerTimeoutTests(unittest.TestCase):
+    def test_command_timeout_is_reported_clearly(self):
+        from subprocess import TimeoutExpired
+        with patch("scripts.cloud_runner.subprocess.run", side_effect=TimeoutExpired("ffmpeg", 1)):
+            with self.assertRaisesRegex(TimeoutError, "exceeded its 1s timeout"):
+                run_command(["ffmpeg", "-version"], timeout=1)
+
+    def test_stage_timeout_rejects_non_positive_values(self):
+        with self.assertRaisesRegex(ValueError, "must be positive"):
+            with stage_timeout("test", 0):
+                pass
+
+    def test_stage_timeout_raises_when_deadline_expires(self):
+        import time
+        with self.assertRaisesRegex(TimeoutError, "test stage exceeded"):
+            with stage_timeout("test stage", 1):
+                time.sleep(1.2)
 
 
 class DriveCapacityGuardTests(unittest.TestCase):
