@@ -50,6 +50,15 @@ jobs:
             printf '%s' "$body"
           }
 
+          echo "===== TOKEN AUTHENTICATION ====="
+          VERIFY="$(api_get "$BASE/user/tokens/verify")"
+          if ! jq -e '.success == true and .result.status == "active"' <<< "$VERIFY" >/dev/null; then
+            echo "FAIL: Cloudflare audit token is not active or verification response is invalid."
+            jq -c '{success, result_status: .result.status, errors: [.errors[]? | {code, message}]}' <<< "$VERIFY"
+            exit 1
+          fi
+          echo "PASS: Cloudflare audit token is active."
+
           echo "===== WORKERS ====="
           WORKERS="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/workers?per_page=100&page=1")"
           if ! jq -e '.success == true' <<< "$WORKERS" >/dev/null; then
