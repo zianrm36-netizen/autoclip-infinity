@@ -38,6 +38,7 @@ jobs:
           set -euo pipefail
           python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py
           python -m unittest scripts.test_cloud_runner -v
+          # Includes Drive completion-manifest reconciliation and remote SHA-256 integrity tests.
 
       - name: Configure Google Drive
         env:
