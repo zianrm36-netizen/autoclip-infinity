@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """AUTOCLIP INFINITY - lease-aware secure bridge agent."""
+import argparse
+import fcntl
 import json
 import os
 import pathlib
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 import urllib.error
@@ -20,6 +24,40 @@ INPUT_DIR = pathlib.Path.home() / "storage/shared/AUTOCLIP/INPUT"
 OUTPUT_DIR = pathlib.Path.home() / "storage/shared/AUTOCLIP/OUTPUT"
 USER_AGENT = "AUTOCLIP-Bridge-Agent/2.0"
 HEARTBEAT_INTERVAL = 60
+
+
+class WorkerShutdownError(RuntimeError):
+    pass
+
+
+class AgentAlreadyRunningError(RuntimeError):
+    pass
+
+
+class FatalAgentError(RuntimeError):
+    pass
+
+
+def acquire_instance_lock(path=None):
+    lock_path = pathlib.Path(
+        path or (pathlib.Path.home() / ".autoclip_bridge_agent.lock")
+    )
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = lock_path.open("a+")
+
+    try:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        raise AgentAlreadyRunningError(
+            "Another AUTOCLIP Bridge Agent instance is already running"
+        )
+
+    handle.seek(0)
+    handle.truncate()
+    handle.write(str(os.getpid()))
+    handle.flush()
+    return handle
 
 
 class LeaseLostError(RuntimeError):
@@ -45,9 +83,12 @@ def get_agent_id(path=AGENT_ID_FILE):
 
 
 def request(method, path, body=None):
-    secret = SECRET_FILE.read_text().strip()
+    try:
+        secret = SECRET_FILE.read_text().strip()
+    except OSError:
+        raise FatalAgentError("Bridge secret file cannot be read") from None
     if not secret:
-        raise RuntimeError("Bridge secret is empty")
+        raise FatalAgentError("Bridge secret is empty")
 
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(
@@ -64,6 +105,10 @@ def request(method, path, body=None):
         with urllib.request.urlopen(req, timeout=30) as response:
             return json.loads(response.read().decode())
     except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise FatalAgentError(
+                f"Bridge authentication/authorization failed: HTTP {exc.code}"
+            ) from None
         raise RuntimeError(f"Bridge HTTP {exc.code}") from None
 
 
@@ -177,6 +222,7 @@ def run_with_heartbeat(
     sleep=time.sleep,
     log_path=None,
     max_runtime=3600,
+    stop_event=None,
 ):
     log_handle = None
     try:
@@ -197,6 +243,9 @@ def run_with_heartbeat(
         last_heartbeat = start_time
 
         while True:
+            if stop_event is not None and stop_event.is_set():
+                stop_process(process)
+                raise WorkerShutdownError("Worker shutdown requested")
             returncode = process.poll()
             if returncode is not None:
                 return returncode
@@ -208,6 +257,9 @@ def run_with_heartbeat(
             if now - last_heartbeat >= heartbeat_interval:
                 try:
                     heartbeat(task_id, lease_token)
+                except FatalAgentError:
+                    stop_process(process)
+                    raise
                 except Exception as exc:
                     stop_process(process)
                     raise LeaseLostError("Task lease lost; process stopped") from exc
@@ -228,21 +280,12 @@ def send_result(task_id, token, status, error=None):
     return request("POST", f"/v1/agent/tasks/{task_id}/result", body)
 
 
-def main():
-    if not SECRET_FILE.is_file():
-        raise RuntimeError("Bridge secret file is missing")
-    if not CLI.is_file():
-        raise RuntimeError("AUTOCLIP CLI file is missing")
-
-    agent_id = get_agent_id()
-    print("Agent identity:", agent_id)
-    print("[1/3] Polling bridge queue...")
-
-    response = request("POST", "/v1/agent/poll", {"agent_id": agent_id})
+def run_once(agent_id, request_fn=request, stop_event=None):
+    response = request_fn("POST", "/v1/agent/poll", {"agent_id": agent_id})
     task = response.get("task")
     if not task:
         print("Queue empty. Nothing to do.")
-        return 0
+        return 0, False, False
 
     task_id = task.get("id")
     token = task.get("lease_token")
@@ -261,26 +304,148 @@ def main():
             [sys.executable, str(CLI), *args],
             task_id,
             token,
-            lambda tid, lease: request(
+            lambda tid, lease: request_fn(
                 "POST",
                 f"/v1/agent/tasks/{tid}/heartbeat",
                 {"lease_token": lease},
             ),
             log_path=log_path,
+            stop_event=stop_event,
         )
         status = "succeeded" if returncode == 0 else "failed"
         error = "command_failed" if returncode != 0 else None
 
+    except FatalAgentError:
+        raise
     except LeaseLostError:
         print("LEASE LOST: process stopped; result will NOT be submitted.")
-        return 2
+        return 2, True, False
+    except WorkerShutdownError:
+        print("SHUTDOWN: process stopped; server lease will recover the task.")
+        return 0, True, True
     except Exception as exc:
         error = type(exc).__name__ + ": " + str(exc)[:200]
 
     print("[3/3] Reporting minimal task result...")
-    report = send_result(task_id, token, status, error)
+    report = request_fn(
+        "POST",
+        f"/v1/agent/tasks/{task_id}/result",
+        {
+            "status": status,
+            "lease_token": token,
+            **({"result": {"returncode": 0}} if status == "succeeded"
+               else {"error": str(error or "task_failed")[:300]}),
+        },
+    )
     print("Task status:", report.get("task", {}).get("status", status))
-    return 0 if status == "succeeded" else 1
+    return (0 if status == "succeeded" else 1), True, False
+
+
+def run_worker(
+    agent_id,
+    continuous=False,
+    stop_event=None,
+    request_fn=request,
+    sleep_fn=time.sleep,
+    min_poll_interval=5,
+    max_poll_interval=60,
+):
+    interval = min_poll_interval
+
+    while stop_event is None or not stop_event.is_set():
+        try:
+            code, had_task, should_stop = run_once(
+                agent_id,
+                request_fn=request_fn,
+                stop_event=stop_event,
+            )
+        except FatalAgentError as exc:
+            print("FATAL AGENT ERROR:", str(exc), file=sys.stderr)
+            return 2
+        except Exception as exc:
+            if not continuous:
+                raise
+            print("WORKER ERROR:", type(exc).__name__, str(exc)[:200], file=sys.stderr)
+            had_task = False
+            should_stop = False
+            code = 1
+
+        if should_stop:
+            return 0
+        if not continuous:
+            return code
+
+        if had_task:
+            interval = min_poll_interval
+            continue
+
+        print(f"No task or temporary error. Next poll in {interval}s.")
+        if stop_event is not None:
+            if stop_event.wait(interval):
+                break
+        else:
+            sleep_fn(interval)
+        interval = min(max_poll_interval, max(min_poll_interval, interval * 2))
+
+    print("Worker stopped.")
+    return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="AUTOCLIP Bridge Agent")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
+        "--continuous",
+        action="store_true",
+        help="Keep polling and processing tasks until shutdown",
+    )
+    mode.add_argument(
+        "--once",
+        action="store_true",
+        help="Process at most one task (default)",
+    )
+    args = parser.parse_args(argv)
+
+    if not SECRET_FILE.is_file():
+        raise RuntimeError("Bridge secret file is missing")
+    if not CLI.is_file():
+        raise RuntimeError("AUTOCLIP CLI file is missing")
+
+    lock_handle = acquire_instance_lock()
+    previous_handlers = {}
+
+    try:
+        agent_id = get_agent_id()
+        print("Agent identity:", agent_id)
+
+        stop_event = threading.Event()
+
+        def request_shutdown(signum, frame):
+            print(f"Shutdown signal received: {signum}")
+            stop_event.set()
+
+        try:
+            if args.continuous:
+                for sig in (signal.SIGINT, signal.SIGTERM):
+                    previous_handlers[sig] = signal.signal(
+                        sig, request_shutdown
+                    )
+
+            if args.continuous:
+                print("AUTOCLIP Bridge Agent: CONTINUOUS mode")
+            else:
+                print("AUTOCLIP Bridge Agent: ONE-SHOT mode")
+
+            return run_worker(
+                agent_id,
+                continuous=args.continuous,
+                stop_event=stop_event if args.continuous else None,
+            )
+        finally:
+            for sig, handler in previous_handlers.items():
+                signal.signal(sig, handler)
+    finally:
+        lock_handle.close()
 
 
 if __name__ == "__main__":

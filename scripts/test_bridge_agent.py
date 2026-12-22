@@ -2,7 +2,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).parent))
 import bridge_agent as Agent
@@ -72,6 +72,191 @@ class TestLeaseProtection(unittest.TestCase):
             sleep=lambda _: None,
         )
         self.assertEqual(result, 0)
+
+
+class TestContinuousWorker(unittest.TestCase):
+    class StopAfterWaits:
+        def __init__(self, limit):
+            self.limit = limit
+            self.waits = []
+
+        def is_set(self):
+            return False
+
+        def wait(self, interval):
+            self.waits.append(interval)
+            return len(self.waits) >= self.limit
+
+    def test_empty_queue_uses_exponential_backoff(self):
+        stop = self.StopAfterWaits(2)
+
+        with patch.object(
+            Agent,
+            "run_once",
+            side_effect=[
+                (0, False, False),
+                (0, False, False),
+            ],
+        ) as run_once:
+            result = Agent.run_worker(
+                "agent-test",
+                continuous=True,
+                stop_event=stop,
+                min_poll_interval=5,
+                max_poll_interval=60,
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(stop.waits, [5, 10])
+        self.assertEqual(run_once.call_count, 2)
+
+    def test_task_resets_poll_interval(self):
+        stop = self.StopAfterWaits(2)
+
+        with patch.object(
+            Agent,
+            "run_once",
+            side_effect=[
+                (0, False, False),
+                (0, True, False),
+                (0, False, False),
+            ],
+        ):
+            result = Agent.run_worker(
+                "agent-test",
+                continuous=True,
+                stop_event=stop,
+                min_poll_interval=5,
+                max_poll_interval=60,
+            )
+
+        self.assertEqual(result, 0)
+        self.assertEqual(stop.waits, [5, 5])
+
+    def test_shutdown_stops_active_process(self):
+        process = Mock()
+        process.poll.return_value = None
+        stop = Mock()
+        stop.is_set.return_value = True
+
+        with self.assertRaises(Agent.WorkerShutdownError):
+            Agent.run_with_heartbeat(
+                ["fake"],
+                "TASK1",
+                "token",
+                Mock(),
+                popen_factory=Mock(return_value=process),
+                stop_event=stop,
+                sleep=lambda _: None,
+            )
+
+        process.terminate.assert_called_once()
+        process.wait.assert_called()
+
+
+
+
+class TestInstanceLock(unittest.TestCase):
+    def test_second_instance_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "agent.lock"
+            first = Agent.acquire_instance_lock(path)
+            try:
+                with self.assertRaises(Agent.AgentAlreadyRunningError):
+                    Agent.acquire_instance_lock(path)
+            finally:
+                first.close()
+
+    def test_lock_can_be_reacquired_after_release(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "agent.lock"
+            first = Agent.acquire_instance_lock(path)
+            first.close()
+
+            second = Agent.acquire_instance_lock(path)
+            try:
+                self.assertTrue(path.is_file())
+            finally:
+                second.close()
+
+    def test_lock_records_process_id(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "agent.lock"
+            handle = Agent.acquire_instance_lock(path)
+            try:
+                self.assertEqual(path.read_text(), str(Agent.os.getpid()))
+            finally:
+                handle.close()
+
+
+class TestFatalAgentErrors(unittest.TestCase):
+    def test_authentication_error_stops_continuous_worker(self):
+        with patch.object(
+            Agent, "run_once",
+            side_effect=Agent.FatalAgentError("HTTP 401"),
+        ) as run_once:
+            result = Agent.run_worker(
+                "agent-test",
+                continuous=True,
+                stop_event=None,
+            )
+        self.assertEqual(result, 2)
+        run_once.assert_called_once()
+
+    def test_http_401_is_fatal(self):
+        error = Agent.urllib.error.HTTPError(
+            "https://example.invalid", 401, "Unauthorized", {}, None
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            secret_file = Path(directory) / "secret"
+            secret_file.write_text("test-secret")
+            with patch.object(Agent, "SECRET_FILE", secret_file), patch.object(
+                Agent.urllib.request, "urlopen", side_effect=error
+            ):
+                with self.assertRaises(Agent.FatalAgentError):
+                    Agent.request("GET", "/test")
+
+    def test_empty_secret_is_fatal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            secret_file = Path(directory) / "secret"
+            secret_file.write_text("")
+            with patch.object(Agent, "SECRET_FILE", secret_file):
+                with self.assertRaises(Agent.FatalAgentError):
+                    Agent.request("GET", "/test")
+
+
+    def test_heartbeat_auth_error_remains_fatal_and_stops_process(self):
+        process = Mock()
+        process.poll.return_value = None
+
+        with self.assertRaises(Agent.FatalAgentError):
+            Agent.run_with_heartbeat(
+                ["fake"], "TASK1", "token",
+                Mock(side_effect=Agent.FatalAgentError("HTTP 401")),
+                heartbeat_interval=1,
+                popen_factory=Mock(return_value=process),
+                monotonic=Mock(side_effect=[0, 2]),
+                sleep=lambda _: None,
+            )
+
+        process.terminate.assert_called_once()
+        process.wait.assert_called()
+
+    def test_run_once_does_not_report_result_after_fatal_heartbeat(self):
+        request_fn = Mock(return_value={
+            "task": {"id": "TASK1", "lease_token": "token"}
+        })
+
+        with patch.object(Agent, "build_command", return_value=["fake"]), patch.object(
+            Agent, "run_with_heartbeat",
+            side_effect=Agent.FatalAgentError("HTTP 401")
+        ):
+            with self.assertRaises(Agent.FatalAgentError):
+                Agent.run_once("agent-test", request_fn=request_fn)
+
+        request_fn.assert_called_once_with(
+            "POST", "/v1/agent/poll", {"agent_id": "agent-test"}
+        )
 
 
 if __name__ == "__main__":
