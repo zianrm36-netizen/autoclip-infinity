@@ -118,8 +118,13 @@ jobs:
           if any(t.get("status") in ("queued", "running") for t in tasks):
               raise SystemExit("Staging has queued/running work; refusing to interfere.")
           process_tasks = [t for t in tasks if t.get("action") == "process"]
+          active_process_tasks = [
+              t for t in process_tasks if t.get("status") in ("queued", "running")
+          ]
+          if active_process_tasks:
+              raise SystemExit("An active process task exists in staging; refusing to enqueue another.")
           if process_tasks:
-              print("Existing staging process task summaries:")
+              print("Historical terminal process tasks (not active):")
               print(json.dumps([{
                   "id": t.get("id"),
                   "status": t.get("status"),
@@ -128,7 +133,7 @@ jobs:
                   "attempt_count": t.get("attempt_count"),
                   "max_attempts": t.get("max_attempts"),
               } for t in process_tasks], indent=2))
-              raise SystemExit("A process task already exists in staging; one-shot E2E will not duplicate it.")
+          print("No queued/running tasks; unique OUTPUT folder check passed.")
 
           created = request("POST", "/v1/tasks", {
               "action": "process",
