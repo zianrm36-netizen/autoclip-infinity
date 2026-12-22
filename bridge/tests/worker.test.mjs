@@ -223,4 +223,90 @@ test("oversized task request is rejected without inserting a task", async (t) =>
   assert.equal(count, 0);
 });
 
+
+test("agent action filters isolate process tasks and preserve legacy polling", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const submitResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "submit",
+      payload: { video: "legacy-task.mp4" },
+    }),
+    env
+  );
+  const processResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "cloud-task.mp4" },
+    }),
+    env
+  );
+  assert.equal(submitResponse.status, 201);
+  assert.equal(processResponse.status, 201);
+
+  const cloudPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", {
+      agent_id: "cloud-runner",
+      actions: ["process"],
+    }),
+    env
+  );
+  const cloudClaim = await cloudPoll.json();
+  assert.equal(cloudPoll.status, 200);
+  assert.equal(cloudClaim.task.action, "process");
+  assert.equal(cloudClaim.task.payload.video, "cloud-task.mp4");
+
+  const cloudPollAgain = await worker.fetch(
+    request("/v1/agent/poll", "POST", {
+      agent_id: "cloud-runner",
+      actions: ["process"],
+    }),
+    env
+  );
+  const cloudEmpty = await cloudPollAgain.json();
+  assert.equal(cloudEmpty.task, null);
+
+  // Omitting actions retains the existing Termux Agent behavior.
+  const legacyPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "termux-agent" }),
+    env
+  );
+  const legacyClaim = await legacyPoll.json();
+  assert.equal(legacyClaim.task.action, "submit");
+  assert.equal(legacyClaim.task.payload.video, "legacy-task.mp4");
+});
+
+test("agent poll rejects invalid action capability filters", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const created = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "must-remain-queued.mp4" },
+    }),
+    env
+  );
+  assert.equal(created.status, 201);
+
+  for (const actions of [[], ["unknown"], ["process", "process"], "process"]) {
+    const response = await worker.fetch(
+      request("/v1/agent/poll", "POST", {
+        agent_id: "cloud-runner",
+        actions,
+      }),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 400);
+    assert.equal(body.error, "invalid_agent_actions");
+  }
+
+  const count = sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM tasks WHERE status = 'queued'"
+  ).get().total;
+  assert.equal(count, 1);
+});
+
 console.log("Bridge test harness: SQLite in-memory D1 adapter");
