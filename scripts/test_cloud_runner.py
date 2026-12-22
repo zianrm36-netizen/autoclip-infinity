@@ -2,6 +2,7 @@
 import builtins
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -78,8 +79,10 @@ class CloudRunnerPayloadTests(unittest.TestCase):
                 self.assertIsNone(build_router())
 
     def test_pipeline_import_uses_actual_package_path(self):
+        from scripts import cloud_runner
         from scripts.pipeline.full_pipeline import run_pipeline
 
+        self.assertIn(str(cloud_runner.ROOT), sys.path)
         self.assertTrue(callable(run_pipeline))
 
 
