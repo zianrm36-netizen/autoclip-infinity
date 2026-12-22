@@ -65,18 +65,26 @@ jobs:
           set -euo pipefail
           [[ "$BRIDGE_BASE_URL" == https://autoclip-bridge-staging.* ]]
           python - <<'PY'
-          import json, os, subprocess, urllib.request
+          import json, os, subprocess, urllib.request, urllib.error
           base = os.environ["BRIDGE_BASE_URL"].rstrip("/")
           secret = os.environ["BRIDGE_SHARED_SECRET"]
           video = os.environ["TEST_VIDEO"]
           job_id = os.environ["TEST_JOB_ID"]
-          headers = {"Authorization": "Bearer " + secret, "Content-Type": "application/json"}
+          headers = {
+              "Authorization": "Bearer " + secret,
+              "Content-Type": "application/json",
+              "User-Agent": "AUTOCLIP-Cloud-Runner/1.0",
+          }
 
           def request(method, path, body=None):
               data = None if body is None else json.dumps(body).encode()
               req = urllib.request.Request(base + path, data=data, headers=headers, method=method)
-              with urllib.request.urlopen(req, timeout=30) as response:
-                  return json.loads(response.read().decode())
+              try:
+                  with urllib.request.urlopen(req, timeout=30) as response:
+                      return json.loads(response.read().decode())
+              except urllib.error.HTTPError as exc:
+                  detail = exc.read(300).decode("utf-8", "replace")
+                  raise SystemExit(f"Bridge HTTP {exc.code}: {detail}") from None
 
           # Confirm source exists and Drive has a conservative 2 GiB free-space reserve.
           stat = subprocess.run(
