@@ -1,10 +1,40 @@
 """Unit tests for Cloud Runner payload validation and optional integrations."""
 import builtins
+import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from scripts.cloud_runner import build_router, validate_task_payload
+from scripts.cloud_runner import build_router, ensure_drive_space, validate_task_payload
+
+
+
+class DriveCapacityGuardTests(unittest.TestCase):
+    def test_allows_upload_only_when_upload_and_reserve_fit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "clip.mp4").write_bytes(b"x" * 100)
+            with patch("scripts.cloud_runner.subprocess.run") as run:
+                run.return_value.stdout = json.dumps({"free": 150})
+                self.assertEqual(ensure_drive_space(path, min_free_bytes=50), (150, 100))
+
+    def test_blocks_upload_when_reserve_would_be_breached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            (path / "clip.mp4").write_bytes(b"x" * 100)
+            with patch("scripts.cloud_runner.subprocess.run") as run:
+                run.return_value.stdout = json.dumps({"free": 149})
+                with self.assertRaisesRegex(RuntimeError, "Insufficient Google Drive space"):
+                    ensure_drive_space(path, min_free_bytes=50)
+
+    def test_fails_closed_when_drive_free_space_is_unknown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("scripts.cloud_runner.subprocess.run") as run:
+                run.return_value.stdout = json.dumps({})
+                with self.assertRaisesRegex(RuntimeError, "free-space value unavailable"):
+                    ensure_drive_space(Path(tmp), min_free_bytes=0)
 
 
 class CloudRunnerPayloadTests(unittest.TestCase):
