@@ -121,6 +121,14 @@ class HeartbeatTests(unittest.TestCase):
 
 
 class LeaseAwareCommandTests(unittest.TestCase):
+    def test_run_command_uses_lease_aware_runner_when_heartbeat_is_supplied(self):
+        from scripts.cloud_runner import run_command_with_heartbeat
+
+        heartbeat = object()
+        with patch("scripts.cloud_runner.run_command_with_heartbeat") as guarded:
+            run_command(["ffmpeg", "-version"], timeout=12, heartbeat=heartbeat)
+        guarded.assert_called_once_with(["ffmpeg", "-version"], heartbeat, 12)
+
     def test_terminates_active_command_when_lease_is_lost(self):
         import sys
         from scripts.cloud_runner import run_command_with_heartbeat, LeaseLost
