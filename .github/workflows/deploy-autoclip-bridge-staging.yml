@@ -97,7 +97,18 @@ jobs:
           # Verify the actual remote schema after migrations and before deploying
           # a Worker that depends on the recovery columns and indexes.
           d1_query() {
-            npx --yes wrangler@4 d1 execute autoclip-bridge-staging-db --remote --command "$1" --json --config wrangler.staging.deploy.toml
+            # Wrangler's --json output is a top-level QueryResult[] array.
+            # Normalize it to the {result:[...]} shape consumed by recovery_preflight.sh.
+            npx --yes wrangler@4 d1 execute autoclip-bridge-staging-db --remote --command "$1" --json --config wrangler.staging.deploy.toml |
+              jq -ce '
+                if type == "array" and (.[0].results | type) == "array" then
+                  {result: .}
+                elif type == "object" and (.result | type) == "array" then
+                  .
+                else
+                  error("Unexpected Wrangler D1 --json response shape")
+                end
+              '
           }
           source ../scripts/deploy/recovery_preflight.sh
           validate_legacy_schema
