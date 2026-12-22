@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           RUNS="$(gh api "repos/${GH_REPO}/actions/workflows/bridge-tests.yml/runs?head_sha=${TARGET_SHA}&per_page=100")"
-          MATCH="$(jq -r '[.workflow_runs[] | select(.head_sha == env.TARGET_SHA and .name == "AUTOCLIP Bridge Tests" and .event == "push")] | sort_by(.run_number) | last // empty' <<< "$RUNS")"
+          MATCH="$(jq -r '[.workflow_runs[] | select(.head_sha == env.TARGET_SHA and .name == "AUTOCLIP Bridge Tests" and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.run_number) | last // empty' <<< "$RUNS")"
           STATUS="$(jq -r '.status // "missing"' <<< "$MATCH")"
           CONCLUSION="$(jq -r '.conclusion // "missing"' <<< "$MATCH")"
           if [[ "$STATUS" != "completed" || "$CONCLUSION" != "success" ]]; then
