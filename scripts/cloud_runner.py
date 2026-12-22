@@ -2,6 +2,7 @@
 """One-task Cloud Runner for AUTOCLIP INFINITY Bridge."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -335,24 +336,167 @@ def ensure_drive_space(path: Path, min_free_bytes: int | None = None) -> tuple[i
 
 
 
-def ensure_remote_output_absent(job_id: str) -> None:
-    """Refuse to reuse a Drive OUTPUT job folder; never overwrite prior results."""
+SUCCESS_MANIFEST_NAME = "AUTOCLIP_SUCCESS_MANIFEST.json"
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def sha256_remote_file(remote_path: str) -> str:
+    """Hash a remote file as a stream; never load a large MP4 into memory."""
+    process = subprocess.Popen(
+        ["rclone", "cat", remote_path],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    digest = hashlib.sha256()
+    assert process.stdout is not None
+    for chunk in iter(lambda: process.stdout.read(1024 * 1024), b""):
+        digest.update(chunk)
+    stderr = process.stderr.read() if process.stderr else b""
+    code = process.wait()
+    if code:
+        raise RuntimeError(
+            f"Could not hash remote Drive file {remote_path}: "
+            f"{stderr.decode('utf-8', 'replace')[:300]}"
+        )
+    return digest.hexdigest()
+
+
+def remote_output_exists(job_id: str) -> bool:
     result = subprocess.run(
-        [
-            "rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT",
-            "--dirs-only",
-        ],
+        ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT", "--dirs-only"],
         check=True, capture_output=True, text=True,
     )
     existing = {
         entry.strip().rstrip("/")
-        for entry in result.stdout.splitlines()
-        if entry.strip()
+        for entry in result.stdout.splitlines() if entry.strip()
     }
-    if job_id in existing:
-        raise RuntimeError(
-            f"Drive OUTPUT job already exists: {job_id}; refusing to overwrite"
-        )
+    return job_id in existing
+
+
+def build_success_manifest(
+    task_id: str, job_id: str, source_sha256: str, report: dict,
+    local_output: Path,
+) -> dict:
+    files = []
+    for path in sorted(item for item in local_output.rglob("*") if item.is_file()):
+        relative = path.relative_to(local_output).as_posix()
+        if relative == SUCCESS_MANIFEST_NAME:
+            continue
+        files.append({
+            "path": relative,
+            "size": path.stat().st_size,
+            "sha256": sha256_file(path),
+        })
+    return {
+        "schema_version": 1,
+        "task_id": task_id,
+        "job_id": job_id,
+        "source_sha256": source_sha256,
+        "pipeline_status": report.get("status"),
+        "counts": report.get("counts", {}),
+        "ai_verified": report.get("ai_verified", False),
+        "files": files,
+    }
+
+
+def publish_success_manifest(manifest: dict, local_output: Path, remote_output: str) -> None:
+    """Publish the completion marker only after the output upload has been verified."""
+    marker = local_output / SUCCESS_MANIFEST_NAME
+    marker.write_text(json.dumps(manifest, sort_keys=True, indent=2) + "\\n", encoding="utf-8")
+    remote_marker = f"{remote_output}/{SUCCESS_MANIFEST_NAME}"
+    run_command(["rclone", "copyto", str(marker), remote_marker])
+    check = subprocess.run(
+        ["rclone", "cat", remote_marker], check=True, capture_output=True, text=True,
+    )
+    if json.loads(check.stdout) != manifest:
+        raise RuntimeError("Drive success manifest read-back did not match the published marker")
+
+
+def reconcile_existing_output(
+    task_id: str, job_id: str, source_sha256: str, remote_output: str,
+) -> dict:
+    """Accept an existing output only when its completion manifest and every byte match."""
+    marker = f"{remote_output}/{SUCCESS_MANIFEST_NAME}"
+    raw = subprocess.run(
+        ["rclone", "cat", marker], check=True, capture_output=True, text=True,
+    ).stdout
+    try:
+        manifest = json.loads(raw)
+    except json.JSONDecodeError:
+        raise RuntimeError("Existing Drive OUTPUT has a malformed success manifest; refusing reuse") from None
+    if (manifest.get("schema_version") != 1
+            or manifest.get("task_id") != task_id
+            or manifest.get("job_id") != job_id
+            or manifest.get("source_sha256") != source_sha256):
+        raise RuntimeError("Existing Drive OUTPUT manifest identity mismatch; refusing reuse")
+
+    expected = manifest.get("files")
+    if not isinstance(expected, list) or not expected:
+        raise RuntimeError("Existing Drive OUTPUT manifest has no file inventory; refusing reuse")
+    expected_by_path = {}
+    for item in expected:
+        if not isinstance(item, dict):
+            raise RuntimeError("Invalid file entry in Drive success manifest")
+        path = item.get("path")
+        size = item.get("size")
+        digest = item.get("sha256")
+        if (not isinstance(path, str) or not path or path.startswith("/")
+                or "\\\\" in path or any(part in ("", ".", "..") for part in path.split("/"))
+                or path == SUCCESS_MANIFEST_NAME
+                or isinstance(size, bool) or not isinstance(size, int) or size < 0
+                or not isinstance(digest, str) or len(digest) != 64
+                or any(ch not in "0123456789abcdef" for ch in digest)):
+            raise RuntimeError("Unsafe or invalid file entry in Drive success manifest")
+        if path in expected_by_path:
+            raise RuntimeError("Duplicate file path in Drive success manifest")
+        expected_by_path[path] = (size, digest)
+
+    listing = subprocess.run(
+        ["rclone", "lsjson", remote_output, "--recursive", "--files-only"],
+        check=True, capture_output=True, text=True,
+    )
+    try:
+        remote_entries = json.loads(listing.stdout)
+    except json.JSONDecodeError:
+        raise RuntimeError("Could not parse Drive OUTPUT file inventory; refusing reuse") from None
+    actual = {}
+    for item in remote_entries:
+        path = item.get("Path")
+        if path == SUCCESS_MANIFEST_NAME:
+            continue
+        if not isinstance(path, str) or path in actual:
+            raise RuntimeError("Invalid or duplicate remote Drive output path")
+        actual[path] = item.get("Size")
+    if actual != {path: size for path, (size, _digest) in expected_by_path.items()}:
+        raise RuntimeError("Drive OUTPUT file inventory differs from success manifest; refusing reuse")
+
+    for path, (_size, expected_digest) in expected_by_path.items():
+        actual_digest = sha256_remote_file(f"{remote_output}/{path}")
+        if actual_digest != expected_digest:
+            raise RuntimeError(f"Drive OUTPUT checksum mismatch for {path}; refusing reuse")
+
+    counts = manifest.get("counts")
+    if not isinstance(counts, dict):
+        raise RuntimeError("Drive success manifest counts are invalid")
+    return {
+        "returncode": 0,
+        "job_id": job_id,
+        "pipeline_status": manifest.get("pipeline_status"),
+        "counts": counts,
+        "ai_verified": manifest.get("ai_verified", False),
+        "verified_drive_clips": sorted(
+            path.rsplit("/", 1)[-1] for path in expected_by_path
+            if path.startswith("clips/") and path.lower().endswith(".mp4")
+        ),
+        "output": f"OUTPUT/{job_id}/PIPELINE",
+        "reconciled_existing_output": True,
+    }
 
 
 def report_success_with_retry(task_id: str, token: str, result: dict, retries: int = 3) -> bool:
@@ -398,10 +542,6 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
 def process(task: dict, heartbeat: Heartbeat) -> dict:
     video_name, job_id, language, max_clips = validate_task_payload(task)
 
-    # Check the remote destination before spending compute or downloading input.
-    # Listing failures fail closed; existing outputs are never overwritten.
-    ensure_remote_output_absent(job_id)
-
     INPUT.mkdir(parents=True, exist_ok=True)
     out_dir = OUTPUT / job_id / "PIPELINE"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -415,6 +555,14 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         f"gdrive:AUTOCLIP_INFINITY/INPUT/{video_name}", str(video_path),
     ])
     heartbeat.check()
+    source_sha256 = sha256_file(video_path)
+    remote_output = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE"
+    if remote_output_exists(job_id):
+        # Retry path: verify task identity, source identity, exact inventory and
+        # SHA-256 of every remote file before reusing any prior result.
+        return reconcile_existing_output(
+            str(task.get("id")), job_id, source_sha256, remote_output,
+        )
     run_command([
         "ffmpeg", "-y", "-i", str(video_path), "-vn",
         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path),
@@ -447,7 +595,6 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     # Check quota immediately before writing anything to Drive. Never delete
     # existing INPUT or OUTPUT files to make room automatically.
     ensure_drive_space(out_dir)
-    remote_output = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE"
     run_command([
         "rclone", "copy", str(out_dir), remote_output, "--stats", "10s",
     ])
@@ -455,6 +602,10 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     expected_clips = int(report.get("counts", {}).get("clips_rendered", 0))
     verified_clips = verify_drive_upload(out_dir, remote_output, expected_clips)
     heartbeat.check()
+    manifest = build_success_manifest(
+        str(task.get("id")), job_id, source_sha256, report, out_dir,
+    )
+    publish_success_manifest(manifest, out_dir, remote_output)
     return {
         "returncode": 0,
         "job_id": job_id,
