@@ -212,6 +212,14 @@ def prepare_runtime(heartbeat: Heartbeat):
     heartbeat.check()
 
 
+def require_successful_pipeline(report: dict) -> str:
+    """Prevent failed or incomplete pipeline artifacts from being uploaded to Drive."""
+    status = report.get("status", "failed")
+    if status not in SUCCESS_PIPELINE_STATES:
+        raise RuntimeError(f"Pipeline ended with status: {status}")
+    return status
+
+
 def ensure_drive_space(path: Path, min_free_bytes: int | None = None) -> tuple[int, int]:
     """Fail closed unless Drive has room for the upload plus a safety reserve."""
     reserve = (
@@ -284,6 +292,11 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     )
     heartbeat.check()
 
+    # Refuse to upload failed/incomplete results; only successful final outputs
+    # may consume Drive storage.
+    status = require_successful_pipeline(report)
+    heartbeat.check()
+
     # Check quota immediately before writing anything to Drive. Never delete
     # existing INPUT or OUTPUT files to make room automatically.
     ensure_drive_space(out_dir)
@@ -293,10 +306,6 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         "--stats", "10s",
     ])
     heartbeat.check()
-
-    status = report.get("status", "failed")
-    if status not in SUCCESS_PIPELINE_STATES:
-        raise RuntimeError(f"Pipeline ended with status: {status}")
     return {
         "returncode": 0,
         "job_id": job_id,
