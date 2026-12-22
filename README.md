@@ -2,12 +2,17 @@
 
 Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI only.
 
-**Version:** v1.0 (release candidate)
-**Status:** Production ready — 169 tests passing, 3 AI providers live
+**Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
+**Current integration status (2026-12-23):** staging-only; **NOT production-ready**. Bridge/Cloud Runner integration remains in Draft PR #18 and has not been merged or deployed.
+**Current staging branch:** `cloud-agent-integration-staging`
+**Current staging head:** `64ab6ce1de8ca419f45e0f66c017908e4a18a140`
+**Pull request:** [#18 — Draft / Open / Not merged](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18)
+**Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
-**Current state:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
 **Runbook:** [RUNBOOK.md](RUNBOOK.md)
+
+The original v1.0 pipeline test count is historical until the current staging CI completes. The dedicated Pipeline Tests workflow has been added; its PR run on the current head passed, while the push run and Bridge Tests PR run were still in progress at the last status check.
 
 ## What It Does
 
