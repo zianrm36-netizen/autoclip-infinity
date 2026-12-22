@@ -1,3 +1,39 @@
+# AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
+
+**Status date:** 2026-12-23  
+**Active branch:** `cloud-agent-integration-staging`  
+**Current staging head at this update:** `64ab6ce1de8ca419f45e0f66c017908e4a18a140`  
+**PR:** [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) — Draft / Open / Not merged  
+**Production readiness:** NOT CLAIMED
+
+## Current verified facts
+
+- The v1.0.0 release notes and historical component roadmap below describe the earlier baseline; they do not mean the new Bridge/Cloud Runner integration is deployed or production-ready.
+- Bridge recovery concurrency regression test was added in commit `446062e359eaaf9eb9e02931049d6f7f4c9dba73`; both push run [#51197748943](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51197748943) and PR run [#51197758584](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51197758584) passed.
+- Renderer selection now validates `max_clips` and `min_gap_seconds`, and skips malformed/non-finite candidates. Regression tests cover invalid limits and malformed values. These changes are in commits `b396c154e4a22da35cb0dc110512a28c54741506` and `5df00d0bc1d6c837c02b08692e94809eadeb9fe0`.
+- Dedicated Pipeline Tests workflow was added in commit `64ab6ce1de8ca419f45e0f66c017908e4a18a140`. Its PR run [#51198239300](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51198239300) completed PASS, including AI Router, HARP Story Analyzer, pipeline/verifier/renderer, and Termux CLI suites. Its push run [#51198228157](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51198228157) was still running at the time of this update.
+- Bridge Tests PR run [#51198239307](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51198239307) was still running at the time of this update. Do not mark it passed until its final conclusion is success.
+- The new pipeline CI makes the historical 169-test baseline repeatable in GitHub Actions. Only the current PR pipeline run is confirmed PASS here; do not generalize to all CI until the remaining runs finish.
+
+## Deployment and data safety
+
+- No staging Worker deployment or D1 migration has been performed in this update.
+- No production Worker, production D1, repository secrets, or account settings were changed.
+- No queue task was claimed, no new video was processed, and no Google Drive files were changed.
+- Google Drive INPUT and final OUTPUT must be preserved. No automatic cleanup of source or final deliverables.
+- Termux remains the fallback/control environment and must not be removed until cloud parity and recovery are proven.
+- Staging deployment remains blocked on an explicit GitHub Actions workflow dispatch. The current GitHub connection can inspect runs and modify repository files but does not expose workflow dispatch. If login or interactive authorization is required, request it from the user; never request passwords or OTPs in chat.
+
+## Next safe steps
+
+1. Wait for and verify all current CI runs on the exact staging head.
+2. Continue isolated tests for renderer, HARP, output integrity, and cloud retry/recovery without claiming a real task.
+3. Reconcile the staging setup documentation with the actual workflow variables and verify the Worker/D1 target guards.
+4. After the user completes any required GitHub/Cloudflare login or approval, run only the staging Worker + staging D1 deployment already approved.
+5. Verify staging health before any controlled staging E2E; do not run against production.
+
+---
+
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
