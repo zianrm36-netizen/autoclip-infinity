@@ -12,6 +12,10 @@ on:
       - "scripts/test_bridge_agent.py"
       - "scripts/deploy/**"
       - ".github/workflows/deploy-autoclip-bridge.yml"
+      - ".github/workflows/deploy-autoclip-bridge-staging.yml"
+      - ".github/workflows/cloud-agent-runner.yml"
+      - "bridge/wrangler.staging.toml"
+      - "BRIDGE_STAGING_SETUP.md"
       - ".github/workflows/bridge-tests.yml"
   pull_request:
     branches:
