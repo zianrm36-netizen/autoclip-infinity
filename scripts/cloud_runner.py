@@ -162,7 +162,7 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
     video_name = payload.get("video")
     if (not isinstance(video_name, str) or not video_name.strip()
             or video_name in {".", ".."}
-            or "/" in video_name or "\\\\" in video_name
+            or "/" in video_name or "\\" in video_name
             or video_name != Path(video_name).name
             or "://" in video_name):
         raise ValueError("video must be a plain filename in Google Drive INPUT")
