@@ -274,6 +274,13 @@ def verify_drive_upload(local_path: Path, remote_path: str, expected_clip_count:
         ["rclone", "check", str(local_path), remote_path, "--one-way", "--size-only"],
         check=True, capture_output=True, text=True,
     )
+    if expected_clip_count == 0:
+        print(
+            "Drive upload verified: output files match; pipeline produced no clips.",
+            flush=True,
+        )
+        return []
+
     result = subprocess.run(
         ["rclone", "lsf", f"{remote_path}/clips", "--files-only"],
         check=True, capture_output=True, text=True,
