@@ -238,7 +238,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     heartbeat.check()
 
     router = build_router()
-    from full_pipeline import run_pipeline
+    from scripts.pipeline.full_pipeline import run_pipeline
     report = run_pipeline(
         video_path=video_path,
         transcript_srt_path=srt_path,
