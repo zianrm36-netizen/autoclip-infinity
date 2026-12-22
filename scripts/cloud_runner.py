@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""One-task Cloud Runner for AUTOCLIP INFINITY Bridge."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+BASE_URL = os.environ.get(
+    "BRIDGE_BASE_URL", "https://autoclip-bridge.zianrm36.workers.dev"
+).rstrip("/")
+SECRET = os.environ.get("BRIDGE_SHARED_SECRET", "").strip()
+AGENT_ID = os.environ.get("CLOUD_AGENT_ID", "github-actions-cloud-runner")
+ROOT = Path.cwd()
+WORK = ROOT / "cloud-runner-work"
+INPUT = WORK / "input"
+OUTPUT = WORK / "out"
+HEARTBEAT_SECONDS = 60
+SUCCESS_PIPELINE_STATES = {
+    "completed", "completed_partial",
+    "completed_no_candidates", "completed_no_verified_candidates",
+}
+
+
+class LeaseLost(RuntimeError):
+    pass
+
+
+def api(method: str, path: str, body: dict | None = None) -> dict:
+    if not SECRET:
+        raise RuntimeError("BRIDGE_SHARED_SECRET is not configured")
+    data = None if body is None else json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(
+        BASE_URL + path,
+        data=data,
+        headers={
+            "Authorization": "Bearer " + SECRET,
+            "Content-Type": "application/json",
+            "User-Agent": "AUTOCLIP-Cloud-Runner/1.0",
+        },
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(300).decode("utf-8", "replace")
+        if exc.code in (401, 403):
+            raise RuntimeError("Bridge authentication failed") from None
+        raise RuntimeError(f"Bridge HTTP {exc.code}: {detail}") from None
+
+
+class Heartbeat:
+    def __init__(self, task_id: str, token: str):
+        self.task_id = task_id
+        self.token = token
+        self.stop_event = threading.Event()
+        self.lost_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self.thread.start()
+
+    def _run(self):
+        while not self.stop_event.wait(HEARTBEAT_SECONDS):
+            try:
+                api(
+                    "POST",
+                    f"/v1/agent/tasks/{self.task_id}/heartbeat",
+                    {"lease_token": self.token},
+                )
+            except Exception as exc:
+                print(f"HEARTBEAT FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
+                self.lost_event.set()
+                return
+
+    def check(self):
+        if self.lost_event.is_set():
+            raise LeaseLost("Task lease lost; refusing to report a stale result")
+
+    def close(self):
+        self.stop_event.set()
+        self.thread.join(timeout=5)
+        self.check()
+
+
+def run_command(args: list[str]):
+    print("+", " ".join(args), flush=True)
+    subprocess.run(args, check=True)
+
+
+def transcribe(audio_path: Path, srt_path: Path, txt_path: Path, language: str):
+    from faster_whisper import WhisperModel
+
+    print("Loading Whisper large-v3-turbo (CPU int8)...", flush=True)
+    model = WhisperModel(
+        "large-v3-turbo", device="cpu", compute_type="int8",
+        cpu_threads=4, num_workers=1,
+    )
+    segments, info = model.transcribe(
+        str(audio_path), language=language, beam_size=5,
+        vad_filter=True, condition_on_previous_text=True,
+    )
+    segments = list(segments)
+
+    def stamp(seconds):
+        ms = round(seconds * 1000)
+        hours, ms = divmod(ms, 3600000)
+        minutes, ms = divmod(ms, 60000)
+        secs, ms = divmod(ms, 1000)
+        return f"{hours:02}:{minutes:02}:{secs:02},{ms:03}"
+
+    srt_lines, text_lines = [], []
+    for index, segment in enumerate(segments, 1):
+        value = segment.text.strip()
+        if not value:
+            continue
+        srt_lines.extend([
+            str(index),
+            f"{stamp(segment.start)} --> {stamp(segment.end)}",
+            value, "",
+        ])
+        text_lines.append(value)
+    srt_path.write_text("\n".join(srt_lines), encoding="utf-8")
+    txt_path.write_text("\n".join(text_lines), encoding="utf-8")
+    return {
+        "model": "large-v3-turbo",
+        "language": info.language,
+        "language_probability": info.language_probability,
+        "segment_count": len(segments),
+        "status": "success",
+    }
+
+
+def build_router():
+    key_map = {
+        "groq": "GROQ_API_KEY",
+        "gemini": "GEMINI_API_KEY",
+        "openrouter": "OPENROUTER_API_KEY",
+    }
+    present = [name for name, env in key_map.items() if os.environ.get(env, "").strip()]
+    if not present:
+        print("No AI provider keys: using heuristic verification.")
+        return None
+    from router.adapters import build_router as make_router
+    print("AI router providers available:", ", ".join(present))
+    return make_router(order=present)
+
+
+def process(task: dict, heartbeat: Heartbeat) -> dict:
+    payload = task.get("payload")
+    if not isinstance(payload, dict):
+        raise ValueError("Task payload must be an object")
+
+    video_name = payload.get("video")
+    if (not isinstance(video_name, str) or not video_name.strip()
+            or video_name != Path(video_name).name
+            or "://" in video_name):
+        raise ValueError("video must be a plain filename in Google Drive INPUT")
+
+    job_id = payload.get("job_id") or task["id"]
+    if not isinstance(job_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", job_id):
+        raise ValueError("Invalid job_id")
+
+    language = payload.get("language", "id")
+    if not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9_-]{2,12}", language):
+        raise ValueError("Invalid language")
+    max_clips = payload.get("max_clips", 5)
+    if isinstance(max_clips, bool) or not isinstance(max_clips, int) or not 1 <= max_clips <= 5:
+        raise ValueError("max_clips must be an integer from 1 to 5")
+
+    INPUT.mkdir(parents=True, exist_ok=True)
+    out_dir = OUTPUT / job_id / "PIPELINE"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    video_path = INPUT / video_name
+    audio_path = INPUT / "audio.wav"
+    srt_path = out_dir / "transcript.srt"
+    txt_path = out_dir / "transcript.txt"
+
+    run_command([
+        "rclone", "copyto",
+        f"gdrive:AUTOCLIP_INFINITY/INPUT/{video_name}", str(video_path),
+    ])
+    heartbeat.check()
+    run_command([
+        "ffmpeg", "-y", "-i", str(video_path), "-vn",
+        "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path),
+    ])
+    heartbeat.check()
+    whisper_report = transcribe(audio_path, srt_path, txt_path, language)
+    (out_dir / "whisper_report.json").write_text(
+        json.dumps(whisper_report, indent=2), encoding="utf-8"
+    )
+    heartbeat.check()
+
+    router = build_router()
+    from full_pipeline import run_pipeline
+    report = run_pipeline(
+        video_path=video_path,
+        transcript_srt_path=srt_path,
+        output_dir=out_dir,
+        router=router,
+        job_id=job_id,
+        max_clips=max_clips,
+    )
+    heartbeat.check()
+
+    run_command([
+        "rclone", "copy", str(out_dir),
+        f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE",
+        "--stats", "10s",
+    ])
+    heartbeat.check()
+
+    status = report.get("status", "failed")
+    if status not in SUCCESS_PIPELINE_STATES:
+        raise RuntimeError(f"Pipeline ended with status: {status}")
+    return {
+        "returncode": 0,
+        "job_id": job_id,
+        "pipeline_status": status,
+        "counts": report.get("counts", {}),
+        "ai_verified": report.get("ai_verified", False),
+        "output": f"OUTPUT/{job_id}/PIPELINE",
+    }
+
+
+def main() -> int:
+    response = api("POST", "/v1/agent/poll", {
+        "agent_id": AGENT_ID,
+        "actions": ["process"],
+    })
+    task = response.get("task")
+    if not task:
+        print("Queue empty; no process task claimed.")
+        return 0
+
+    task_id, token = task.get("id"), task.get("lease_token")
+    if not isinstance(task_id, str) or not isinstance(token, str):
+        raise RuntimeError("Bridge claim omitted task ID or lease token")
+
+    print("Claimed process task:", task_id)
+    heartbeat = Heartbeat(task_id, token)
+    heartbeat.start()
+    try:
+        result = process(task, heartbeat)
+        heartbeat.close()
+        api("POST", f"/v1/agent/tasks/{task_id}/result", {
+            "status": "succeeded", "lease_token": token, "result": result,
+        })
+        print("Task completed:", task_id, result)
+        return 0
+    except LeaseLost:
+        print("Lease lost; task result was not submitted.", file=sys.stderr)
+        return 2
+    except Exception as exc:
+        try:
+            heartbeat.close()
+        except LeaseLost:
+            print("Lease lost while handling failure; no result submitted.", file=sys.stderr)
+            return 2
+        message = f"{type(exc).__name__}: {exc}"[:300]
+        api("POST", f"/v1/agent/tasks/{task_id}/result", {
+            "status": "failed", "lease_token": token, "error": message,
+        })
+        print("Task failed:", message, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT / "scripts" / "pipeline"))
+    sys.exit(main())
