@@ -1,11 +1,8 @@
 name: AUTOCLIP Staging E2E - ADV 150
 
 on:
-  push:
-    branches:
-      - cloud-agent-integration-staging
-    paths:
-      - ".github/workflows/staging-e2e-adv150.yml"
+  # E2E creates a real staging task and may write final clips to Drive.
+  # It must never run from a push; manual dispatch only.
   workflow_dispatch:
 
 permissions:
@@ -17,7 +14,7 @@ concurrency:
 
 jobs:
   staging-e2e:
-    if: github.ref == 'refs/heads/cloud-agent-integration-staging'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
