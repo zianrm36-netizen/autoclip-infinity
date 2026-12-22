@@ -1,6 +1,11 @@
 name: AUTOCLIP Staging E2E - ADV 150
 
 on:
+  push:
+    branches:
+      - cloud-agent-integration-staging
+    paths:
+      - ".github/workflows/staging-e2e-adv150.yml"
   workflow_dispatch:
 
 permissions:
