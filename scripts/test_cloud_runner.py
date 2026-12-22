@@ -1,7 +1,10 @@
-"""Unit tests for Cloud Runner payload validation."""
+"""Unit tests for Cloud Runner payload validation and optional integrations."""
+import builtins
+import os
 import unittest
+from unittest.mock import patch
 
-from scripts.cloud_runner import validate_task_payload
+from scripts.cloud_runner import build_router, validate_task_payload
 
 
 class CloudRunnerPayloadTests(unittest.TestCase):
@@ -16,7 +19,7 @@ class CloudRunnerPayloadTests(unittest.TestCase):
         )
 
     def test_rejects_path_traversal_and_urls(self):
-        for value in ("../secret.mp4", "..", "folder/video.mp4", r"..\secret.mp4", "https://example/video.mp4"):
+        for value in ("../secret.mp4", "..", "folder/video.mp4", r"..\\secret.mp4", "https://example/video.mp4"):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     validate_task_payload({"id": "task-1", "payload": {"video": value}})
@@ -31,6 +34,23 @@ class CloudRunnerPayloadTests(unittest.TestCase):
             with self.subTest(payload=payload):
                 with self.assertRaises(ValueError):
                     validate_task_payload({"id": "task-1", "payload": payload})
+
+    def test_missing_optional_router_falls_back_to_heuristics(self):
+        real_import = builtins.__import__
+
+        def import_without_router(name, *args, **kwargs):
+            if name == "router.adapters":
+                raise ModuleNotFoundError("No module named 'router'", name="router")
+            return real_import(name, *args, **kwargs)
+
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}):
+            with patch("builtins.__import__", side_effect=import_without_router):
+                self.assertIsNone(build_router())
+
+    def test_pipeline_import_uses_actual_package_path(self):
+        from scripts.pipeline.full_pipeline import run_pipeline
+
+        self.assertTrue(callable(run_pipeline))
 
 
 if __name__ == "__main__":
