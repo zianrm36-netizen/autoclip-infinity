@@ -95,6 +95,17 @@ d1_query() {
           '{success:true,result:[{success:true,results:[{n:$n}]}]}'
         return
         ;;
+      "SELECT sql FROM sqlite_master WHERE type='table' AND name='d1_migrations';"*)
+        local sql="CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)"
+        case "$LEGACY_MODE" in
+          bad_ledger_schema) sql="CREATE TABLE d1_migrations (id INTEGER, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)" ;;
+          bad_ledger_unique) sql="CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)" ;;
+          bad_ledger_pk) sql="CREATE TABLE d1_migrations (id TEXT PRIMARY KEY, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)" ;;
+          bad_ledger_applied_at) sql="CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TEXT)" ;;
+        esac
+        jq -cn --arg sql "$sql" '{success:true,result:[{success:true,results:[{sql:$sql}]}]}'
+        return
+        ;;
       "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='d1_migrations';"*)
         jq -cn '{success:true,result:[{success:true,results:[{n:1}]}]}'
         return
@@ -277,6 +288,10 @@ run_legacy_invalid_case missing_legacy_index
 run_legacy_invalid_case wrong_legacy_index_definition
 run_legacy_invalid_case wrong_legacy_index_table
 run_legacy_invalid_case bad_ledger
+run_legacy_invalid_case bad_ledger_schema
+run_legacy_invalid_case bad_ledger_unique
+run_legacy_invalid_case bad_ledger_pk
+run_legacy_invalid_case bad_ledger_applied_at
 run_legacy_invalid_case partial_recovery
 
 echo "All recovery and legacy preflight tests passed."

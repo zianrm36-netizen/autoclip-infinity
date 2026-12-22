@@ -219,10 +219,37 @@ PYTHON
 }
 
 
+
+validate_migration_ledger_schema() {
+  local ledger_sql="$1"
+
+  python3 - "$ledger_sql" <<'PYTHON'
+import re
+import sys
+
+sql = re.sub(r"\s+", " ", sys.argv[1].strip()).lower()
+
+expected = re.compile(
+    r'^create table (?:if not exists )?d1_migrations\s*\(\s*'
+    r'id integer primary key(?: autoincrement)?\s*,\s*'
+    r'name text unique\s*,\s*'
+    r'applied_at timestamp default current_timestamp not null\s*\)$'
+)
+
+if not expected.fullmatch(sql):
+    raise SystemExit(
+        "Preflight failed: d1_migrations schema is malformed; "
+        "expected id primary key, unique name, and applied_at timestamp."
+    )
+
+print("Migration ledger structure verified.")
+PYTHON
+}
+
 validate_legacy_schema() {
   local task_sql task_info task_count task_base
   local diag_sql diag_cols indexes recovery_cols recovery_table
-  local ledger_exists ledger_names required
+  local ledger_exists ledger_names ledger_sql required
 
   task_sql="$(d1_query "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks';" |
     jq -er '.result[0].results[0].sql // empty')" || return 1
@@ -303,6 +330,14 @@ PYTHON
     jq -er '.result[0].results[0].n')" || return 1
   ledger_names=""
   if [[ "$ledger_exists" == "1" ]]; then
+    ledger_sql="$(d1_query "SELECT sql FROM sqlite_master WHERE type='table' AND name='d1_migrations';" |
+      jq -er '.result[0].results[0].sql // empty')" || return 1
+    [[ -n "$ledger_sql" ]] || {
+      echo "Preflight failed: migration ledger definition is missing." >&2
+      return 1
+    }
+    validate_migration_ledger_schema "$ledger_sql" || return 1
+
     ledger_names="$(d1_query "SELECT name FROM d1_migrations;" |
       jq -er '[.result[0].results[].name] | join(",")')" || return 1
     for required in 0001_create_tasks.sql 0002_allow_process_action.sql 0003_create_diagnostic_reports.sql; do
