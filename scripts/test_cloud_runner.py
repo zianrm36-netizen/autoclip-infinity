@@ -456,5 +456,35 @@ class CloudRunnerPayloadTests(unittest.TestCase):
         self.assertTrue(callable(run_pipeline))
 
 
+
+class LeaseCoverageTests(unittest.TestCase):
+    def test_source_file_hash_checks_task_lease(self):
+        import tempfile
+        from pathlib import Path
+        from scripts.cloud_runner import sha256_file
+
+        class CountingHeartbeat:
+            calls = 0
+            def check(self):
+                self.calls += 1
+
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "source.bin"
+            source.write_bytes(b"x" * (1024 * 1024 + 1))
+            heartbeat = CountingHeartbeat()
+            digest = sha256_file(source, heartbeat)
+            self.assertEqual(len(digest), 64)
+            self.assertGreaterEqual(heartbeat.calls, 2)
+
+    def test_final_output_race_check_uses_task_lease(self):
+        from scripts.cloud_runner import remote_output_exists
+
+        heartbeat = object()
+        with patch("scripts.cloud_runner.run_capture") as capture:
+            capture.return_value.stdout = "another-job/\\n"
+            remote_output_exists("job-123", heartbeat)
+            self.assertIs(capture.call_args.kwargs["heartbeat"], heartbeat)
+
+
 if __name__ == "__main__":
     unittest.main()
