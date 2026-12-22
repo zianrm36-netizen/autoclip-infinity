@@ -210,6 +210,39 @@ def prepare_runtime(heartbeat: Heartbeat):
     heartbeat.check()
 
 
+def ensure_drive_space(path: Path, min_free_bytes: int | None = None) -> tuple[int, int]:
+    """Fail closed unless Drive has room for the upload plus a safety reserve."""
+    reserve = (
+        min_free_bytes if min_free_bytes is not None
+        else int(os.environ.get("DRIVE_MIN_FREE_BYTES", str(1024 ** 3)))
+    )
+    result = subprocess.run(
+        ["rclone", "about", "gdrive:", "--json"],
+        check=True, capture_output=True, text=True,
+    )
+    try:
+        free = json.loads(result.stdout).get("free")
+    except (json.JSONDecodeError, AttributeError):
+        raise RuntimeError("Could not read Google Drive free space; refusing upload") from None
+    if isinstance(free, bool) or not isinstance(free, int) or free < 0:
+        raise RuntimeError("Google Drive free-space value unavailable; refusing upload")
+    upload_bytes = sum(
+        item.stat().st_size for item in path.rglob("*") if item.is_file()
+    )
+    required = upload_bytes + reserve
+    print(
+        f"Drive capacity check: free={free} upload={upload_bytes} "
+        f"reserve={reserve} required={required}",
+        flush=True,
+    )
+    if free < required:
+        raise RuntimeError(
+            f"Insufficient Google Drive space: free={free}, "
+            f"upload={upload_bytes}, safety_reserve={reserve}; refusing upload"
+        )
+    return free, upload_bytes
+
+
 def process(task: dict, heartbeat: Heartbeat) -> dict:
     video_name, job_id, language, max_clips = validate_task_payload(task)
 
@@ -249,6 +282,9 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     )
     heartbeat.check()
 
+    # Check quota immediately before writing anything to Drive. Never delete
+    # existing INPUT or OUTPUT files to make room automatically.
+    ensure_drive_space(out_dir)
     run_command([
         "rclone", "copy", str(out_dir),
         f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE",
