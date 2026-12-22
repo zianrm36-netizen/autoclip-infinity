@@ -116,8 +116,12 @@ class Heartbeat:
         self.check()
 
 
-def run_command(args: list[str], timeout: int | None = None):
-    """Run an external command with a hard timeout to avoid stuck runner jobs."""
+def run_command(
+    args: list[str], timeout: int | None = None, heartbeat: "Heartbeat | None" = None,
+):
+    """Run an external command with a hard timeout and optional active lease guard."""
+    if heartbeat is not None:
+        return run_command_with_heartbeat(args, heartbeat, timeout)
     limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
     print(f"+ (timeout={limit}s)", " ".join(args), flush=True)
     try:
@@ -307,14 +311,14 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
 
 def prepare_runtime(heartbeat: Heartbeat):
     """Install heavy processing dependencies only after a task is claimed."""
-    run_command(["sudo", "apt-get", "update"])
+    run_command(["sudo", "apt-get", "update"], heartbeat=heartbeat)
     heartbeat.check()
-    run_command(["sudo", "apt-get", "install", "-y", "ffmpeg", "rclone"])
+    run_command(["sudo", "apt-get", "install", "-y", "ffmpeg", "rclone"], heartbeat=heartbeat)
     heartbeat.check()
     run_command([
         sys.executable, "-m", "pip", "install", "--upgrade",
         "-r", "requirements-cloud.txt",
-    ])
+    ], heartbeat=heartbeat)
     heartbeat.check()
 
 
@@ -611,7 +615,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     run_command([
         "rclone", "copyto",
         f"gdrive:AUTOCLIP_INFINITY/INPUT/{video_name}", str(video_path),
-    ])
+    ], heartbeat=heartbeat)
     heartbeat.check()
     source_sha256 = sha256_file(video_path)
     remote_output = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE"
@@ -624,7 +628,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     run_command([
         "ffmpeg", "-y", "-i", str(video_path), "-vn",
         "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path),
-    ])
+    ], heartbeat=heartbeat)
     heartbeat.check()
     whisper_report = transcribe(audio_path, srt_path, txt_path, language)
     (out_dir / "whisper_report.json").write_text(
