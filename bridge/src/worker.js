@@ -300,6 +300,8 @@ export default {
         const keys = ["video", "job_id", "language", "max_clips"];
         if (Object.keys(p).some((key) => !keys.includes(key)) ||
             typeof p.video !== "string" || !p.video.trim() ||
+            p.video === "." || p.video === ".." ||
+            p.video.includes("/") || p.video.includes("\\\\") ||
             p.video.includes("://") ||
             (p.job_id !== undefined &&
               (typeof p.job_id !== "string" || !/^[A-Za-z0-9._-]{1,100}$/.test(p.job_id))) ||
