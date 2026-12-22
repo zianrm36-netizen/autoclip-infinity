@@ -158,6 +158,22 @@ jobs:
           if not isinstance(files, list) or not files:
               raise SystemExit("Remote success manifest has no file inventory.")
 
+          # Confirm the remote directory contains exactly the manifest inventory.
+          listing = subprocess.run(
+              ["rclone", "lsjson", f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE",
+               "--recursive", "--files-only"],
+              check=True, capture_output=True, text=True, timeout=120,
+          )
+          remote_entries = json.loads(listing.stdout)
+          actual = {
+              item.get("Path"): item.get("Size")
+              for item in remote_entries
+              if item.get("Path") != "AUTOCLIP_SUCCESS_MANIFEST.json"
+          }
+          expected = {item.get("path"): item.get("size") for item in files}
+          if actual != expected:
+              raise SystemExit("Remote output inventory differs from the success manifest.")
+
           # Independently verify every listed remote file against its manifest SHA-256.
           for entry in files:
               rel = entry.get("path")
