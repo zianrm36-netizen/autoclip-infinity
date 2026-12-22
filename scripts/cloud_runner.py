@@ -128,6 +128,48 @@ def run_command(args: list[str], timeout: int | None = None):
         ) from None
 
 
+def run_command_with_heartbeat(
+    args: list[str], heartbeat: "Heartbeat", timeout: int | None = None,
+):
+    """Run a command while actively terminating it if the task lease is lost."""
+    limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
+    heartbeat.check()
+    print(f"+ (timeout={limit}s, lease-aware)", " ".join(args), flush=True)
+    process = subprocess.Popen(args, start_new_session=True)
+    deadline = time.monotonic() + limit
+    try:
+        while True:
+            heartbeat.check()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(
+                    f"Command exceeded its {limit}s timeout: {args[0]}"
+                )
+            try:
+                return_code = process.wait(timeout=min(1.0, remaining))
+                if return_code:
+                    raise subprocess.CalledProcessError(return_code, args)
+                heartbeat.check()
+                return
+            except subprocess.TimeoutExpired:
+                continue
+    except BaseException:
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait()
+        raise
+
+
 def run_capture(args: list[str], timeout: int | None = None):
     """Capture a bounded external command, failing clearly on timeout or nonzero exit."""
     limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
@@ -618,9 +660,10 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     # Check quota immediately before writing anything to Drive. Never delete
     # existing INPUT or OUTPUT files to make room automatically.
     ensure_drive_space(out_dir)
-    run_command([
-        "rclone", "copy", str(out_dir), remote_output, "--stats", "10s",
-    ])
+    run_command_with_heartbeat(
+        ["rclone", "copy", str(out_dir), remote_output, "--stats", "10s"],
+        heartbeat,
+    )
     heartbeat.check()
     expected_clips = int(report.get("counts", {}).get("clips_rendered", 0))
     verified_clips = verify_drive_upload(out_dir, remote_output, expected_clips)
