@@ -151,7 +151,7 @@ class DriveCapacityGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "clip.mp4").write_bytes(b"x" * 100)
-            with patch("scripts.cloud_runner.subprocess.run") as run:
+            with patch("scripts.cloud_runner.run_capture") as run:
                 run.return_value.stdout = json.dumps({"free": 150})
                 self.assertEqual(ensure_drive_space(path, min_free_bytes=50), (150, 100))
 
@@ -159,14 +159,14 @@ class DriveCapacityGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / "clip.mp4").write_bytes(b"x" * 100)
-            with patch("scripts.cloud_runner.subprocess.run") as run:
+            with patch("scripts.cloud_runner.run_capture") as run:
                 run.return_value.stdout = json.dumps({"free": 149})
                 with self.assertRaisesRegex(RuntimeError, "Insufficient Google Drive space"):
                     ensure_drive_space(path, min_free_bytes=50)
 
     def test_fails_closed_when_drive_free_space_is_unknown(self):
         with tempfile.TemporaryDirectory() as tmp:
-            with patch("scripts.cloud_runner.subprocess.run") as run:
+            with patch("scripts.cloud_runner.run_capture") as run:
                 run.return_value.stdout = json.dumps({})
                 with self.assertRaisesRegex(RuntimeError, "free-space value unavailable"):
                     ensure_drive_space(Path(tmp), min_free_bytes=0)
@@ -282,7 +282,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
 
 class DriveUploadVerificationTests(unittest.TestCase):
     def test_verifies_remote_files_and_expected_mp4_count(self):
-        with patch("scripts.cloud_runner.subprocess.run") as run:
+        with patch("scripts.cloud_runner.run_capture") as run:
             run.side_effect = [
                 type("Result", (), {"stdout": "", "stderr": ""})(),
                 type("Result", (), {"stdout": "clip_01.mp4\nclip_02.mp4\nclip_03.mp4\n", "stderr": ""})(),
@@ -292,14 +292,14 @@ class DriveUploadVerificationTests(unittest.TestCase):
         self.assertEqual(run.call_count, 2)
 
     def test_accepts_successful_pipeline_output_with_zero_clips(self):
-        with patch("scripts.cloud_runner.subprocess.run") as run:
+        with patch("scripts.cloud_runner.run_capture") as run:
             run.return_value = type("Result", (), {"stdout": "", "stderr": ""})()
             clips = verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 0)
         self.assertEqual(clips, [])
         run.assert_called_once()
 
     def test_fails_when_remote_clip_count_does_not_match(self):
-        with patch("scripts.cloud_runner.subprocess.run") as run:
+        with patch("scripts.cloud_runner.run_capture") as run:
             run.side_effect = [
                 type("Result", (), {"stdout": "", "stderr": ""})(),
                 type("Result", (), {"stdout": "clip_01.mp4\n", "stderr": ""})(),
