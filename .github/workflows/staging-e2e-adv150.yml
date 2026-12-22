@@ -117,7 +117,17 @@ jobs:
               raise SystemExit("Could not verify staging task queue; refusing to enqueue.")
           if any(t.get("status") in ("queued", "running") for t in tasks):
               raise SystemExit("Staging has queued/running work; refusing to interfere.")
-          if any(t.get("action") == "process" for t in tasks):
+          process_tasks = [t for t in tasks if t.get("action") == "process"]
+          if process_tasks:
+              print("Existing staging process task summaries:")
+              print(json.dumps([{
+                  "id": t.get("id"),
+                  "status": t.get("status"),
+                  "created_at": t.get("created_at"),
+                  "updated_at": t.get("updated_at"),
+                  "attempt_count": t.get("attempt_count"),
+                  "max_attempts": t.get("max_attempts"),
+              } for t in process_tasks], indent=2))
               raise SystemExit("A process task already exists in staging; one-shot E2E will not duplicate it.")
 
           created = request("POST", "/v1/tasks", {
