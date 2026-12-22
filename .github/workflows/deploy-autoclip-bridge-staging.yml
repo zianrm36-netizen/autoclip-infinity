@@ -72,6 +72,7 @@ jobs:
           echo "Confirmed isolated database: autoclip-bridge-staging-db"
 
       - name: Apply fresh staging schema and deploy isolated Worker
+        id: deploy
         working-directory: bridge
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -93,25 +94,35 @@ jobs:
           fi
           npx --yes wrangler@4 d1 migrations apply autoclip-bridge-staging-db --remote --config wrangler.staging.deploy.toml
           printf '%s' "$BRIDGE_STAGING_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.staging.deploy.toml
-          npx --yes wrangler@4 deploy --config wrangler.staging.deploy.toml
+          DEPLOY_LOG="$(npx --yes wrangler@4 deploy --config wrangler.staging.deploy.toml 2>&1)" || { printf '%s\n' "$DEPLOY_LOG"; exit 1; }
+          printf '%s\n' "$DEPLOY_LOG"
+          WORKER_URL="$(printf '%s\n' "$DEPLOY_LOG" | grep -Eo 'https://autoclip-bridge-staging\.[A-Za-z0-9-]+\.workers\.dev' | tail -n 1)"
+          if [[ -z "$WORKER_URL" ]]; then
+            echo "Could not extract the deployed staging Worker URL from Wrangler output." >&2
+            exit 1
+          fi
+          echo "worker_url=$WORKER_URL" >> "$GITHUB_OUTPUT"
           echo "Staging Worker deployed. Production Worker and D1 were not targeted."
 
       - name: Verify staging health endpoint
-        working-directory: bridge
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STAGING_WORKER_URL: ${{ steps.deploy.outputs.worker_url }}
         shell: bash
         run: |
           set -euo pipefail
-          SUBDOMAIN="$(curl --silent --show-error --fail-with-body \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain" | jq -r '.result.subdomain // empty')"
-          if [[ -z "$SUBDOMAIN" ]]; then
-            echo "Could not determine Workers subdomain; deployment completed but health URL needs manual verification."
-            exit 0
-          fi
-          URL="https://autoclip-bridge-staging.${SUBDOMAIN}.workers.dev/health"
-          curl --silent --show-error --fail "$URL" | tee /tmp/health.json
-          jq -e '.ok == true and .service == "autoclip-bridge"' /tmp/health.json >/dev/null
-          echo "STAGING_BRIDGE_URL=https://autoclip-bridge-staging.${SUBDOMAIN}.workers.dev"
+          test -n "$STAGING_WORKER_URL"
+          URL="${STAGING_WORKER_URL%/}/health"
+          echo "Checking staging health endpoint: $URL"
+          for attempt in $(seq 1 12); do
+            HTTP_CODE="$(curl --silent --show-error --output /tmp/health.json --write-out '%{http_code}' "$URL" || true)"
+            if [[ "$HTTP_CODE" == "200" ]] && jq -e '.ok == true and .service == "autoclip-bridge"' /tmp/health.json >/dev/null 2>&1; then
+              cat /tmp/health.json
+              echo "STAGING_BRIDGE_URL=$STAGING_WORKER_URL"
+              exit 0
+            fi
+            echo "Health check attempt ${attempt}/12 returned HTTP ${HTTP_CODE:-no-response}; waiting 5 seconds for Worker propagation."
+            sleep 5
+          done
+          echo "Staging Worker deployed, but /health did not become healthy after 12 attempts." >&2
+          cat /tmp/health.json 2>/dev/null || true
+          exit 1
