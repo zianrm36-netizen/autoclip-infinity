@@ -339,9 +339,20 @@ export default {
     if (method === "POST" && path === "/v1/agent/poll") {
       const body = await readJson(request, 4000);
       const agentId = body?.agent_id;
+      const allowedActions = ["submit", "status", "fetch", "list", "process"];
+      const requestedActions = body?.actions;
 
       if (typeof agentId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(agentId)) {
         return json({ ok: false, error: "invalid_agent_id" }, 400);
+      }
+
+      if (requestedActions !== undefined &&
+          (!Array.isArray(requestedActions) ||
+           requestedActions.length < 1 ||
+           requestedActions.length > allowedActions.length ||
+           new Set(requestedActions).size !== requestedActions.length ||
+           requestedActions.some((action) => !allowedActions.includes(action)))) {
+        return json({ ok: false, error: "invalid_agent_actions" }, 400);
       }
 
       const now = new Date();
@@ -350,6 +361,9 @@ export default {
       const leaseUntil = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
       const leaseToken = crypto.randomUUID();
 
+      const actionFilterSql = requestedActions
+        ? `AND action IN (${requestedActions.map(() => "?").join(", ")})`
+        : "";
       const claimed = await env.DB.prepare(`
         UPDATE tasks
         SET status = 'running',
@@ -365,12 +379,16 @@ export default {
           WHERE status = 'queued'
             AND attempt_count < max_attempts
             AND (next_retry_at IS NULL OR next_retry_at <= ?)
+            ${actionFilterSql}
           ORDER BY created_at ASC
           LIMIT 1
         )
         AND status = 'queued'
         RETURNING *
-      `).bind(agentId, leaseToken, leaseUntil, nowIso, nowIso, nowIso).first();
+      `).bind(
+        agentId, leaseToken, leaseUntil, nowIso, nowIso, nowIso,
+        ...(requestedActions || [])
+      ).first();
 
       return json({ ok: true, task: taskRow(claimed, true) });
     }
