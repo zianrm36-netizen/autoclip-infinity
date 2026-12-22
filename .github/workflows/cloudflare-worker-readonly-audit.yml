@@ -51,7 +51,7 @@ jobs:
             jq -c '{result_type: (.result | type), result_info}' <<< "$WORKERS"
             exit 1
           fi
-          jq -r '.result[]? | [.name, .id, (.deployed_on // "unknown")] | @tsv' <<< "$WORKERS"
+          jq -r '.result[]? | [.name, .id, (.deployed_on // "unknown"), ((.subdomain.enabled // false) | tostring), (.subdomain.url // "unavailable"), (.subdomain.preview_url_suffix // "unavailable")] | @tsv' <<< "$WORKERS"
 
           echo "===== CUSTOM DOMAINS ====="
           DOMAINS="$(api_get "$BASE/accounts/$ACCOUNT_ID/workers/domains?per_page=100&page=1")"
