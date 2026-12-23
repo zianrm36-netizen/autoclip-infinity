@@ -991,6 +991,12 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     )
     if checkpoint_restored:
         print("Restored verified Whisper transcription checkpoint; skipping audio extraction and transcription.", flush=True)
+        # Re-publish verified inputs into this run's checkpoint artifact so
+        # recovery can be chained across multiple interrupted attempts.
+        write_transcription_checkpoint(
+            CHECKPOINTS, str(task.get("id")), job_id, source_sha256,
+            language, srt_path, txt_path,
+        )
         whisper_report = {
             "model": "large-v3-turbo", "language": language,
             "language_probability": None, "segment_count": None,
