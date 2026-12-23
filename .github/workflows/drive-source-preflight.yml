@@ -1,9 +1,7 @@
 name: AUTOCLIP Drive Source Preflight
 
 on:
-  # Read-only inventory polling; this never queues or processes a video.
-  schedule:
-    - cron: "*/15 * * * *"
+  # Manual read-only inventory; no queue claim or video processing.
   workflow_dispatch:
   push:
     branches:
