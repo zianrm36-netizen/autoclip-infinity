@@ -213,7 +213,7 @@ class TestRcloneHelpers(unittest.TestCase):
             f = Path(td) / "v.mp4"
             f.write_bytes(b"x")
             with patch("scripts.autoclip_cli.subprocess.run") as run:
-                run.return_value = MagicMock(returncode=0, stdout="v.mp4\\n", stderr="")
+                run.return_value = MagicMock(returncode=0, stdout="v.mp4\n", stderr="")
                 ok, err = CLI.rclone_upload(f, "drive:INPUT/v.mp4")
                 self.assertFalse(ok)
                 self.assertIn("refusing to overwrite", err)
@@ -252,7 +252,7 @@ class TestRcloneHelpers(unittest.TestCase):
 
 class TestValidateJobId(unittest.TestCase):
     def test_valid_ids(self):
-        for jid in ["", "has space", "semi;colon", "slash/path", "q?mark", "new\\nline", "-bad", ".bad", "_bad", "A" * 101]:
+        for jid in ["JOB-001", "AUTO-20261220-153000", "test_123", "ABC.def", "a"]:
             self.assertTrue(CLI._validate_job_id(jid), f"should be valid: {jid}")
 
     def test_invalid_ids(self):
