@@ -337,7 +337,7 @@ def build_story_sequences(candidates):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="AUTOCLIP INFINITY HARP Story Analyzer v3.2"
+        description="AUTOCLIP INFINITY HARP Story Analyzer v3.3"
     )
 
     parser.add_argument("srt", help="Input SRT file")
@@ -371,10 +371,18 @@ def main():
     }
 
     report = {
-        "analyzer_version": "3.2",
+        "analyzer_version": "3.3",
         "source": Path(args.srt).name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
+        "quality_gate": {
+            "status": "applied",
+            "accepted": len(candidates),
+            "rejected": len(rejected_candidates),
+            "max_candidate_duration_seconds": 90,
+            "max_same_category_overlap_ratio": 0.30,
+        },
+        "rejected_candidates": rejected_candidates,
         "quality_gate": {
             "status": "applied",
             "accepted": len(candidates),
