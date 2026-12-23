@@ -482,7 +482,7 @@ export default {
       // unexpired-lease predicates remain the fencing guard for this transition.
       const current = body.status === "failed" && body.retryable === true
         ? await env.DB.prepare(`
-            SELECT attempt_count, max_attempts FROM tasks
+            SELECT attempt_count, max_attempts, lease_owner FROM tasks
             WHERE id = ? AND status = 'running'
               AND lease_token = ? AND lease_until > ?
           `).bind(id, body.lease_token, now).first()
@@ -499,7 +499,7 @@ export default {
         : null;
       const nextStatus = shouldRetry ? "queued" : body.status;
 
-      const updated = await env.DB.prepare(`
+      const statements = [env.DB.prepare(`
         UPDATE tasks
         SET status = ?, result_json = ?, error_text = ?, updated_at = ?,
             next_retry_at = ?,
@@ -509,28 +509,35 @@ export default {
           AND status = 'running'
           AND lease_token = ?
           AND lease_until > ?
-        RETURNING id, status, next_retry_at
-      `).bind(nextStatus, resultJson, errorText, now, retryAt, id, body.lease_token, now).first();
+      `).bind(nextStatus, resultJson, errorText, now, retryAt, id, body.lease_token, now)];
 
-      if (updated && current) {
+      if (current) {
         const event = exhaustedRetry ? "retry_exhausted" : "retry_scheduled";
-        await env.DB.prepare(`
+        statements.push(env.DB.prepare(`
           INSERT INTO task_recovery_logs
             (id, task_id, event, attempt_count, lease_owner, created_at)
-          SELECT ?, id, ?, attempt_count, lease_owner, ?
-          FROM tasks WHERE id = ? AND updated_at = ? AND status = ?
+          SELECT ?, id, ?, ?, ?, ?
+          FROM tasks
+          WHERE id = ? AND updated_at = ? AND status = ? AND lease_token IS NULL
         `).bind(
-          crypto.randomUUID(), event, now, id, now, nextStatus
-        ).run();
+          crypto.randomUUID(), event, current.attempt_count,
+          current.lease_owner, now, id, now, nextStatus
+        ));
       }
 
-      return updated
-        ? json({
-            ok: true,
-            task: updated,
-            ...(shouldRetry ? { retry_scheduled: true } : {}),
-          })
-        : json({ ok: false, error: "lease_invalid_or_expired" }, 409);
+      // D1 batches run transactionally, so a new poll cannot claim the
+      // requeued task between the state transition and its recovery log.
+      const batchResults = await env.DB.batch(statements);
+      const changed = batchResults[0]?.meta?.changes ?? batchResults[0]?.changes ?? 0;
+      if (!changed) {
+        return json({ ok: false, error: "lease_invalid_or_expired" }, 409);
+      }
+
+      return json({
+        ok: true,
+        task: { id, status: nextStatus, next_retry_at: retryAt },
+        ...(shouldRetry ? { retry_scheduled: true } : {}),
+      });
     }
 
     return json({ ok: false, error: "not_found" }, 404);
