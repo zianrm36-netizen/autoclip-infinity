@@ -843,24 +843,43 @@ class LocalSourceSpacePreflightTests(unittest.TestCase):
 
 
 class PipelineUploadGuardTests(unittest.TestCase):
-    def test_allows_only_successful_pipeline_states(self):
-        for status in (
-            "completed",
-            "completed_partial",
-            "completed_no_candidates",
-            "completed_no_verified_candidates",
-        ):
+    def test_allows_successful_pipeline_states_only_with_rendered_clips(self):
+        for status in ("completed", "completed_partial"):
             with self.subTest(status=status):
                 self.assertEqual(
-                    require_successful_pipeline({"status": status}),
+                    require_successful_pipeline({
+                        "status": status,
+                        "counts": {"clips_rendered": 1},
+                    }),
                     status,
                 )
 
-    def test_blocks_failed_or_incomplete_pipeline_uploads(self):
-        for status in ("failed", "failed_render", "in_progress", None):
+    def test_blocks_analysis_only_or_failed_pipeline_states(self):
+        for status in (
+            "completed_no_candidates",
+            "completed_no_verified_candidates",
+            "failed",
+            "failed_render",
+            "in_progress",
+            None,
+        ):
             with self.subTest(status=status):
                 with self.assertRaisesRegex(RuntimeError, "Pipeline ended with status"):
-                    require_successful_pipeline({"status": status})
+                    require_successful_pipeline({
+                        "status": status,
+                        "counts": {"clips_rendered": 1},
+                    })
+
+    def test_blocks_success_status_without_at_least_one_rendered_clip(self):
+        invalid_counts = (None, {}, {"clips_rendered": 0}, {"clips_rendered": -1},
+                          {"clips_rendered": True}, {"clips_rendered": "1"})
+        for counts in invalid_counts:
+            with self.subTest(counts=counts):
+                with self.assertRaisesRegex(RuntimeError, "no rendered clips"):
+                    require_successful_pipeline({
+                        "status": "completed",
+                        "counts": counts,
+                    })
 
 
 class CloudRunnerPayloadTests(unittest.TestCase):
