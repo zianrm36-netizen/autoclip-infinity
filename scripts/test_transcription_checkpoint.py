@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from scripts.transcription_checkpoint import (
+    restore_transcription_checkpoint,
+    write_transcription_checkpoint,
+)
+
+
+class TestCheckpointPathSafety(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.srt = self.root / "transcript.srt"
+        self.txt = self.root / "transcript.txt"
+        self.srt.write_text("1\\n00:00:00,000 --> 00:00:01,000\\nhello\\n", encoding="utf-8")
+        self.txt.write_text("hello\\n", encoding="utf-8")
+        self.source_sha256 = "a" * 64
+
+    def test_valid_job_id_is_accepted(self):
+        result = write_transcription_checkpoint(
+            self.root / "checkpoints", "task-1", "job_1-abc.2",
+            self.source_sha256, "id", self.srt, self.txt,
+        )
+        self.assertEqual(result.name, "job_1-abc.2")
+        self.assertTrue((result / "checkpoint.json").is_file())
+
+    def test_path_traversal_job_ids_are_rejected(self):
+        for job_id in ("../escape", "..", ".", "nested/job", r"nested\\job", "/tmp/escape"):
+            with self.subTest(job_id=job_id):
+                with self.assertRaises(ValueError):
+                    write_transcription_checkpoint(
+                        self.root / "checkpoints", "task-1", job_id,
+                        self.source_sha256, "id", self.srt, self.txt,
+                    )
+
+    def test_restore_rejects_path_traversal_job_id(self):
+        with self.assertRaises(ValueError):
+            restore_transcription_checkpoint(
+                self.root / "checkpoints", "task-1", "../escape",
+                self.source_sha256, "id", self.root / "out.srt",
+                self.root / "out.txt",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
