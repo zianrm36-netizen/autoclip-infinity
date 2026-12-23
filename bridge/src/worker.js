@@ -132,6 +132,97 @@ function taskSummary(row) {
 }
 
 
+const accessJwksCache = new Map();
+const ACCESS_JWKS_TTL_MS = 10 * 60 * 1000;
+
+function dashboardAccessConfig(env) {
+  const rawDomain = String(env.CF_ACCESS_TEAM_DOMAIN || "").trim().replace(/\/+$/, "");
+  const teamDomain = rawDomain.startsWith("https://") ? rawDomain : `https://${rawDomain}`;
+  const audience = String(env.CF_ACCESS_AUD || "").trim();
+  const allowedEmails = String(env.CF_ACCESS_ALLOWED_EMAILS || "")
+    .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
+
+  let parsed;
+  try {
+    parsed = new URL(teamDomain);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:" || parsed.pathname !== "/" ||
+      parsed.search || parsed.hash || !audience || !allowedEmails.length) return null;
+  return { issuer: teamDomain, jwksUrl: teamDomain + "/cdn-cgi/access/certs", audience, allowedEmails };
+}
+
+function decodeBase64Url(value) {
+  if (typeof value !== "string" || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error("invalid_base64url");
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+function decodeJwtJson(value) {
+  return JSON.parse(new TextDecoder().decode(decodeBase64Url(value)));
+}
+
+async function getAccessJwks(config) {
+  const cached = accessJwksCache.get(config.jwksUrl);
+  if (cached && Date.now() - cached.fetchedAt < ACCESS_JWKS_TTL_MS) return cached.keys;
+
+  const response = await fetch(config.jwksUrl, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+    redirect: "error",
+  });
+  if (!response.ok) throw new Error("access_jwks_unavailable");
+  const body = await response.json();
+  if (!Array.isArray(body?.keys) || body.keys.length > 20) throw new Error("access_jwks_invalid");
+  accessJwksCache.set(config.jwksUrl, { keys: body.keys, fetchedAt: Date.now() });
+  return body.keys;
+}
+
+async function verifyDashboardAccess(request, env) {
+  const config = dashboardAccessConfig(env);
+  if (!config) return { configured: false, valid: false };
+
+  const token = request.headers.get("Cf-Access-Jwt-Assertion") || "";
+  const parts = token.split(".");
+  if (parts.length !== 3 || token.length > 12000) return { configured: true, valid: false };
+
+  try {
+    const header = decodeJwtJson(parts[0]);
+    const claims = decodeJwtJson(parts[1]);
+    if (header?.alg !== "RS256" || typeof header.kid !== "string" ||
+        header.kid.length > 200 || claims?.iss !== config.issuer ||
+        !Number.isFinite(claims.exp) || claims.exp <= Math.floor(Date.now() / 1000) ||
+        (claims.nbf !== undefined && (!Number.isFinite(claims.nbf) || claims.nbf > Math.floor(Date.now() / 1000)))) {
+      return { configured: true, valid: false };
+    }
+
+    const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+    if (!audiences.includes(config.audience) ||
+        typeof claims.email !== "string" ||
+        !config.allowedEmails.includes(claims.email.trim().toLowerCase())) {
+      return { configured: true, valid: false };
+    }
+
+    const keys = await getAccessJwks(config);
+    const jwk = keys.find((key) => key.kid === header.kid && key.kty === "RSA" &&
+      (!key.alg || key.alg === "RS256") && (!key.use || key.use === "sig"));
+    if (!jwk) return { configured: true, valid: false };
+
+    const publicKey = await crypto.subtle.importKey(
+      "jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]
+    );
+    const signed = new TextEncoder().encode(parts[0] + "." + parts[1]);
+    const signature = decodeBase64Url(parts[2]);
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, signed);
+    return { configured: true, valid };
+  } catch {
+    return { configured: true, valid: false };
+  }
+}
+
 async function recoverExpiredTasks(env, nowIso) {
   const expired = await env.DB.prepare(`
     SELECT id, attempt_count, max_attempts, lease_owner, lease_token
@@ -240,6 +331,57 @@ export default {
         report: JSON.parse(row.report_json),
         expires_at: row.expires_at
       });
+    }
+
+    if (path.startsWith("/v1/dashboard/")) {
+      const access = await verifyDashboardAccess(request, env);
+      if (!access.configured) {
+        return json({ ok: false, error: "dashboard_auth_not_configured" }, 503);
+      }
+      if (!access.valid) {
+        return json({ ok: false, error: "unauthorized" }, 401);
+      }
+
+      if (method === "GET" && path === "/v1/dashboard/summary") {
+        const statusRows = await env.DB.prepare(
+          "SELECT status, COUNT(*) AS count FROM tasks GROUP BY status"
+        ).all();
+        const counts = { queued: 0, running: 0, succeeded: 0, failed: 0 };
+        for (const row of statusRows.results || []) {
+          if (Object.hasOwn(counts, row.status)) counts[row.status] = row.count;
+        }
+        const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+        const recent = await env.DB.prepare(
+          "SELECT * FROM tasks ORDER BY created_at DESC LIMIT 10"
+        ).all();
+        return json({
+          ok: true,
+          summary: { total, ...counts },
+          recent_tasks: (recent.results || []).map(taskSummary),
+        });
+      }
+
+      if (method === "GET" && path === "/v1/dashboard/tasks") {
+        const rawLimit = url.searchParams.get("limit");
+        const parsedLimit = rawLimit === null || rawLimit.trim() === "" ? 20 : Number(rawLimit);
+        const limit = Number.isFinite(parsedLimit)
+          ? Math.min(Math.max(Math.trunc(parsedLimit), 1), 100)
+          : 20;
+        const result = await env.DB.prepare(
+          "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?"
+        ).bind(limit).all();
+        return json({ ok: true, tasks: (result.results || []).map(taskSummary) });
+      }
+
+      if (method === "GET" && path.startsWith("/v1/dashboard/tasks/")) {
+        const id = path.slice("/v1/dashboard/tasks/".length);
+        if (!id || id.includes("/")) return json({ ok: false, error: "invalid_id" }, 400);
+        const row = await env.DB.prepare("SELECT * FROM tasks WHERE id = ?").bind(id).first();
+        return row ? json({ ok: true, task: taskSummary(row) })
+          : json({ ok: false, error: "not_found" }, 404);
+      }
+
+      return json({ ok: false, error: "not_found" }, 404);
     }
 
     if (!(await authorized(request, env))) {

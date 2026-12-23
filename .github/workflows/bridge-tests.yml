@@ -21,12 +21,17 @@ on:
     branches:
       - main
       - recovery-engine-staging
+      - cloud-agent-integration-staging
     paths:
       - "bridge/**"
       - "scripts/bridge_agent.py"
       - "scripts/test_bridge_agent.py"
       - "scripts/deploy/**"
       - ".github/workflows/deploy-autoclip-bridge.yml"
+      - ".github/workflows/deploy-autoclip-bridge-staging.yml"
+      - ".github/workflows/cloud-agent-runner.yml"
+      - "bridge/wrangler.staging.toml"
+      - "BRIDGE_STAGING_SETUP.md"
       - ".github/workflows/bridge-tests.yml"
   workflow_dispatch:
 
@@ -41,36 +46,28 @@ jobs:
   bridge-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24"
-
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.12"
-
       - name: Check Worker syntax
         run: node --check bridge/src/worker.js
-
       - name: Run Worker and Recovery tests
         run: node --test bridge/tests/*.test.mjs
-
       - name: Run D1 Recovery preflight tests
         run: bash scripts/deploy/test_recovery_preflight.sh
       - name: Run staging inventory and queue safety tests
         run: python -m unittest scripts.deploy.test_safety_guards -v
-
       - name: Check Agent Python syntax
         run: python -m py_compile scripts/bridge_agent.py scripts/test_bridge_agent.py
-
       - name: Run Bridge Agent tests
         run: python -m unittest scripts.test_bridge_agent -v
