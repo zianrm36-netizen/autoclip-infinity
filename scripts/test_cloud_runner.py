@@ -1147,6 +1147,51 @@ class HarpStageCheckpointTests(unittest.TestCase):
                 analyzer_version="3.2",
             ))
 
+    def test_pipeline_reuses_prior_harp_checkpoint_without_reanalyzing(self):
+        from scripts.pipeline import full_pipeline as pipeline
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video = root / "source.mp4"
+            transcript = root / "transcript.srt"
+            video.write_bytes(b"fake-video-for-unit-test")
+            transcript.write_text(
+                "1\\n00:00:00,000 --> 00:00:02,000\\nHalo dunia\\n",
+                encoding="utf-8",
+            )
+            old_checkpoint = root / "old-checkpoint" / "job-1"
+            new_checkpoint = root / "new-checkpoint" / "job-1"
+            category = next(iter(pipeline.HARP_RULES))
+            candidate = {"category": category, "start": 0, "end": 2, "text": "Halo dunia"}
+            sequence = {"title": "opening", "candidate_count": 1}
+            with patch.object(pipeline, "parse_srt", return_value=[{"start": 0, "end": 2, "text": "Halo dunia"}]):
+                with patch.object(pipeline, "analyze_segments", return_value=[candidate]) as analyze:
+                    with patch.object(pipeline, "build_story_sequences", return_value=[sequence]):
+                        with patch.object(pipeline, "render_all", return_value=[{"ok": True, "file": "clip_01.mp4"}]):
+                            first = pipeline.run_pipeline(
+                                video, transcript, root / "first-output",
+                                job_id="job-1", max_clips=1,
+                                checkpoint_dir=old_checkpoint,
+                                checkpoint_identity={"task_id": "task-1", "source_sha256": "a" * 64},
+                            )
+            self.assertEqual(first["status"], "completed")
+            self.assertFalse(first["harp_checkpoint_restored"])
+            self.assertEqual(analyze.call_count, 1)
+
+            with patch.object(pipeline, "parse_srt", return_value=[{"start": 0, "end": 2, "text": "Halo dunia"}]):
+                with patch.object(pipeline, "analyze_segments", side_effect=AssertionError("HARP should be restored")):
+                    with patch.object(pipeline, "build_story_sequences", side_effect=AssertionError("HARP should be restored")):
+                        with patch.object(pipeline, "render_all", return_value=[{"ok": True, "file": "clip_01.mp4"}]):
+                            second = pipeline.run_pipeline(
+                                video, transcript, root / "second-output",
+                                job_id="job-1", max_clips=1,
+                                checkpoint_dir=new_checkpoint,
+                                checkpoint_restore_dir=old_checkpoint,
+                                checkpoint_identity={"task_id": "task-1", "source_sha256": "a" * 64},
+                            )
+            self.assertEqual(second["status"], "completed")
+            self.assertTrue(second["harp_checkpoint_restored"])
+            self.assertTrue((new_checkpoint / "harp_analysis.json").is_file())
+
     def test_refuses_to_overwrite_existing_harp_checkpoint(self):
         from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
         with tempfile.TemporaryDirectory() as temporary:
