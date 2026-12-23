@@ -79,11 +79,17 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           BRIDGE_STAGING_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ secrets.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ secrets.CF_ACCESS_AUD }}
+          CF_ACCESS_ALLOWED_EMAILS: ${{ secrets.CF_ACCESS_ALLOWED_EMAILS }}
           D1_DATABASE_ID: ${{ steps.d1.outputs.database_id }}
         shell: bash
         run: |
           set -euo pipefail
           test -n "$BRIDGE_STAGING_SHARED_SECRET"
+          test -n "$CF_ACCESS_TEAM_DOMAIN"
+          test -n "$CF_ACCESS_AUD"
+          test -n "$CF_ACCESS_ALLOWED_EMAILS"
           test -n "$D1_DATABASE_ID"
           cp wrangler.staging.toml wrangler.staging.deploy.toml
           sed -i "s/REPLACE_DURING_STAGING_DEPLOY/${D1_DATABASE_ID}/" wrangler.staging.deploy.toml
@@ -146,6 +152,9 @@ jobs:
           echo "Remote process job_id uniqueness index verified; no duplicate historical job IDs."
 
           printf '%s' "$BRIDGE_STAGING_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.staging.deploy.toml
+          printf '%s' "$CF_ACCESS_TEAM_DOMAIN" | npx --yes wrangler@4 secret put CF_ACCESS_TEAM_DOMAIN --config wrangler.staging.deploy.toml
+          printf '%s' "$CF_ACCESS_AUD" | npx --yes wrangler@4 secret put CF_ACCESS_AUD --config wrangler.staging.deploy.toml
+          printf '%s' "$CF_ACCESS_ALLOWED_EMAILS" | npx --yes wrangler@4 secret put CF_ACCESS_ALLOWED_EMAILS --config wrangler.staging.deploy.toml
           DEPLOY_LOG="$(npx --yes wrangler@4 deploy --config wrangler.staging.deploy.toml 2>&1)" || { printf '%s\n' "$DEPLOY_LOG"; exit 1; }
           printf '%s\n' "$DEPLOY_LOG"
           WORKER_URL="$(printf '%s\n' "$DEPLOY_LOG" | grep -Eo 'https://autoclip-bridge-staging\.[A-Za-z0-9-]+\.workers\.dev' | tail -n 1)"
