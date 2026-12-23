@@ -9,6 +9,7 @@ import importlib.util
 import math
 import os
 import re
+import socket
 import signal
 import shutil
 import subprocess
@@ -935,6 +936,8 @@ def is_retryable_failure(exc: Exception) -> bool:
         if isinstance(reason, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
             return True
         if isinstance(reason, OSError):
+            if isinstance(reason, socket.gaierror) and reason.errno == socket.EAI_AGAIN:
+                return True
             transient_url_errnos = {
                 errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
                 errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
