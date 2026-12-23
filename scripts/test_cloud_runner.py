@@ -93,13 +93,30 @@ class RetryableFailureClassificationTests(unittest.TestCase):
         )
         self.assertTrue(is_retryable_failure(transient))
         rclone_failure = subprocess.CalledProcessError(1, ["rclone", "copy"])
-        self.assertTrue(is_retryable_failure(rclone_failure))
+        self.assertFalse(is_retryable_failure(rclone_failure))
         self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
             1, ["rclone", "copy"], stderr="Failed to copy: quota exceeded"
         )))
         self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
             1, ["rclone", "copy"], stderr="401 Unauthorized"
         )))
+
+    def test_lease_aware_command_captures_stderr_for_classification(self):
+        import sys
+        from scripts.cloud_runner import run_command_with_heartbeat, is_retryable_failure
+
+        class HealthyHeartbeat:
+            def check(self):
+                return None
+
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            run_command_with_heartbeat(
+                [sys.executable, "-c", "import sys; print('quota exceeded', file=sys.stderr); sys.exit(3)"],
+                HealthyHeartbeat(),
+                timeout=5,
+            )
+        self.assertIn("quota exceeded", raised.exception.stderr)
+        self.assertFalse(is_retryable_failure(raised.exception))
 
     def test_local_resource_and_permission_errors_are_not_retryable(self):
         import errno
