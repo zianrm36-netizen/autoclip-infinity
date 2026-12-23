@@ -52,6 +52,9 @@ def validate_task_snapshot(payload: Any, page_size: int = INVENTORY_PAGE_SIZE) -
         raise ValueError(f"Staging task list reached its {page_size}-item visibility cap.")
     if any(not isinstance(task, dict) for task in tasks):
         raise ValueError("Staging task snapshot contains malformed entries.")
-    if any(task.get("status") in ("queued", "running") for task in tasks):
+    allowed_statuses = {"queued", "running", "succeeded", "failed"}
+    if any(not isinstance(task.get("status"), str) or task["status"] not in allowed_statuses for task in tasks):
+        raise ValueError("Staging task snapshot contains a missing or unknown status.")
+    if any(task["status"] in ("queued", "running") for task in tasks):
         raise ValueError("Staging has queued/running work; refusing to interfere.")
     return tasks
