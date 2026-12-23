@@ -49,6 +49,7 @@ jobs:
           chmod 700 "$HOME/.config/rclone"
           printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
+          python scripts/verify_drive_root.py
 
       - name: Install rclone
         run: |
@@ -86,7 +87,7 @@ jobs:
                   raise SystemExit(f"Bridge HTTP {exc.code}: {detail}") from None
 
           # Confirm source exists and Drive has a conservative 2 GiB free-space reserve.
-          source_path = f"gdrive:AUTOCLIP_INFINITY/INPUT/{video}"
+          source_path = f"gdrive:/INPUT/{video}"
           stat = subprocess.run(
               ["rclone", "lsjson", source_path, "--stat"],
               check=True, capture_output=True, text=True, timeout=120,
@@ -116,11 +117,11 @@ jobs:
 
           # Reuse an existing one-shot result only after reading its manifest.
           folders = subprocess.run(
-              ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT", "--dirs-only"],
+              ["rclone", "lsf", "gdrive:/OUTPUT", "--dirs-only"],
               check=True, capture_output=True, text=True, timeout=120,
           ).stdout.splitlines()
           if any(item.strip().rstrip("/") == job_id for item in folders):
-              manifest_path = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/AUTOCLIP_SUCCESS_MANIFEST.json"
+              manifest_path = f"gdrive:/OUTPUT/{job_id}/PIPELINE/AUTOCLIP_SUCCESS_MANIFEST.json"
               raw = subprocess.run(
                   ["rclone", "cat", manifest_path],
                   check=True, capture_output=True, timeout=120,
@@ -214,7 +215,7 @@ jobs:
           if task.get("status") != "succeeded":
               raise SystemExit("Bridge task is not marked succeeded; refusing to report E2E success.")
 
-          remote = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/AUTOCLIP_SUCCESS_MANIFEST.json"
+          remote = f"gdrive:/OUTPUT/{job_id}/PIPELINE/AUTOCLIP_SUCCESS_MANIFEST.json"
           marker = subprocess.run(
               ["rclone", "cat", remote], check=True, capture_output=True, timeout=120,
           ).stdout
@@ -250,7 +251,7 @@ jobs:
 
           # Confirm the remote directory contains exactly the manifest inventory.
           listing = subprocess.run(
-              ["rclone", "lsjson", f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE",
+              ["rclone", "lsjson", f"gdrive:/OUTPUT/{job_id}/PIPELINE",
                "--recursive", "--files-only"],
               check=True, capture_output=True, text=True, timeout=120,
           )
@@ -307,7 +308,7 @@ jobs:
                   raise SystemExit("Unsafe path in remote success manifest.")
               if not isinstance(expected_size, int) or expected_size < 0 or not re.fullmatch(r"[0-9a-f]{64}", str(expected_hash)):
                   raise SystemExit("Invalid file metadata in remote success manifest.")
-              path = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/{rel}"
+              path = f"gdrive:/OUTPUT/{job_id}/PIPELINE/{rel}"
               with tempfile.TemporaryFile() as tmp:
                   proc = subprocess.Popen(["rclone", "cat", path], stdout=tmp, stderr=subprocess.PIPE)
                   try:
