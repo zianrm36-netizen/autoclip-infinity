@@ -26,8 +26,10 @@ def select_d1_database_id(
         raise ValueError("Cloudflare D1 inventory result is not a list.")
     if len(results) >= page_size:
         raise ValueError(f"Cloudflare D1 inventory reached the {page_size}-item page cap.")
+    if any(not isinstance(item, dict) or not isinstance(item.get("name"), str) for item in results):
+        raise ValueError("Cloudflare D1 inventory contains malformed database entries.")
 
-    matches = [item for item in results if isinstance(item, dict) and item.get("name") == target_name]
+    matches = [item for item in results if item.get("name") == target_name]
     if len(matches) > 1:
         raise ValueError(f"Multiple D1 databases named {target_name!r} were returned.")
     if not matches:
