@@ -1,0 +1,115 @@
+"""Deterministic quality gate inspired by proven open-source clip validators.
+
+This module is deliberately dependency-free and validates HARP's existing
+candidate schema. It does not rewrite transcripts or change source media.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any
+
+
+def _number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _overlap_ratio(left: dict, right: dict) -> float:
+    intersection = max(
+        0.0,
+        min(left["end_seconds"], right["end_seconds"])
+        - max(left["start_seconds"], right["start_seconds"]),
+    )
+    shorter = min(
+        left["end_seconds"] - left["start_seconds"],
+        right["end_seconds"] - right["start_seconds"],
+    )
+    return intersection / shorter if shorter > 0 else 1.0
+
+
+def validate_candidates(
+    candidates: list[dict],
+    source_duration: float,
+    *,
+    max_duration: float = 90.0,
+    max_same_category_overlap: float = 0.30,
+) -> tuple[list[dict], list[dict]]:
+    """Return (accepted, rejected) without mutating the supplied candidates.
+
+    Candidates in different HARP categories may overlap because a single
+    moment can legitimately provide multiple story signals. Near-duplicates
+    are suppressed only within the same category, retaining the strongest
+    scored candidate.
+    """
+    if not _number(source_duration) or source_duration <= 0:
+        raise ValueError("source_duration must be a finite positive number")
+    if not _number(max_duration) or max_duration <= 0:
+        raise ValueError("max_duration must be a finite positive number")
+    if (
+        not _number(max_same_category_overlap)
+        or not 0 <= max_same_category_overlap <= 1
+    ):
+        raise ValueError("max_same_category_overlap must be between 0 and 1")
+
+    ranked = sorted(
+        enumerate(candidates),
+        key=lambda pair: (
+            -float(pair[1].get("rule_score", pair[1].get("average_score", 0)))
+            if _number(pair[1].get("rule_score", pair[1].get("average_score", 0)))
+            else float("inf"),
+            pair[0],
+        ),
+    )
+    accepted_ranked: list[dict] = []
+    rejected: list[dict] = []
+
+    for original_index, candidate in ranked:
+        reason = None
+        if not isinstance(candidate, dict):
+            reason = "candidate_not_object"
+        else:
+            start = candidate.get("start_seconds")
+            end = candidate.get("end_seconds")
+            score = candidate.get("rule_score", candidate.get("average_score"))
+            category = candidate.get("category")
+            evidence = candidate.get("evidence")
+
+            if not _number(start) or not _number(end):
+                reason = "invalid_timestamps"
+            elif start < 0 or end <= start or end > source_duration:
+                reason = "outside_source_bounds"
+            elif end - start > max_duration:
+                reason = "duration_exceeds_limit"
+            elif not _number(score) or not 0 <= score <= 100:
+                reason = "invalid_score"
+            elif not isinstance(category, str) or not category.strip():
+                reason = "missing_category"
+            elif not isinstance(evidence, str) or not evidence.strip():
+                reason = "missing_evidence"
+
+        if reason is None:
+            duplicate = next(
+                (
+                    prior for prior in accepted_ranked
+                    if prior["category"] == candidate["category"]
+                    and _overlap_ratio(prior, candidate) > max_same_category_overlap
+                ),
+                None,
+            )
+            if duplicate is not None:
+                reason = "same_category_overlap"
+
+        if reason:
+            rejected.append({
+                "index": original_index,
+                "candidate": candidate,
+                "reason": reason,
+            })
+        else:
+            accepted_ranked.append(candidate)
+
+    accepted = sorted(
+        accepted_ranked,
+        key=lambda item: (item["start_seconds"], item["end_seconds"]),
+    )
+    rejected.sort(key=lambda item: item["index"])
+    return accepted, rejected
