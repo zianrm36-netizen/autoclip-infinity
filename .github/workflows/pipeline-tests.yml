@@ -6,6 +6,7 @@ on:
       - main
       - recovery-engine-staging
       - cloud-agent-integration-staging
+      - fusion-harp-quality-gate
     paths:
       - "router/**"
       - "scripts/harp_v3/**"
