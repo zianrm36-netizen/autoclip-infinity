@@ -71,3 +71,13 @@ test("dashboard displays retry attempts from the Bridge task summary", () => {
   assert.ok(html.includes('attempts.textContent = attemptCount + "/" + maxAttempts'));
   assert.ok(html.includes("cell.colSpan = 5"));
 });
+
+
+test("dashboard restores every preview metric when the live API fails", () => {
+  assert.ok(html.includes("const previewMetrics = {"));
+  assert.ok(html.includes("function resetPreview()"));
+  for (const id of ["total", "succeeded", "queued", "running", "failed"]) {
+    assert.ok(html.includes(`byId("metric-${id}").textContent = previewMetrics.${id}`));
+  }
+  assert.ok(html.includes("resetPreview();"));
+});
