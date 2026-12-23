@@ -90,6 +90,17 @@ class StagedAttempt:
     def final_prefix(self) -> str:
         return f"OUTPUT/{self.job_id}/PIPELINE"
 
+    def check_capacity(self, available_bytes: int, reserve_bytes: int = 0) -> int:
+        """Return required bytes or fail before any simulated remote write."""
+        if (isinstance(available_bytes, bool) or not isinstance(available_bytes, int)
+                or isinstance(reserve_bytes, bool) or not isinstance(reserve_bytes, int)
+                or available_bytes < 0 or reserve_bytes < 0):
+            raise ValueError("Capacity values must be non-negative integers")
+        required = sum(len(data) for data in self.expected.values()) + reserve_bytes
+        if available_bytes < required:
+            raise SafetyError("Insufficient capacity; staging upload blocked")
+        return required
+
     def begin(self) -> None:
         if self.state is not State.ABSENT:
             raise SafetyError("Attempt has already been started")
@@ -154,6 +165,11 @@ class StagedAttempt:
             raise SafetyError("Final path already exists; refusing overwrite")
         if outcome not in {"complete", "fail_before", "partial", "lost_response"}:
             raise ValueError("Unknown simulated promotion outcome")
+        marker_path = f"{self.staging_prefix}/_SUCCESS.json"
+        if (self.manifest_bytes is None
+                or self.backend.files.get(marker_path) != self.manifest_bytes):
+            self.state = State.UNRESOLVED
+            raise SafetyError("Staging manifest read-back mismatch; refusing promotion")
         self.state = State.PROMOTION_STARTED
         staged = self.backend.under(self.staging_prefix)
         if outcome == "fail_before":
