@@ -283,6 +283,24 @@ class TestVerifyCandidates(unittest.TestCase):
         self.assertEqual(result["ai_provider_used"], "groq")
 
 
+class TestVerificationLogging(unittest.TestCase):
+    def test_parse_error_does_not_log_raw_model_response(self):
+        import contextlib
+        import io
+
+        secret_text = "PRIVATE_TRANSCRIPT_SENTINEL_7391"
+        router = FakeRouter(response=FakeResponse(
+            ok=True, content=f"invalid response containing {secret_text}"
+        ))
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            result = V.verify_candidates([mk_cand()], router)
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("parse_error", result["fallback_reason"])
+        self.assertNotIn(secret_text, stderr.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
+
+
 class TestIntegrationWithRouter(unittest.TestCase):
     def test_full_flow_with_mock_adapter(self):
         import sys as _sys
