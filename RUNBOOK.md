@@ -64,6 +64,18 @@ GitHub Actions runs the relevant suites for changes to the router, HARP, pipelin
 - Check the workflow's Drive-space preflight and destination-conflict messages.
 - Never delete INPUT or completed OUTPUT files just to make a retry succeed. Use a new unique job ID only after confirming that doing so will not create an unwanted duplicate job or output.
 
+### Workflow cancellation, timeout, or interrupted Drive upload
+
+A cancelled GitHub Actions run can stop before its final upload or completion checks. Treat the workflow conclusion as authoritative; a started run is not proof of a complete result.
+
+- The full-pipeline workflow saves its available output as a GitHub Actions artifact before attempting the optional Drive upload. If the run is cancelled during upload, preserve and inspect that artifact.
+- The full-pipeline workflow refuses to upload into an existing `OUTPUT/{job_id}` directory. A partial upload can therefore block a blind retry with the same job ID.
+- The Bridge Cloud Runner uses a success manifest published only after the uploaded file inventory is verified. If the task is retried after a runner interruption, it reuses prior output only when task identity, job ID, source hash, complete inventory, and remote SHA-256 checks all match.
+- If a Cloud Runner finds an existing output folder without a valid success manifest, it deliberately stops for manual reconciliation. This includes a partially uploaded folder; it does not delete, overwrite, or guess which files are safe.
+- Preserve the entire affected OUTPUT folder and the source in INPUT. Do not delete files, overwrite the folder, or launch another job to work around the collision. Have an authorized operator inspect the Actions artifact/logs and Drive inventory, then decide on a documented recovery action with explicit approval.
+
+A Bridge lease expiry can make a task eligible for retry, but it does not make an incomplete Drive upload safe to reuse. Queue recovery and output recovery are separate safeguards.
+
 ### AI verification falls back
 
 The pipeline may finish with heuristic-only verification when free AI providers are unavailable or return malformed responses. Check the workflow report's `ai_verified` and fallback reason fields. Do not interpret a successful render as proof that AI verification succeeded.
