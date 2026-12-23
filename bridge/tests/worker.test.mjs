@@ -310,6 +310,9 @@ test("process tasks reject a job_id already used by another process task", async
     env
   );
   assert.equal(first.status, 201);
+  const firstBody = await first.json();
+  sqlite.prepare("UPDATE tasks SET status = 'failed' WHERE id = ?")
+    .run(firstBody.task.id);
 
   const duplicate = await worker.fetch(
     request("/v1/tasks", "POST", {
