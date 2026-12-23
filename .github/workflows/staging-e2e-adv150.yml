@@ -227,6 +227,27 @@ jobs:
           if not isinstance(files, list) or not files:
               raise SystemExit("Remote success manifest has no file inventory.")
 
+          # This E2E is a clip-generation test, not merely a successful analysis test.
+          # Require at least one rendered MP4 and reconcile it with the pipeline count.
+          counts = manifest.get("counts")
+          if not isinstance(counts, dict):
+              raise SystemExit("Remote success manifest has invalid pipeline counts.")
+          reported_clips = counts.get("clips_rendered")
+          if isinstance(reported_clips, bool) or not isinstance(reported_clips, int) or reported_clips < 1:
+              raise SystemExit("E2E produced no rendered clips; refusing to report success.")
+          clip_entries = [
+              entry for entry in files
+              if isinstance(entry, dict)
+              and isinstance(entry.get("path"), str)
+              and entry["path"].startswith("clips/")
+              and entry["path"].lower().endswith(".mp4")
+          ]
+          if len(clip_entries) != reported_clips:
+              raise SystemExit(
+                  f"Manifest clip inventory mismatch: found {len(clip_entries)} MP4 files; "
+                  f"pipeline reports {reported_clips} rendered clips."
+              )
+
           # Confirm the remote directory contains exactly the manifest inventory.
           listing = subprocess.run(
               ["rclone", "lsjson", f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE",
