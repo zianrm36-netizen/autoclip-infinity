@@ -314,13 +314,12 @@ def build_router():
     try:
         from router.adapters import build_router as make_router
     except ModuleNotFoundError as exc:
-        # The staging pipeline currently ships ai_verifier.py but not the
-        # optional router package. Do not fail the entire media job merely
-        # because provider credentials exist; full_pipeline has a safe
-        # heuristic verification path when router=None.
-        if exc.name == "router" or (exc.name or "").startswith("router."):
+        # Heuristic verification is an intentional fallback only when the
+        # repository's optional router package is unavailable. Missing
+        # nested dependencies must surface instead of silently disabling AI.
+        if exc.name == "router":
             print(
-                "AI router package is not installed; continuing with "
+                "AI Router package is unavailable; continuing with "
                 "heuristic verification (no AI provider call).",
                 file=sys.stderr,
                 flush=True,
