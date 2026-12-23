@@ -144,11 +144,11 @@ class TestBuildSequences(unittest.TestCase):
     def test_prefers_complete_path_over_greedy_high_score_reveal(self):
         hook = self._mk("HOOK", 0)
         attention = self._mk("ATTENTION", 10)
-        greedy_reveal = self._mk("REVEAL", 600)
+        greedy_reveal = self._mk("REVEAL", 100)
         greedy_reveal["rule_score"] = 100
-        viable_reveal = self._mk("REVEAL", 100)
+        viable_reveal = self._mk("REVEAL", 600)
         viable_reveal["rule_score"] = 45
-        payoff = self._mk("PAYOFF", 650)
+        payoff = self._mk("PAYOFF", 1190)
         payoff["rule_score"] = 50
 
         seqs = sa.build_story_sequences([
@@ -158,10 +158,10 @@ class TestBuildSequences(unittest.TestCase):
         self.assertEqual(len(seqs), 1)
         self.assertTrue(seqs[0]["sequence_complete"])
         self.assertEqual(
-            seqs[0]["stages"]["REVEAL"]["start_seconds"], 100
+            seqs[0]["stages"]["REVEAL"]["start_seconds"], 600
         )
         self.assertEqual(
-            seqs[0]["stages"]["PAYOFF"]["start_seconds"], 650
+            seqs[0]["stages"]["PAYOFF"]["start_seconds"], 1190
         )
         self.assertIn("sequence_score", seqs[0])
 
@@ -212,7 +212,7 @@ REAL_TRANSCRIPT = Path.home() / "storage/shared/AUTOCLIP/ANALYSIS/transcript.srt
 
 @unittest.skipUnless(REAL_TRANSCRIPT.exists(), "real transcript not available")
 class TestRealTranscript(unittest.TestCase):
-    def test_v32_analyzer_produces_all_categories(self):
+    def test_v33_analyzer_produces_all_categories(self):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "out.json"
             old_argv = sys.argv
