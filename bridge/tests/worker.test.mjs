@@ -173,7 +173,7 @@ test("retryable failure becomes terminal when max attempts are exhausted", async
     }), env
   );
   const createdBody = await created.json();
-  sqlite.prepare("UPDATE tasks SET attempt_count = 3 WHERE id = ?").run(createdBody.task.id);
+  sqlite.prepare("UPDATE tasks SET max_attempts = 1 WHERE id = ?").run(createdBody.task.id);
   const claimedResponse = await worker.fetch(
     request("/v1/agent/poll", "POST", { agent_id: "retry-test", actions: ["process"] }), env
   );
