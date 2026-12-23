@@ -116,17 +116,14 @@ jobs:
 
           # Verify the process job_id uniqueness guard actually exists remotely.
           # This protects persistent Drive OUTPUT directories from duplicate jobs.
+          EXPECTED_INDEX_SQL="create unique index idx_tasks_process_job_id_unique on tasks (json_extract(payload_json, '$.job_id')) where action = 'process' and json_valid(payload_json) and json_type(payload_json, '$.job_id') = 'text'"
           d1_query "SELECT name, tbl_name, sql FROM sqlite_master WHERE type='index' AND name='idx_tasks_process_job_id_unique';" |
-            jq -e '
+            jq -e --arg expected "$EXPECTED_INDEX_SQL" '
               .result[0].results as $rows |
               ($rows | length) == 1 and
               $rows[0].name == "idx_tasks_process_job_id_unique" and
               $rows[0].tbl_name == "tasks" and
-              (($rows[0].sql | gsub("\\s+"; " ") | ascii_downcase) ==
-               ("create unique index idx_tasks_process_job_id_unique on tasks (json_extract(payload_json, " +
-                "\u0027" + "$.job_id" + "\u0027" + ")) where action = " +
-                "\u0027" + "process" + "\u0027" + " and json_valid(payload_json) and json_type(payload_json, " +
-                "\u0027" + "$.job_id" + "\u0027" + ") = " + "\u0027" + "text" + "\u0027"))
+              (($rows[0].sql | gsub("\\s+"; " ") | ascii_downcase) == $expected)
             ' >/dev/null
           DUPLICATE_JOB_IDS="$(d1_query "SELECT COUNT(*) AS n FROM (SELECT json_extract(payload_json, '$.job_id') AS job_id FROM tasks WHERE action='process' AND json_valid(payload_json) AND json_type(payload_json, '$.job_id')='text' GROUP BY json_extract(payload_json, '$.job_id') HAVING COUNT(*) > 1);" | jq -er '.result[0].results[0].n')"
           if [[ "$DUPLICATE_JOB_IDS" != "0" ]]; then
