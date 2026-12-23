@@ -5,7 +5,7 @@ Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI on
 **Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
 **Current integration status (2026-12-23):** staging-only; **NOT production-ready**. Bridge/Cloud Runner integration remains in Draft PR #18 and has not been merged or deployed.
 **Current staging branch:** `cloud-agent-integration-staging`
-**Last CI-validated integration commit:** `64db7ba35c9b868eb6bebe6a77d589140040c8f9`
+**Current staging head (CI pending):** `df9741612ffefd7be7b18b8a791f07b487660f57`
 **Pull request:** [#18 — Draft / Open / Not merged](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18)
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
@@ -71,13 +71,13 @@ Pipeline stages (all in cloud):
 ## Directory Structure
 
     autoclip-infinity/
-    |-- .github/workflows/        Cloud workflows (8 total, workflow_dispatch only)
+    |-- .github/workflows/        Cloud, CI, and staging automation (18 workflows)
     |   |-- cloud-full-pipeline.yml       MAIN: Whisper -> analyze -> verify -> render
     |   |-- cloud-transcription.yml       Whisper-only (frozen)
     |   |-- cloud-router-health.yml       AI provider health check
     |   |-- cloud-clip-engine.yml         Test clip engine (3x30s)
     |   |-- cloud-drive-test.yml          Drive connectivity test
-    |   |-- cloud-job.yml                 Generic worker
+    |   |-- cloud-agent-runner.yml         Staging queue runner (manual opt-in)
     |   |-- cloud-test.yml                Sanity + provider scanner
     |   `-- ffmpeg-test.yml               FFmpeg sanity
     |-- router/                  AI Router package (failover, circuit breaker)
@@ -105,6 +105,8 @@ Pipeline stages (all in cloud):
     |-- requirements.txt         Termux deps (requests)
     |-- requirements-cloud.txt   Cloud deps (faster-whisper, av, requests)
     `-- .env.example             API key template (actual .env gitignored)
+
+The former `cloud-job.yml` placeholder was removed: it only emitted a synthetic success result and did not execute a real pipeline task. The supported CLI submits to `cloud-full-pipeline.yml`; the Bridge queue worker is isolated in `cloud-agent-runner.yml`.
 
 ## Component Status
 
