@@ -93,7 +93,7 @@ The separate approvals are intentional: processing and writing to Drive are dist
     |   |-- autoclip_cli.py      Optional local CLI (not needed for cloud operation)
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
-    |   |-- autoclip_sync.sh     rclone INPUT/OUTPUT sync
+    |   |-- autoclip_sync.sh     Optional local rclone sync helper (not required)
     |   |-- harp_v3/             Story Analyzer v3.2 + tests + fixtures
     |   `-- pipeline/            Cloud pipeline modules (renderer, ai_verifier, full_pipeline)
     |-- legacy/engine/           Archived legacy ENGINE scripts (8 files + README)
@@ -163,7 +163,7 @@ Full detail: [MASTER_PLAN.md](MASTER_PLAN.md)
 - M3  AI Router — Failover & Observability — CLOSED
 - M4  Story Analyzer v3.2 Stabilization — CLOSED
 - M5  Full Cloud Migration — CLOSED (legacy deleted)
-- M6  Cloud Orchestration & Termux CLI — CLOSED
+- M6  Cloud Orchestration & Optional Local CLI — CLOSED
 - M7  End-to-End Testing — CLOSED (169 tests, real AI verified)
 - M8  Production Hardening & Handoff — CURRENT (docs + release)
 
