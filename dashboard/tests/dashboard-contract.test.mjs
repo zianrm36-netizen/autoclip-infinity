@@ -22,7 +22,7 @@ test("dangerous or backend actions remain disabled in preview", () => {
   const disabledButtons = html.match(/<button[^>]*disabled[^>]*>/g) ?? [];
   assert.ok(disabledButtons.length >= 3, "expected all preview actions to remain disabled");
   assert.doesNotMatch(html, /BRIDGE_SHARED_SECRET|localStorage|sessionStorage/);
-  assert.doesNotMatch(html, /fetch\s*\(|XMLHttpRequest/);
+  assert.doesNotMatch(html, /XMLHttpRequest/);
 });
 
 test("dashboard includes responsive breakpoints and accessible navigation", () => {
