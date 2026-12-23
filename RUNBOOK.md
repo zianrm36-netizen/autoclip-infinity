@@ -76,6 +76,10 @@ A cancelled GitHub Actions run can stop before its final upload or completion ch
 
 A Bridge lease expiry can make a task eligible for retry, but it does not make an incomplete Drive upload safe to reuse. Queue recovery and output recovery are separate safeguards.
 
+- **Cloud Runner checkpoint limitation:** the staging runner's GitHub Actions artifact contains reports/logs only; rendered clips and intermediate transcription files live on the ephemeral runner disk. If the runner is cancelled or the VM disappears before a verified Drive upload, those local intermediates are not resumable and a later lease retry may repeat transcription/rendering.
+- This is currently an explicit safety trade-off: do not add automatic checkpoint uploads to Drive, artifact retention of rendered videos, or cross-run restore without a separate storage/retention design and explicit approval. Such changes affect storage cost, user video privacy, and Drive usage.
+- Recovery decision by failure boundary: (1) before output upload, retry may recompute from the preserved INPUT source; (2) during output upload, treat the existing job folder as partial and stop for manual reconciliation; (3) after all output files are verified but before the success manifest is published, stop because the folder lacks a trusted completion marker; (4) after manifest publication but before Bridge acknowledgement, retry may reuse output only after the manifest identity, inventory, and remote hashes all verify.
+- No recovery path may delete, rename, or overwrite INPUT/OUTPUT automatically. Keep the same job ID blocked while an incomplete output folder exists; an authorized operator must approve any manual remediation.
 ### AI verification falls back
 
 The pipeline may finish with heuristic-only verification when free AI providers are unavailable or return malformed responses. Check the workflow report's `ai_verified` and fallback reason fields. Do not interpret a successful render as proof that AI verification succeeded.
