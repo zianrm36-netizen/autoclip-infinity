@@ -1,0 +1,33 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const html = await readFile(resolve(here, "../index.html"), "utf8");
+
+test("dashboard declares Indonesian document and mobile viewport", () => {
+  assert.match(html, /<html lang="id">/);
+  assert.match(html, /name="viewport"[^>]*width=device-width/);
+});
+
+test("preview data is clearly disclosed as simulated", () => {
+  assert.match(html, /PREVIEW MODE/);
+  assert.match(html, /data simulasi/i);
+  assert.match(html, /bukan data live/i);
+});
+
+test("dangerous or backend actions remain disabled in preview", () => {
+  const disabledButtons = html.match(/<button[^>]*disabled[^>]*>/g) ?? [];
+  assert.ok(disabledButtons.length >= 3, "expected all preview actions to remain disabled");
+  assert.doesNotMatch(html, /BRIDGE_SHARED_SECRET|localStorage|sessionStorage/);
+  assert.doesNotMatch(html, /fetch\s*\(|XMLHttpRequest/);
+});
+
+test("dashboard includes responsive breakpoints and accessible navigation", () => {
+  assert.match(html, /@media\s*\(max-width:\s*900px\)/);
+  assert.match(html, /@media\s*\(max-width:\s*520px\)/);
+  assert.match(html, /aria-label="Navigasi utama"/);
+  assert.match(html, /role="status"/);
+});
