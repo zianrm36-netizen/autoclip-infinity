@@ -1,6 +1,6 @@
 # AUTOCLIP INFINITY
 
-Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI only.
+Automated video clipping pipeline — cloud-operated, no Termux-on-phone dependency, free-AI only.
 
 **Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
 **Current integration status (2026-12-23):** staging-only; **NOT production-ready**. Bridge/Cloud Runner integration remains in Draft PR #18 and has not been merged or deployed.
@@ -16,7 +16,7 @@ The original v1.0 pipeline test count is historical. Current staging PR checks p
 
 ## What It Does
 
-Send a video via Termux CLI → cloud GitHub Actions runs the full pipeline → clips land in Google Drive.
+Upload a source video to Google Drive `INPUT`, then start the cloud workflow from GitHub Actions (or use the optional CLI from any supported computer). GitHub Actions runs the full pipeline and stores approved results in Google Drive.
 
 Pipeline stages (all in cloud):
 1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
@@ -25,48 +25,47 @@ Pipeline stages (all in cloud):
 4. **Renderer** — ffmpeg clip cuts (720x1280 vertical, H.264 + AAC)
 5. **Output** — uploads to Drive `OUTPUT/{job_id}/PIPELINE/`
 
-## Quick Start (Termux)
+## Quick Start (Cloud — no Termux required)
 
-    # 1. Submit a video (upload + trigger cloud workflow)
-    python3 scripts/autoclip_cli.py submit ~/storage/shared/AUTOCLIP/INPUT/video.mov --confirm-source-upload --confirm-processing --confirm-drive-upload
+1. Upload the source video to Google Drive: `AUTOCLIP_INFINITY/INPUT/`.
+2. Open the repository on GitHub and select **Actions → AUTOCLIP INFINITY FULL PIPELINE**.
+3. Choose **Run workflow**, enter the exact source filename and a unique job ID.
+4. Explicitly enable `confirm_processing` to approve downloading and processing the real video.
+5. Enable `confirm_drive_upload` only if you also approve writing the generated output to `AUTOCLIP_INFINITY/OUTPUT/{job_id}/`.
+6. Start the workflow and follow its run logs. Results are also preserved as a GitHub Actions artifact.
 
-    # 2. Check status (local record + recent GitHub runs)
-    python3 scripts/autoclip_cli.py status
+The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the source exists, refuses an existing output job directory, and checks available Drive space before upload.
 
-    # 3. Fetch results when done
-    python3 scripts/autoclip_cli.py fetch <job_id>
+### Optional local CLI (not required)
 
-    # 4. List all local jobs
-    python3 scripts/autoclip_cli.py list
+`scripts/autoclip_cli.py` remains available for users who prefer a command-line controller on a supported computer. It is optional; the cloud workflow can be started directly from GitHub Actions without installing Termux or running commands on an Android phone. Its tests remain in CI.
 
 ## Prerequisites
 
-**Termux (local):**
-- Python 3.11+, git, rclone, ffmpeg
-- `.env` with API keys:
-  - `GROQ_API_KEY` (required for AI verify)
-  - `GEMINI_API_KEY` (optional, failover)
-  - `OPENROUTER_API_KEY` (optional, failover)
-  - `GITHUB_TOKEN` (required — GitHub PAT with `workflow` scope for CLI trigger)
-- rclone configured for Drive (`gdrive:` remote)
-
 **Cloud (GitHub Actions):**
-- Repo secrets: `RCLONE_CONFIG_CONTENT` (existing) + `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` (AI verify — workflow falls back to heuristic-only if missing)
+- Repository secrets: `RCLONE_CONFIG_CONTENT` for Google Drive access.
+- `GROQ_API_KEY`, `GEMINI_API_KEY`, and `OPENROUTER_API_KEY` are optional AI verification providers; the pipeline can fall back to heuristic-only mode if unavailable.
+- Access to the repository's Actions tab and permission to run the workflow.
+
+**Source storage:**
+- The selected source video must already exist in `AUTOCLIP_INFINITY/INPUT/` on the configured Google Drive remote.
+- No Termux installation, Android shell, local Python environment, or phone-side background process is required for the cloud workflow.
 
 ## Architecture
 
-    +------------------+     +----------------------+     +-----------------------+
-    |  Termux (local)  | --> |  Google Drive        | --> |  GitHub Actions       |
-    |  CLI + control   |     |  AUTOCLIP_INFINITY/  |     |  (cloud heavy)        |
-    |  no heavy proc.  |     |  INPUT / OUTPUT      |     |  Whisper + ffmpeg     |
-    +------------------+     +----------------------+     +-----------------------+
-                                                                  |
-                                                                  v
-                                                          +-----------------------+
-                                                          |  AI Router (failover) |
-                                                          |  Groq -> Gemini ->    |
-                                                          |  OpenRouter           |
-                                                          +-----------------------+
+    +----------------------+     +----------------------+     +-----------------------+
+    |  GitHub Actions UI   | --> |  Google Drive        | --> |  GitHub Actions       |
+    |  Manual cloud trigger|     |  AUTOCLIP_INFINITY/  |     |  (cloud processing)   |
+    |  no phone agent      |     |  INPUT / OUTPUT      |     |  Whisper + HARP +     |
+    +----------------------+     +----------------------+     |  AI verify + ffmpeg   |
+                                                               +-----------------------+
+                                                                          |
+                                                                          v
+                                                               +-----------------------+
+                                                               |  Approved output      |
+                                                               |  Drive OUTPUT +       |
+                                                               |  Actions artifact     |
+                                                               +-----------------------+
 
 ## Directory Structure
 
@@ -103,7 +102,7 @@ Pipeline stages (all in cloud):
     |-- PROJECT_STATE.md         Current milestone + audit findings + closure summaries
     |-- ARCHITECTURE.md          Detailed architecture doc
     |-- RUNBOOK.md               Operations guide
-    |-- requirements.txt         Termux deps (requests)
+    |-- requirements.txt         Optional local CLI deps (requests)
     |-- requirements-cloud.txt   Cloud deps (faster-whisper, av, requests)
     `-- .env.example             API key template (actual .env gitignored)
 
@@ -120,7 +119,7 @@ The former `cloud-job.yml` placeholder, frozen duplicate `cloud-transcription.ym
 | AI verifier (batch) | scripts/pipeline/ai_verifier.py | WORKING (28 tests) |
 | Pipeline orchestrator | scripts/pipeline/full_pipeline.py | WORKING (17 tests) |
 | Unified workflow | .github/workflows/cloud-full-pipeline.yml | WORKING (11 steps) |
-| Termux CLI | scripts/autoclip_cli.py | WORKING (35 tests) |
+| Optional local CLI | scripts/autoclip_cli.py | AVAILABLE (not required for cloud operation) |
 | Legacy ENGINE | legacy/engine/ | ARCHIVED (deleted from local, kept in repo) |
 
 ## Testing
@@ -147,7 +146,7 @@ Live smoke tests (require `.env` keys):
 ## Rules (non-negotiable)
 
 1. No rebuild of working components (Whisper cloud, HARP visual)
-2. Heavy processing = cloud. Termux = control only.
+2. All heavy processing and normal operation = cloud. A local CLI is optional, never required.
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
 5. No delete / commit / secret changes without explicit approval
@@ -171,7 +170,7 @@ Full detail: [MASTER_PLAN.md](MASTER_PLAN.md)
 ## Known Gaps / Backlog (post-v1.0)
 
 - YouTube/TikTok URL support (yt-dlp) — deferred to v1.1
-- Cloud workflow real execution — needs GitHub Secrets (GROQ/GEMINI/OPENROUTER_API_KEY) + GITHUB_TOKEN for CLI
+- Cloud workflow real execution — needs GitHub Secrets (`RCLONE_CONFIG_CONTENT`; optional AI provider keys); run directly from GitHub Actions
 - Subtitle burn-in — currently clips are raw ffmpeg cut (no burned-in subtitle). Legacy renderer had it, removed for v1.0 simplicity
 - Visual scene detector (scripts/harp/analyzer.py) — present in repo but not wired to pipeline (text-based v3.2 sufficient for v1.0)
 - Monitoring & alerting — GitHub Actions notifications / log aggregation deferred to v1.1
