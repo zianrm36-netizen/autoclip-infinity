@@ -880,5 +880,39 @@ class ExpectedTaskIdTests(unittest.TestCase):
                 expected_task_id_from_env()
 
 
+class FullPipelineOutputGuardTests(unittest.TestCase):
+    def test_workflow_checks_existing_output_with_exact_line_matching(self):
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github" / "workflows" / "cloud-full-pipeline.yml"
+        )
+        lines = workflow.read_text(encoding="utf-8").splitlines()
+        guards = [
+            line.strip() for line in lines
+            if 'grep -Fx -- "$JOB_ID/"' in line
+        ]
+        self.assertEqual(len(guards), 2)
+        self.assertTrue(all('<<< "$OUTPUT_DIRS"' in line for line in guards))
+        self.assertFalse(any("printf" in line for line in guards))
+
+    def test_exact_output_directory_match_does_not_match_prefix(self):
+        script = (
+            'OUTPUT_DIRS=$"PIPELINE-001/\\nPIPELINE-001-extra/"; '
+            'grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null'
+        )
+        exact = subprocess.run(
+            ["bash", "-c", script],
+            env={**os.environ, "JOB_ID": "PIPELINE-001"},
+            check=False,
+        )
+        prefix = subprocess.run(
+            ["bash", "-c", script],
+            env={**os.environ, "JOB_ID": "PIPELINE-00"},
+            check=False,
+        )
+        self.assertEqual(exact.returncode, 0)
+        self.assertNotEqual(prefix.returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
