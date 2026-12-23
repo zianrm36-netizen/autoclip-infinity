@@ -304,7 +304,7 @@ export default {
             p.video.includes("/") || p.video.includes("\\") ||
             p.video.includes("://") ||
             (p.job_id !== undefined &&
-              (typeof p.job_id !== "string" || !/^[A-Za-z0-9._-]{1,100}$/.test(p.job_id))) ||
+              (typeof p.job_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(p.job_id))) ||
             (p.language !== undefined &&
               (typeof p.language !== "string" || !/^[A-Za-z0-9_-]{2,12}$/.test(p.language))) ||
             (p.max_clips !== undefined &&
