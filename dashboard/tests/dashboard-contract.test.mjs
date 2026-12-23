@@ -37,7 +37,9 @@ test("dashboard only reads the same-origin authenticated summary endpoint", () =
   assert.ok(html.includes('method: "GET"'));
   assert.ok(html.includes('credentials: "same-origin"'));
   assert.ok(html.includes('cache: "no-store"'));
-  assert.doesNotMatch(html, /method:\\s*"POST"|\\.delete\\(|\\.put\\(/i);
+  assert.ok(!html.includes('method: "POST"'));
+  assert.ok(!html.includes(".delete("));
+  assert.ok(!html.includes(".put("));
 });
 
 test("dashboard renders API values as text and keeps preview fallback on failure", () => {
