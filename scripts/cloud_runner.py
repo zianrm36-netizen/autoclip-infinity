@@ -966,7 +966,7 @@ def is_retryable_failure(exc: Exception) -> bool:
     if isinstance(exc, RuntimeError):
         # api() converts HTTPError responses into RuntimeError. Retry only
         # status codes that indicate throttling or a transient server failure.
-        match = re.search(r"\\bBridge HTTP (\\d{3})\\b", str(exc))
+        match = re.search(r"\bBridge HTTP (\d{3})\b", str(exc))
         if match:
             status = int(match.group(1))
             return status in {408, 425, 429} or 500 <= status <= 599
