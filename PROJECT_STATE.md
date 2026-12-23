@@ -1,18 +1,19 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
 **Status date:** 2026-12-23  
-**Latest staging branch head:** `ba46130e9080256ca19869bdfe2ece16fd79c05b`
+**Latest staging branch head:** `c371318eab445cdd391eae9fe0ecb6f31732eeaa`
 
 ## Verified CI and workflow-audit status
 - Bridge Tests run [#170](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51239398386) on commit `e44bd9681b32914244be133d2bd12551c6948f96`: PASS; all test and post-job cleanup steps completed successfully.
-- The staging safety helper currently has 13 tests: 7 D1 inventory tests and 6 task-snapshot tests. The 13th regression test rejects missing, null, and unknown task statuses.
-- Added `.github/workflows/workflow-quality-security.yml` in commit `ba46130e9080256ca19869bdfe2ece16fd79c05b`. It is intended to run pinned Actionlint v1.7.12 and Zizmor v1.31.1; third-party actions are pinned to immutable commit SHAs, checkout credentials are not persisted, and permissions are read-only.
-- **Important: the first workflow-audit run [#1](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51239946028) failed immediately and GitHub returned zero jobs.** The workflow is not considered validated or operational yet; investigate the workflow-level failure and rerun before relying on it. Do not mark Actionlint or Zizmor as passed.
-- Pipeline Tests and Bridge Tests were also triggered on the new head; their latest conclusions must be checked separately before claiming the current head is fully green.
-- Branch comparison: `cloud-agent-integration-staging` is 131 commits ahead and 0 behind `recovery-engine-staging`.
+- The staging safety helper has 13 tests: 7 D1 inventory tests and 6 task-snapshot tests. The additional regression test rejects missing, null, and unknown task statuses.
+- Added `.github/workflows/workflow-quality-security.yml`; it runs Actionlint v1.7.12 and Zizmor v1.31.1 with read-only permissions and pinned checkout/setup-go action references.
+- The first audit workflow run [#1](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51239946028) failed before any jobs were created. Its failure reason is not exposed by the available GitHub job/log endpoints, so the cause is not yet confirmed.
+- Simplified the audit workflow: Zizmor is now installed from its pinned PyPI release and uses GitHub annotation output rather than the third-party zizmor action. This revision is commit `c371318eab445cdd391eae9fe0ecb6f31732eeaa`.
+- The GitHub integration's file-write commits did not trigger new workflow runs for the revised audit workflow; current head has no associated check runs. A manual `workflow_dispatch` is required to validate Actionlint and Zizmor. Neither tool is yet reported as passing.
+- Pipeline Tests and Bridge Tests passed on the preceding tested head `ba46130e9080256ca19869bdfe2ece16fd79c05b`; they have not been re-run on the latest docs/workflow-only commits.
+- Branch comparison before the latest two workflow/documentation commits showed staging 131 commits ahead and 0 behind `recovery-engine-staging`; refresh comparison before using this count operationally.
 - PR [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) remains Draft / Open / Not merged.
 - Staging Worker/D1 deployment and live runtime checks remain unverified. No deployment, migration, queue enqueue, video processing, or Google Drive changes were performed.
-- Google Drive INPUT sources and final OUTPUTs remain protected; no cleanup or deletion was performed.
 - Production readiness is NOT CLAIMED.
 
 ## Current safety controls
