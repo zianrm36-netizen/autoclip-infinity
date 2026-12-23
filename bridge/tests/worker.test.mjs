@@ -331,6 +331,33 @@ test("process tasks reject a job_id already used by another process task", async
   assert.equal(count, 1);
 });
 
+test("unique job_id migration fails closed when historical duplicates exist", async (t) => {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+
+  for (const file of [
+    "0001_create_tasks.sql",
+    "0002_allow_process_action.sql",
+    "0003_create_diagnostic_reports.sql",
+    "0004_add_task_recovery.sql",
+  ]) {
+    const sql = await readFile(new URL(`migrations/${file}`, root), "utf8");
+    sqlite.exec(sql);
+  }
+
+  sqlite.prepare(
+    "INSERT INTO tasks (id, action, payload_json, status, created_at, updated_at) VALUES (?, 'process', ?, 'failed', 1, 1)"
+  ).run("legacy-duplicate-1", JSON.stringify({ job_id: "historical-collision" }));
+  sqlite.prepare(
+    "INSERT INTO tasks (id, action, payload_json, status, created_at, updated_at) VALUES (?, 'process', ?, 'failed', 1, 1)"
+  ).run("legacy-duplicate-2", JSON.stringify({ job_id: "historical-collision" }));
+
+  const migration = await readFile(
+    new URL("migrations/0005_unique_process_job_id.sql", root), "utf8"
+  );
+  assert.throws(() => sqlite.exec(migration), /UNIQUE constraint failed/);
+});
+
 test("job_id uniqueness is scoped to process tasks", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
