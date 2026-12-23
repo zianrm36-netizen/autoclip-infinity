@@ -6,6 +6,7 @@ import math
 import os
 import re
 import tempfile
+import json
 from pathlib import Path
 from typing import Any
 
@@ -198,6 +199,37 @@ def render_clip(
         try:
             if temporary_path.stat().st_size <= 0:
                 return False, "ffmpeg produced an empty output file"
+        except OSError as exc:
+            return False, f"cannot inspect rendered output: {type(exc).__name__}: {exc}"
+
+        # Do not publish a merely non-empty file: ask ffprobe to parse the
+        # container and confirm that it contains a decodable video stream.
+        try:
+            probe = subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-show_entries",
+                    "stream=codec_type", "-of", "json", str(temporary_path),
+                ],
+                capture_output=True, text=True, timeout=30,
+            )
+        except subprocess.TimeoutExpired:
+            return False, "ffprobe validation timeout (30s)"
+        except FileNotFoundError:
+            return False, "ffprobe not found in PATH"
+        if probe.returncode != 0:
+            return False, (probe.stderr or "ffprobe could not read rendered output")[-1000:]
+        try:
+            streams = json.loads(probe.stdout).get("streams", [])
+            has_video = any(
+                isinstance(stream, dict) and stream.get("codec_type") == "video"
+                for stream in streams
+            )
+        except (json.JSONDecodeError, AttributeError, TypeError):
+            has_video = False
+        if not has_video:
+            return False, "ffprobe validation failed: rendered output has no video stream"
+
+        try:
             # A hard link publishes atomically and fails if another run won the race.
             os.link(temporary_path, output_path)
         except FileExistsError:
