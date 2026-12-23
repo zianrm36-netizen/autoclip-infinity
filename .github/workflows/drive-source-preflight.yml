@@ -1,6 +1,10 @@
 name: AUTOCLIP Drive Source Preflight
 
 on:
+  # Read-only inventory polling; this never queues or processes a video.
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
   push:
     branches:
       - cloud-agent-integration-staging
@@ -18,6 +22,7 @@ jobs:
       - name: Checkout staging code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: cloud-agent-integration-staging
           persist-credentials: false
 
       - name: Install rclone
