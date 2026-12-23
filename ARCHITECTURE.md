@@ -6,13 +6,13 @@
 
 ## System Overview
 
-Three-tier architecture:
+Cloud-operated architecture (no Android/Termux runtime dependency):
 
-    ┌──────────────┐   ┌──────────────┐   ┌─────────────────┐
-    │  CONTROL     │   │  STORAGE     │   │  COMPUTE        │
-    │  Termux CLI  │──▶│  Google Drive│──▶│  GitHub Actions │
-    │  (Python)    │   │  INPUT/OUTPUT│   │  Ubuntu runner  │
-    └──────────────┘   └──────────────┘   └─────────────────┘
+    ┌─────────────────┐   ┌──────────────┐   ┌─────────────────┐
+    │  CONTROL        │   │  STORAGE     │   │  COMPUTE        │
+    │  GitHub Actions │──▶│  Google Drive│──▶│  GitHub Actions │
+    │  workflow UI    │   │  INPUT/OUTPUT│   │  Ubuntu runner  │
+    └─────────────────┘   └──────────────┘   └─────────────────┘
                                                   │
                                                   ▼
                                            ┌─────────────────┐
@@ -22,7 +22,7 @@ Three-tier architecture:
                                            └─────────────────┘
 
 **Design principles:**
-1. **Termux = control only** — no heavy processing (Whisper, ffmpeg render happen in cloud)
+1. **Cloud operation = default** — trigger and monitor the supported workflow from GitHub Actions; no Termux or Android background process is required
 2. **Cloud = all compute** — GitHub Actions runner executes all ffmpeg/python work
 3. **Drive = storage bridge** — INPUT (source videos) and OUTPUT (results) in `gdrive:AUTOCLIP_INFINITY/`
 4. **Free AI only** — 3 providers (Groq, Gemini, OpenRouter) with automatic failover
@@ -30,23 +30,21 @@ Three-tier architecture:
 
 ## End-to-End Data Flow
 
-    [User runs CLI]
+    [User opens GitHub Actions]
            │
-           ├─ 1. autoclip submit video.mp4
-           │     ├── rclone upload → Drive INPUT
-           │     └── GitHub API POST → workflow_dispatch
+           ├─ 1. Upload source video to Drive INPUT (using Drive/web app)
            │
-           ├─ 2. cloud-full-pipeline.yml runs (GitHub Actions)
+           ├─ 2. Run AUTOCLIP INFINITY FULL PIPELINE
+           │     ├── Explicitly approve processing
+           │     ├── Optionally approve Drive output upload
            │     ├── rclone download video ← Drive INPUT
-           │     ├── ffmpeg extract audio (16kHz mono wav)
-           │     ├── Whisper large-v3-turbo → transcript.srt
-           │     ├── Story Analyzer v3.2 → story_candidates.json
-           │     ├── AI Verifier (via Router) → verified_candidates.json
+           │     ├── Whisper → transcript.srt
+           │     ├── Story Analyzer / HARP → candidates
+           │     ├── AI Verifier (via Router) → verified candidates
            │     ├── Renderer (ffmpeg) → clips/*.mp4
-           │     └── rclone upload → Drive OUTPUT/{job_id}/PIPELINE/
+           │     └── Save artifact; optionally upload → Drive OUTPUT/{job_id}/PIPELINE/
            │
-           └─ 3. autoclip fetch job_id
-                 └── rclone download ← Drive OUTPUT/{job_id}/PIPELINE/
+           └─ 3. Review run logs / download Actions artifact / retrieve Drive output
 
 ## Output Structure
 
@@ -186,24 +184,18 @@ ffmpeg clip cutting:
 - `failed` — input/parse/analyze error
 - `failed_render` — all clips failed to render
 
-## Termux CLI (`scripts/autoclip_cli.py`)
+## Optional local CLI (`scripts/autoclip_cli.py`) — not required
 
-    autoclip submit <video> [--job-id ID] [--language id]
-      ├── rclone upload → Drive INPUT
-      ├── GitHub API workflow_dispatch
-      └── record job (~/.autoclip_jobs.json)
+    Optional command-line helpers for supported desktop environments:
+      autoclip submit <video> [--job-id ID] [--language id]
+      autoclip status [job_id]
+      autoclip fetch <job_id> [--output dir]
+      autoclip list
 
-    autoclip status [job_id]
-      ├── local job record
-      └── recent GitHub runs (5)
+    These commands are convenience tooling only. The supported cloud workflow
+    can be run directly from GitHub Actions without this CLI or a phone agent.
 
-    autoclip fetch <job_id> [--output dir]
-      └── rclone download Drive OUTPUT/{job_id}/PIPELINE → local
-
-    autoclip list
-      └── local jobs view
-
-**Config (env from .env):**
+**Optional local CLI config (only when choosing to use the CLI):**
 - `GITHUB_TOKEN` (required) — PAT with `workflow` scope
 - `GITHUB_REPO` — default `zianrm36-netizen/autoclip-infinity`
 - `DRIVE_REMOTE` — default `gdrive:AUTOCLIP_INFINITY`
@@ -215,9 +207,9 @@ ffmpeg clip cutting:
 | `GROQ_API_KEY` | Local + Cloud | — | Groq primary AI |
 | `GEMINI_API_KEY` | Local + Cloud | — | Gemini fallback 1 |
 | `OPENROUTER_API_KEY` | Local + Cloud | — | OpenRouter fallback 2 |
-| `GITHUB_TOKEN` | Local CLI | — | Trigger workflows |
-| `GITHUB_REPO` | Local CLI | `zianrm36-netizen/autoclip-infinity` | Repo target |
-| `DRIVE_REMOTE` | Local CLI | `gdrive:AUTOCLIP_INFINITY` | Drive remote |
+| `GITHUB_TOKEN` | Optional local CLI | — | Trigger workflows from a computer |
+| `GITHUB_REPO` | Optional local CLI | `zianrm36-netizen/autoclip-infinity` | Repo target |
+| `DRIVE_REMOTE` | Optional local CLI | `gdrive:AUTOCLIP_INFINITY` | Drive remote |
 | `AI_ROUTER_ORDER` | Router | `groq,gemini,openrouter` | Provider chain |
 | `AI_ROUTER_MAX_RETRIES` | Router | `1` | Retries per provider |
 | `AI_ROUTER_TIMEOUT_S` | Router | `20` | HTTP timeout |
