@@ -611,6 +611,15 @@ class CloudRunnerPayloadTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     validate_task_payload({"id": "task-1", "payload": {"video": value}})
 
+    def test_rejects_dot_directory_job_ids(self):
+        for value in (".", ".."):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "Invalid job_id"):
+                    validate_task_payload({
+                        "id": "task-1",
+                        "payload": {"video": "source.mp4", "job_id": value},
+                    })
+
     def test_rejects_unknown_fields_and_invalid_clip_count(self):
         cases = [
             {"video": "a.mp4", "unexpected": True},
