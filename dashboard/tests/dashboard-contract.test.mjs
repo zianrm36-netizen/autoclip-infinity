@@ -33,16 +33,16 @@ test("dashboard includes responsive breakpoints and accessible navigation", () =
 });
 
 test("dashboard only reads the same-origin authenticated summary endpoint", () => {
-  assert.match(html, /fetch\\("\\/v1\\/dashboard\\/summary"/);
-  assert.match(html, /method:\\s*"GET"/);
-  assert.match(html, /credentials:\\s*"same-origin"/);
-  assert.match(html, /cache:\\s*"no-store"/);
+  assert.ok(html.includes('fetch("/v1/dashboard/summary"'));
+  assert.ok(html.includes('method: "GET"'));
+  assert.ok(html.includes('credentials: "same-origin"'));
+  assert.ok(html.includes('cache: "no-store"'));
   assert.doesNotMatch(html, /method:\\s*"POST"|\\.delete\\(|\\.put\\(/i);
 });
 
 test("dashboard renders API values as text and keeps preview fallback on failure", () => {
-  assert.match(html, /textContent\\s*=\\s*value/);
-  assert.match(html, /replaceChildren\\(\\)/);
-  assert.match(html, /setMode\\("preview"/);
-  assert.match(html, /setMode\\("live"/);
+  assert.ok(html.includes("td.textContent = value"));
+  assert.ok(html.includes("replaceChildren()"));
+  assert.ok(html.includes('setMode("preview"'));
+  assert.ok(html.includes('setMode("live"'));
 });
