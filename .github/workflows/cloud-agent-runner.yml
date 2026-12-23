@@ -79,7 +79,7 @@ jobs:
           name: autoclip-transcription-checkpoints-${{ inputs.checkpoint_run_id }}
           run-id: ${{ inputs.checkpoint_run_id }}
           github-token: ${{ github.token }}
-          path: cloud-runner-work/checkpoints
+          path: cloud-runner-work/checkpoint-restore
 
       - name: Install rclone for cloud Drive preflight
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true
@@ -130,6 +130,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           CLOUD_AGENT_ID: github-actions-cloud-runner
           CLOUD_CHECKPOINT_DIR: cloud-runner-work/checkpoints
+          CLOUD_CHECKPOINT_RESTORE_DIR: cloud-runner-work/checkpoint-restore
         run: |
           set -euo pipefail
           if [[ "$BRIDGE_BASE_URL" != https://autoclip-bridge-staging.* ]]; then
