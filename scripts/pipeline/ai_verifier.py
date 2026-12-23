@@ -172,6 +172,16 @@ def verify_candidates(
     if any(index >= len(candidates) for index in parsed):
         return _fallback(candidates, min_confidence, "parse_error: result index out of range")
 
+    expected_indices = set(range(len(candidates)))
+    returned_indices = set(parsed)
+    if returned_indices != expected_indices:
+        missing = sorted(expected_indices - returned_indices)
+        return _fallback(
+            candidates,
+            min_confidence,
+            f"incomplete_response: missing candidate indices {missing[:20]}",
+        )
+
     provider_used = _find_provider_used(router)
 
     verified_list = []
