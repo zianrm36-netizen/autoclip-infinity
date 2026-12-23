@@ -10,7 +10,7 @@
 - PR #18 remains Draft / Open / Not merged. Production readiness is not claimed.
 
 **Active branch:** `cloud-agent-integration-staging`  
-**Last CI-validated integration commit:** `64db7ba35c9b868eb6bebe6a77d589140040c8f9`  
+**Last CI-validated integration commit:** `8d8c519a1550d5b283757dfcd5874eabe5967d56` (Bridge + Pipeline CI PASS; documentation-only commits may follow)  
 **PR:** [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) — Draft / Open / Not merged  
 **Production readiness:** NOT CLAIMED  
 **Note:** Documentation sync commits may advance the branch SHA without changing the tested application code.
