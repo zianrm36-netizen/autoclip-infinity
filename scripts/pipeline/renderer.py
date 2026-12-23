@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import subprocess
 import math
+import os
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -144,7 +145,7 @@ def build_ffmpeg_command(
     """Construct ffmpeg command for one clip."""
     duration = max(0.1, end - start)
     return [
-        "ffmpeg", "-hide_banner", "-y",
+        "ffmpeg", "-hide_banner", "-n",
         "-ss", f"{start:.3f}",
         "-i", str(video_path),
         "-t", f"{duration:.3f}",
@@ -167,25 +168,44 @@ def render_clip(
     video_filter: str = DEFAULT_VIDEO_FILTER,
     subtitle_path: Path | None = None,
 ) -> tuple[bool, str]:
-    """Execute ffmpeg for one clip. Returns (success, error_message)."""
+    """Render to a temporary sibling and atomically publish without overwriting."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = build_ffmpeg_command(video_path, start, end, output_path, video_filter, subtitle_path)
+    if output_path.exists():
+        return False, "refusing to overwrite existing output file"
+    with tempfile.NamedTemporaryFile(
+        suffix=".partial.mp4", prefix=f".{output_path.stem}.",
+        dir=output_path.parent, delete=False,
+    ) as temporary:
+        temporary_path = Path(temporary.name)
+    temporary_path.unlink()
+    cmd = build_ffmpeg_command(
+        video_path, start, end, temporary_path, video_filter, subtitle_path
+    )
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=FFMPEG_TIMEOUT_S)
-    except subprocess.TimeoutExpired:
-        return False, f"ffmpeg timeout ({FFMPEG_TIMEOUT_S}s)"
-    except FileNotFoundError:
-        return False, "ffmpeg not found in PATH"
-    if result.returncode != 0:
-        return False, (result.stderr or "unknown ffmpeg error")[-1000:]
-    if not output_path.is_file():
-        return False, "ffmpeg exited successfully but output file is missing"
-    try:
-        if output_path.stat().st_size <= 0:
-            return False, "ffmpeg produced an empty output file"
-    except OSError as exc:
-        return False, f"cannot inspect ffmpeg output: {type(exc).__name__}: {exc}"
-    return True, ""
+        try:
+            result = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=FFMPEG_TIMEOUT_S
+            )
+        except subprocess.TimeoutExpired:
+            return False, f"ffmpeg timeout ({FFMPEG_TIMEOUT_S}s)"
+        except FileNotFoundError:
+            return False, "ffmpeg not found in PATH"
+        if result.returncode != 0:
+            return False, (result.stderr or "unknown ffmpeg error")[-1000:]
+        if not temporary_path.is_file():
+            return False, "ffmpeg exited successfully but output file is missing"
+        try:
+            if temporary_path.stat().st_size <= 0:
+                return False, "ffmpeg produced an empty output file"
+            # A hard link publishes atomically and fails if another run won the race.
+            os.link(temporary_path, output_path)
+        except FileExistsError:
+            return False, "refusing to overwrite existing output file"
+        except OSError as exc:
+            return False, f"cannot publish rendered output: {type(exc).__name__}: {exc}"
+        return True, ""
+    finally:
+        temporary_path.unlink(missing_ok=True)
 
 
 def render_all(
