@@ -455,7 +455,7 @@ def verify_local_clips(
         probe = run_capture(
             [
                 "ffprobe", "-v", "error",
-                "-show_entries", "format=duration:stream=codec_type,width,height,sample_rate,channels",
+                "-show_entries", "format=duration:stream=codec_type,width,height,sample_rate,channels,duration",
                 "-of", "json", str(clip),
             ],
             timeout=60,
@@ -503,6 +503,28 @@ def verify_local_clips(
             raise RuntimeError(f"Local QC found invalid duration: {clip.name}") from None
         if not math.isfinite(duration) or duration <= 0:
             raise RuntimeError(f"Local QC found invalid duration: {clip.name}")
+
+        # Stream durations are optional in some containers. When ffprobe
+        # provides them, reject materially truncated/misaligned A/V streams
+        # while allowing AAC encoder padding and timestamp rounding.
+        tolerance = max(1.0, duration * 0.05)
+        for stream in video_streams + audio_streams:
+            raw_stream_duration = stream.get("duration")
+            if raw_stream_duration in (None, "", "N/A"):
+                continue
+            try:
+                stream_duration = float(raw_stream_duration)
+            except (TypeError, ValueError, OverflowError):
+                raise RuntimeError(
+                    f"Local QC found invalid stream duration: {clip.name}"
+                ) from None
+            if (
+                not math.isfinite(stream_duration) or stream_duration <= 0
+                or abs(stream_duration - duration) > tolerance
+            ):
+                raise RuntimeError(
+                    f"Local QC found audio/video stream duration mismatch: {clip.name}"
+                )
 
     return [clip.name for clip in clips]
 
