@@ -188,6 +188,8 @@ jobs:
         run: python scripts/cloud_runner.py
 
       - name: Verify Bridge completion and remote success manifest
+        env:
+          TASK_ID: ${{ steps.enqueue.outputs.task_id }}
         shell: bash
         run: |
           set -euo pipefail
