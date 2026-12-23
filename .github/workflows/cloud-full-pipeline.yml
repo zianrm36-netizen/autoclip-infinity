@@ -31,6 +31,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: autoclip-full-pipeline
+  cancel-in-progress: false
+
 jobs:
   full-pipeline:
     if: inputs.confirm_processing == true
