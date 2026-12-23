@@ -19,6 +19,7 @@ from scripts.cloud_runner import (
     require_successful_pipeline,
     validate_task_payload,
     verify_drive_upload,
+    verify_local_clips,
 )
 
 
@@ -410,6 +411,71 @@ class RemoteOutputCollisionTests(unittest.TestCase):
             run.return_value.stdout = "INPUT/\nPROCESSING/\n"
             self.assertFalse(remote_output_exists("new-job"))
             run.assert_called_once()
+
+
+class LocalClipQualityTests(unittest.TestCase):
+    def _valid_probe(self, duration="2.5", streams=None):
+        return json.dumps({
+            "format": {"duration": duration},
+            "streams": streams if streams is not None else [
+                {"codec_type": "video", "width": 720, "height": 1280},
+                {"codec_type": "audio"},
+            ],
+        })
+
+    def test_accepts_valid_video_clip_and_checks_ffprobe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clips = Path(tmp) / "clips"
+            clips.mkdir()
+            (clips / "clip.mp4").write_bytes(b"not-empty")
+            heartbeat = object()
+            with patch("scripts.cloud_runner.run_capture") as capture:
+                capture.return_value.stdout = self._valid_probe()
+                result = verify_local_clips(Path(tmp), 1, heartbeat)
+            self.assertEqual(result, ["clip.mp4"])
+            self.assertEqual(capture.call_args.kwargs["heartbeat"], heartbeat)
+            self.assertEqual(capture.call_args.args[0][0], "ffprobe")
+
+    def test_rejects_missing_or_extra_mp4_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(RuntimeError, "expected 1"):
+                verify_local_clips(Path(tmp), 1)
+            clips = Path(tmp) / "clips"
+            clips.mkdir()
+            (clips / "one.mp4").write_bytes(b"x")
+            with self.assertRaisesRegex(RuntimeError, "expected 0"):
+                verify_local_clips(Path(tmp), 0)
+
+    def test_rejects_empty_clip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clips = Path(tmp) / "clips"
+            clips.mkdir()
+            (clips / "empty.mp4").write_bytes(b"")
+            with self.assertRaisesRegex(RuntimeError, "empty or missing"):
+                verify_local_clips(Path(tmp), 1)
+
+    def test_rejects_invalid_probe_metadata(self):
+        cases = [
+            ("{invalid", "could not parse"),
+            (self._valid_probe(streams=[{"codec_type": "audio"}]), "no video stream"),
+            (self._valid_probe(streams=[{"codec_type": "video", "width": 0, "height": 1280}]), "dimensions"),
+            (self._valid_probe(duration="0"), "duration"),
+            (self._valid_probe(duration="nan"), "duration"),
+        ]
+        for output, expected in cases:
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as tmp:
+                clips = Path(tmp) / "clips"
+                clips.mkdir()
+                (clips / "clip.mp4").write_bytes(b"not-empty")
+                with patch("scripts.cloud_runner.run_capture") as capture:
+                    capture.return_value.stdout = output
+                    with self.assertRaisesRegex(RuntimeError, expected):
+                        verify_local_clips(Path(tmp), 1)
+
+    def test_rejects_invalid_expected_count(self):
+        for value in (-1, True, 1.5, "1"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                verify_local_clips(Path("."), value)
 
 
 class PipelineUploadGuardTests(unittest.TestCase):
