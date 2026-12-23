@@ -76,7 +76,7 @@ For a retry of the same Bridge task:
 4. The runner downloads that artifact and accepts the transcript only if task ID, job ID, source SHA-256, language, model version, file sizes, and SHA-256 checksums all match.
 5. If any check fails, the artifact is ignored and Whisper runs again. The new run publishes its own checkpoint artifact if transcription completes.
 
-This is an optional, manually selected recovery aid; it does not automatically claim a task, access another repository, or write checkpoint data to Google Drive. Only completed transcription stages are checkpointed. HARP analysis and rendering still run again after a retry. Artifacts expire after 3 days, and no video files are stored in them.
+This is an optional, manually selected recovery aid; it does not automatically claim a task, access another repository, or write checkpoint data to Google Drive. Completed Whisper transcription and deterministic HARP story analysis are checkpointed. HARP cache reuse additionally requires matching task/job IDs, source SHA-256, transcript SHA-256, analyzer version, and an intact payload checksum. AI verification and rendering still run again after a retry. Artifacts expire after 3 days, and no video files are stored in them.
 
 ### Workflow cancellation, timeout, or interrupted Drive upload
 
