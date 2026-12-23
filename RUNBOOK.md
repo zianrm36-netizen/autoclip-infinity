@@ -1,191 +1,83 @@
 # AUTOCLIP INFINITY — Operations Runbook
 
-**Version:** v1.0
-**Audience:** operator (you)
-**Related:** [README.md](README.md), [ARCHITECTURE.md](ARCHITECTURE.md)
+**Operating model:** cloud-first. Normal operation requires no Termux, Android shell, local Python, local rclone, or phone-side background process.
+**Audience:** repository operator.
+**Related:** [README.md](README.md), [ARCHITECTURE.md](ARCHITECTURE.md), [PROJECT_STATE.md](PROJECT_STATE.md).
 
-## Prerequisites Check
+## Supported daily operation — GitHub Actions
 
-Run before first use (read-only):
+### 1. Prepare the source
 
-    python3 --version      # expect 3.11+
-    rclone version         # expect v1.60+
-    ffmpeg -version        # expect 6.0+
-    git --version          # any recent
-    rclone listremotes     # expect: gdrive:
+Upload the source video to the existing Google Drive folder:
 
-## First-Time Setup
+`AUTOCLIP_INFINITY/INPUT/`
 
-### 1. Clone repo (if not already)
+Use the exact filename, including its extension. Do not rename or overwrite existing INPUT files as part of a job submission. Keep source files and completed OUTPUT deliverables; this runbook does not authorize automatic cleanup.
 
-    cd ~
-    git clone https://github.com/zianrm36-netizen/autoclip-infinity.git
-    cd autoclip-infinity
+### 2. Start the cloud pipeline
 
-### 2. Create `.env` with API keys
+1. Open the repository's **Actions** tab.
+2. Select **AUTOCLIP INFINITY FULL PIPELINE**.
+3. Choose **Run workflow** on the intended branch.
+4. Enter a unique `job_id`, the exact `video_file` filename, and language code (default `id`).
+5. Set `confirm_processing=true` only when you approve downloading and processing that real source video.
+6. Set `confirm_drive_upload=true` only when you separately approve writing the finished output to Google Drive `OUTPUT/{job_id}/`.
+7. Start the workflow and inspect its run summary and logs.
 
-    cp .env.example .env
-    # Edit .env with real keys (use hidden input — see below)
+Processing and Drive upload are separate approvals. If processing is not explicitly approved, the workflow does not run the processing job. If Drive upload is not explicitly approved, the workflow preserves its available Actions artifact without writing the result to Drive.
 
-**Safe way to fill keys (hidden input, no shell history):**
+### 3. Retrieve results
 
-    cd ~/autoclip-infinity && python3 - <<'PY'
-    import getpass
-    from pathlib import Path
-    REQUIRED = [
-        ("GROQ_API_KEY", "gsk_"),
-        ("GEMINI_API_KEY", "AIza"),
-        ("OPENROUTER_API_KEY", "sk-or-v1-"),
-        ("GITHUB_TOKEN", "ghp_"),
-    ]
-    lines = ["# AUTOCLIP INFINITY — local secrets (DO NOT COMMIT)"]
-    for k, prefix in REQUIRED:
-        v = getpass.getpass(f"{k} (hidden): ").strip()
-        if v:
-            lines.append(f"{k}={v}")
-    Path(".env").write_text("\n".join(lines) + "\n")
-    Path(".env").chmod(0o600)
-    print("OK: .env written")
-    PY
+- When Drive upload was approved and verified, find the result under `AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/`.
+- When Drive upload was not approved, download the preserved GitHub Actions artifact from that workflow run before its retention period expires.
+- Check the workflow conclusion and output manifest; do not treat a started workflow as a successful completed job.
 
-### 3. Verify keys (live smoke test)
+## Cloud queue runner — staging integration only
 
-    cd ~/autoclip-infinity
-    python3 scripts/router_smoke.py
-    # Expect: ALL PROVIDERS OK (3/3)
+`AUTOCLIP Cloud Runner` is a separate Bridge queue integration, not the normal daily workflow.
 
-### 4. GitHub Secrets (for cloud AI verify — optional)
+- It is staging-only and is not production-ready or deployed as a supported production service.
+- Push/validation runs execute tests only. Queue polling requires a manual dispatch from `cloud-agent-integration-staging` with `run_queue=true`.
+- A queue run can claim and process one real task, access the configured Drive remote, and write a completed result. Do not enable it without explicit approval for that specific staging operation.
+- Required staging secrets are read from GitHub Actions; never paste secrets, passwords, tokens, or OTPs into chat or commit them to the repository.
+- Do not point the staging runner at production Bridge or production D1.
 
-Without these, cloud pipeline runs heuristic-only (still works, less accurate):
+## Optional developer tooling (not required)
 
-1. Open https://github.com/zianrm36-netizen/autoclip-infinity/settings/secrets/actions
-2. Add: `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`
-3. (Existing) `RCLONE_CONFIG_CONTENT` — already set from earlier
+`scripts/autoclip_cli.py` and local test commands remain optional for use on a supported computer. They are not required to upload a source, run the cloud pipeline, or retrieve cloud results. Do not install or run Termux on the user's phone for AUTOCLIP operation.
 
-## Daily Use — Submit → Status → Fetch
+## Automated validation
 
-### Submit a video
-
-    cd ~/autoclip-infinity
-    python3 scripts/autoclip_cli.py submit ~/storage/shared/AUTOCLIP/INPUT/video.mov
-
-Expected output:
-    [1/2] Uploading video.mov -> gdrive:AUTOCLIP_INFINITY/INPUT/video.mov
-      OK: uploaded
-    [2/2] Triggering cloud-full-pipeline.yml (job_id=AUTO-20261220-153000)...
-      OK: job AUTO-20261220-153000 triggered
-
-Custom job_id:
-    python3 scripts/autoclip_cli.py submit video.mov --job-id MY-PROJECT-001
-
-### Check status
-
-    python3 scripts/autoclip_cli.py status              # recent GitHub runs
-    python3 scripts/autoclip_cli.py status <job_id>     # specific job
-
-### Fetch results (when run is complete)
-
-    python3 scripts/autoclip_cli.py fetch <job_id>
-    # Output lands in ~/storage/shared/AUTOCLIP/OUTPUT/{job_id}/PIPELINE/
-    # Override: --output /custom/path
-
-### List all jobs
-
-    python3 scripts/autoclip_cli.py list
-
-## Running Tests
-
-### Full suite (169 tests)
-
-    # 1. Router (43)
-    python3 -m unittest discover -s router/tests -t . -b
-
-    # 2. Story Analyzer (26)
-    python3 -m unittest discover -s scripts/harp_v3 -t . -b
-
-    # 3. Pipeline (65)
-    python3 -m unittest discover -s scripts/pipeline -t . -b
-
-    # 4. CLI (35)
-    python3 -m unittest -b scripts/test_autoclip_cli.py
-
-### Live smoke tests (real APIs, needs .env)
-
-    python3 scripts/router_smoke.py               # 3 providers live check
-    python3 scripts/router_live_failover_test.py  # 4 failover scenarios
+GitHub Actions runs the relevant suites for changes to the router, HARP, pipeline, Bridge, Cloud Runner, and workflow definitions. Use the exact commit SHA and final check conclusion when reporting validation. A queued or in-progress check is not a pass; a documentation-only commit with no checks must not be described as CI-verified.
 
 ## Troubleshooting
 
-### `ERROR: GITHUB_TOKEN not set`
+### Workflow stops before processing
 
-Add `GITHUB_TOKEN=ghp_...` to `.env`. Token must be Classic PAT with `workflow` scope.
+- Confirm the exact source filename exists in Drive `AUTOCLIP_INFINITY/INPUT/`.
+- Confirm `confirm_processing` was explicitly enabled.
+- Review the first failing step in the Actions log. Do not retry blindly if an OUTPUT directory may already exist.
 
-### `router_smoke.py` → `401` / `auth_error`
+### Output upload is skipped or fails
 
-Key invalid or expired. Regenerate at provider console, update `.env`.
+- Confirm `confirm_drive_upload` was explicitly enabled if a Drive write was intended.
+- Check the workflow's Drive-space preflight and destination-conflict messages.
+- Never delete INPUT or completed OUTPUT files just to make a retry succeed. Use a new unique job ID only after confirming that doing so will not create an unwanted duplicate job or output.
 
-### `ai_verified=false, fallback_reason=parse_error`
+### AI verification falls back
 
-AI response truncated or malformed. Check:
-- `router/adapters/openai_compat.py` has `"max_tokens": 4096`
-- `router/adapters/gemini.py` has `maxOutputTokens: 4096` + `responseMimeType`
-- stderr shows `[ai_verifier DEBUG]` preview of response
+The pipeline may finish with heuristic-only verification when free AI providers are unavailable or return malformed responses. Check the workflow report's `ai_verified` and fallback reason fields. Do not interpret a successful render as proof that AI verification succeeded.
 
-### `ai_verified=false, fallback_reason=router_error`
+### Cloud Runner cannot reach Drive or Bridge
 
-All providers failed. Check `.env` keys + run `router_smoke.py`. Pipeline still completes with heuristic fallback.
+For the staging queue runner, verify that the required staging GitHub Actions secrets are configured by an authorized repository maintainer. The workflow deliberately fails closed when its Drive remote or staging Bridge configuration is missing. Do not print secret values into logs.
 
-### Cloud workflow fails at "Verify required secrets"
+## Data and safety rules
 
-Add `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` to GitHub Secrets (settings/secrets/actions).
-
-### `ffmpeg not found` in pipeline
-
-Install ffmpeg: `pkg install ffmpeg` (Termux). Cloud runner has ffmpeg preinstalled.
-
-### `rclone` upload fails
-
-Check Drive config: `rclone listremotes` → should show `gdrive:`. Reconfigure with `rclone config`.
-
-### State file corrupt (`.autoclip_jobs.json`)
-
-Graceful fallback — router returns empty state (no crash). Delete file if needed:
-`rm ~/.autoclip_jobs.json`
-
-## Maintenance
-
-### Update AI keys (rotate every 90 days)
-
-Use hidden input script from First-Time Setup section. `.env` is chmod 600, gitignored.
-
-### Update provider order
-
-Edit `.env`: `AI_ROUTER_ORDER=gemini,groq,openrouter` (comma-separated).
-
-### Clean test artifacts
-
-    rm -rf ~/m7_e2e*     # temp e2e output dirs (regenerable)
-
-### Update docs after important changes
-
-Update `PROJECT_STATE.md` after each milestone step (rule #6).
-
-## Emergency
-
-### All AI providers down
-
-Pipeline automatically falls back to heuristic-only (`ai_verified=false`). Clips still rendered. Safe.
-
-### Accidental `.env` exposure
-
-1. Rotate all keys at provider consoles immediately
-2. Update `.env` with new keys
-3. Verify: `python3 scripts/router_smoke.py`
-4. If committed to git: use `git filter-repo` (manual — contact repo owner)
-
-### Local storage full
-
-Check: `df -h ~/storage/shared`. Cleanup:
-- Test dirs: `~/m7_e2e*`
-- Old OUTPUT: check `~/storage/shared/AUTOCLIP/OUTPUT/`
-- Local INPUT (keep only active video)
+- Preserve all source files in Drive `INPUT` and final deliverables in `OUTPUT`.
+- No automatic deletion, overwrite, rename, or cleanup of source or final output files.
+- Prevent duplicate job IDs and refuse an existing output destination.
+- Check local runner disk capacity and Drive free space before transfer/write operations.
+- Stop safely on missing source metadata, insufficient disk/quota, lease loss, checksum mismatch, incomplete pipeline status, or destination collision.
+- Never deploy Worker/D1, apply migrations, claim queue tasks, process real videos, or write to Drive without the required explicit approval.
+- Production readiness is not claimed for the Bridge/Cloud Runner integration.
