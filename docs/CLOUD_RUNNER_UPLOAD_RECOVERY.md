@@ -18,13 +18,13 @@ Set the job identifier explicitly:
 
 ```bash
 JOB_ID='the-exact-job-id'
-REMOTE="gdrive:AUTOCLIP_INFINITY/OUTPUT/$JOB_ID/PIPELINE"
+REMOTE="gdrive:/OUTPUT/$JOB_ID/PIPELINE"
 ```
 
 1. Check whether the output directory exists:
 
 ```bash
-rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only
+rclone lsf "gdrive:/OUTPUT" --dirs-only
 ```
 
 2. Inspect its file inventory and sizes (read-only):
