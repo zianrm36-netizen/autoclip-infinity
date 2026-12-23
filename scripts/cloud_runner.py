@@ -2,6 +2,7 @@
 """One-task Cloud Runner for AUTOCLIP INFINITY Bridge."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import importlib.util
@@ -10,6 +11,7 @@ import os
 import re
 import signal
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -995,7 +997,85 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
     return False
 
 
-def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3) -> bool:
+def is_retryable_failure(exc: Exception) -> bool:
+    """Retry only errors with concrete evidence of a transient condition."""
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        if isinstance(reason, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
+            return True
+        if isinstance(reason, OSError):
+            if isinstance(reason, socket.gaierror) and reason.errno == socket.EAI_AGAIN:
+                return True
+            transient_url_errnos = {
+                errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
+                errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+                errno.ENETDOWN,
+            }
+            return reason.errno in transient_url_errnos
+        reason_text = str(reason).lower()
+        permanent_url_markers = (
+            "certificate verify failed", "certificate verification failed",
+            "self signed certificate", "unknown certificate authority",
+            "x509: certificate signed by unknown authority",
+            "name or service not known", "no such host",
+        )
+        if any(marker in reason_text for marker in permanent_url_markers):
+            return False
+        transient_url_markers = (
+            "temporary dns failure", "temporary failure in name resolution",
+            "timed out", "timeout", "connection reset", "connection refused",
+            "network is unreachable", "temporarily unavailable", "try again",
+        )
+        return any(marker in reason_text for marker in transient_url_markers)
+    if isinstance(exc, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
+        return True
+    if isinstance(exc, FileNotFoundError):
+        return False
+    if isinstance(exc, RuntimeError):
+        # api() converts HTTPError responses into RuntimeError. Retry only
+        # status codes that indicate throttling or a transient server failure.
+        match = re.search(r"\bBridge HTTP (\d{3})\b", str(exc))
+        if match:
+            status = int(match.group(1))
+            return status in {408, 425, 429} or 500 <= status <= 599
+        return False
+    if isinstance(exc, OSError):
+        transient_errnos = {
+            errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
+            errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+            errno.ENETDOWN,
+        }
+        return exc.errno in transient_errnos
+    if isinstance(exc, subprocess.CalledProcessError):
+        detail = " ".join(
+            str(value or "") for value in (exc.stdout, exc.stderr, exc.output)
+        ).lower()
+        permanent_markers = (
+            "unauthorized", "authentication failed", "invalid_grant",
+            "permission denied", "insufficient storage", "quota exceeded",
+            "no space left on device", "not found", "doesn't exist",
+            "invalid configuration", "failed to create file system",
+            "certificate verify failed", "certificate verification failed",
+            "self signed certificate", "unknown certificate authority",
+            "x509: certificate signed by unknown authority",
+            "name or service not known", "no such host",
+        )
+        if any(marker in detail for marker in permanent_markers):
+            return False
+        transient_markers = (
+            "timed out", "timeout", "temporarily unavailable",
+            "connection reset", "connection refused", "network is unreachable",
+            "could not resolve host", "failed to connect", "tls handshake",
+            "try again", "temporary failure in name resolution",
+            "temporary dns failure",
+        )
+        if any(marker in detail for marker in transient_markers):
+            return True
+        return False
+    return False
+
+
+def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3, retryable: bool = False, attempt_count: int | None = None) -> bool:
     """Retry a failed-task report and reconcile lost acknowledgements via Bridge status."""
     if retries < 1:
         raise ValueError("retries must be at least 1")
@@ -1004,14 +1084,23 @@ def report_failure_with_retry(task_id: str, token: str, message: str, retries: i
         try:
             api("POST", f"/v1/agent/tasks/{task_id}/result", {
                 "status": "failed", "lease_token": token, "error": message,
+                "retryable": retryable,
             })
             return True
         except Exception as exc:
             # The Bridge may have committed the failure before its response was lost.
             try:
                 current = api("GET", f"/v1/tasks/{task_id}")
-                if current.get("task", {}).get("status") == "failed":
-                    print("Task failure confirmed by Bridge status after uncertain response.", flush=True)
+                current_task = current.get("task", {})
+                accepted_statuses = {"failed", "queued"} if retryable else {"failed"}
+                reclaimed = (
+                    retryable
+                    and current_task.get("status") == "running"
+                    and isinstance(attempt_count, int)
+                    and current_task.get("attempt_count", 0) > attempt_count
+                )
+                if current_task.get("status") in accepted_statuses or reclaimed:
+                    print("Task failure/retry disposition confirmed by Bridge status after uncertain response.", flush=True)
                     return True
             except Exception as status_exc:
                 print(
@@ -1222,7 +1311,11 @@ def main() -> int:
             print("Lease lost while handling failure; no result submitted.", file=sys.stderr)
             return 2
         message = f"{type(exc).__name__}: {exc}"[:300]
-        if not report_failure_with_retry(task_id, token, message):
+        retryable = is_retryable_failure(exc)
+        if not report_failure_with_retry(
+            task_id, token, message, retryable=retryable,
+            attempt_count=task.get("attempt_count"),
+        ):
             print(
                 "TASK FAILED LOCALLY, BUT BRIDGE FAILURE ACKNOWLEDGEMENT IS UNKNOWN; "
                 "leaving lease recovery to Bridge.",
