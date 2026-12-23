@@ -1,7 +1,7 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
 **Status date:** 2026-12-23  
-**Latest verified functional staging change:** `cb5dabe4514c7c3a564b2b973e5fd39ee4b4ae09` (all five required CI checks passed)
+**Latest verified functional staging change:** `e39bd0a8bee5ddce36972eb2a230301029e5c981` (Cloud Runner, Pipeline, Bridge, Actionlint, and Zizmor checks passed)
 
 ## Verified CI and workflow-audit status
 - AUTOCLIP Pipeline Tests run [#51252730647](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51252730647) on the latest validated code/workflow commit: **PASS**. This includes AI Router (43 tests), HARP Story Analyzer (26), pipeline/verifier/renderer (73), Termux CLI (36), and Cloud Runner/QC (43).
@@ -18,6 +18,8 @@
 - Hardened the full-pipeline OUTPUT collision check and serialized manual full-pipeline runs (`cancel-in-progress: false`); regression tests cover exact folder matching and run serialization.
 - Removed five unused/obsolete items after dependency review: `cloud-clip-engine.yml` (legacy three-test-clip path), `cloud-transcription.yml` (frozen duplicate of full pipeline), `cloud-test.yml` plus `provider_scanner.py` (endpoint-only pings, not actual compute-provider health), and `trigger-smoke.yml` (no-op trigger echo). Active pipeline, Bridge, test, security, diagnostic, and guarded deployment workflows were retained.
 - Updated README workflow inventory to 14 workflows. No GitHub account-level App installation or permission was changed.
+- Termux CLI now targets `cloud-agent-integration-staging`, requires three explicit flags (`--confirm-source-upload`, `--confirm-processing`, `--confirm-drive-upload`) before any side effect, and passes the two workflow consent inputs. It refuses to overwrite an existing Drive INPUT filename and uses rclone `--immutable` as a race-condition backstop; an unreadable destination listing fails closed.
+- CLI regression tests cover missing consent, workflow inputs, strict job-ID validation, existing INPUT files, and failed destination preflight. Pipeline Tests push run [#51296628050](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51296628050) **PASS** on exact commit `e39bd0a8bee5ddce36972eb2a230301029e5c981`; Bridge Tests [#51296633328](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51296633328) and Workflow Quality & Security [#51296633153](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51296633153) also **PASS**. The matching PR Pipeline run was still completing at the time of this update.
 - The staging D1 deployment workflow now inspects the remote schema before migrations and validates it again afterward. No remote D1 query, migration, or deployment was executed as part of this code change.
 - Latest PR head `704a79aae65d7f26726c38e9cdb8e547d56093d4` passed Pipeline Tests in run [#51294340842](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51294340842) and Bridge Tests in run [#51294340904](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51294340904). CodeRabbit was skipped because the PR base is not the repository default branch; no independent CodeRabbit review is available.
 - Production readiness is NOT CLAIMED.
