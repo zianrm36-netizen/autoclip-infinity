@@ -24,7 +24,7 @@ Cloud-operated architecture (no Android/Termux runtime dependency):
 **Design principles:**
 1. **Cloud operation = default** — trigger and monitor the supported workflow from GitHub Actions; no Termux or Android background process is required
 2. **Cloud = all compute** — GitHub Actions runner executes all ffmpeg/python work
-3. **Drive = storage bridge** — INPUT (source videos) and OUTPUT (results) in `gdrive:/`
+3. **Drive = storage bridge** — INPUT (source videos) and OUTPUT (results) in `gdrive:`
 4. **Free AI only** — 3 providers (Groq, Gemini, OpenRouter) with automatic failover
 5. **Graceful degradation** — every AI call has a heuristic fallback
 
@@ -48,7 +48,7 @@ Cloud-operated architecture (no Android/Termux runtime dependency):
 
 ## Output Structure
 
-    gdrive:/OUTPUT/{job_id}/PIPELINE/
+    gdrive:OUTPUT/{job_id}/PIPELINE/
     ├── transcript.srt              # Whisper output (subtitle file)
     ├── transcript.txt              # Plain text transcript
     ├── whisper_report.json         # Whisper metadata (language, segments)
