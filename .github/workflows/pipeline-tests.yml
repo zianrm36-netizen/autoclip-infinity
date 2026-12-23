@@ -18,6 +18,7 @@ on:
       - ".github/workflows/pipeline-tests.yml"
   pull_request:
     branches:
+      - cloud-agent-integration-staging
       - main
       - recovery-engine-staging
     paths:
