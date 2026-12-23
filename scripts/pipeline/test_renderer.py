@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -307,3 +308,55 @@ class TestRenderAll(unittest.TestCase):
             with patch.object(R, "render_clip", return_value=(True, "")):
                 R.render_all(Path("v.mp4"), cands, nested)
                 self.assertTrue(nested.exists())
+
+
+class TestFFmpegSubtitleIntegration(unittest.TestCase):
+    """Exercise the real FFmpeg/libass path with a tiny generated fixture."""
+
+    @unittest.skipUnless(
+        shutil.which("ffmpeg") and shutil.which("ffprobe"),
+        "FFmpeg and ffprobe are not installed",
+    )
+    def test_real_subtitle_render_produces_valid_audio_video_mp4(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            source = root / "synthetic-source.mp4"
+            subtitle = root / "synthetic-caption.srt"
+            output = root / "rendered-with-subtitle.mp4"
+
+            filters = subprocess.run(
+                ["ffmpeg", "-hide_banner", "-filters"],
+                capture_output=True, text=True, timeout=30, check=True,
+            ).stdout
+            if " subtitles " not in filters:
+                self.skipTest("Installed FFmpeg build does not expose the subtitles/libass filter")
+
+            subprocess.run([
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+                "-f", "lavfi", "-i", "color=c=blue:s=320x240:r=25:d=2",
+                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100:duration=2",
+                "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", str(source),
+            ], capture_output=True, text=True, timeout=60, check=True)
+
+            subtitle.write_text(
+                "1\\n00:00:00,200 --> 00:00:01,700\\nAUTOCLIP SUBTITLE SMOKE TEST\\n",
+                encoding="utf-8",
+            )
+            ok, error = R.render_clip(
+                source, 0, 2, output, subtitle_path=subtitle,
+            )
+            self.assertTrue(ok, error)
+            self.assertTrue(output.is_file())
+            self.assertGreater(output.stat().st_size, 0)
+
+            probe = subprocess.run([
+                "ffprobe", "-v", "error", "-show_entries",
+                "stream=codec_type,width,height", "-of", "json", str(output),
+            ], capture_output=True, text=True, timeout=30, check=True)
+            streams = __import__("json").loads(probe.stdout)["streams"]
+            video = [stream for stream in streams if stream.get("codec_type") == "video"]
+            audio = [stream for stream in streams if stream.get("codec_type") == "audio"]
+            self.assertTrue(video, "Rendered MP4 is missing its video stream")
+            self.assertTrue(audio, "Rendered MP4 is missing its audio stream")
+            self.assertEqual((video[0]["width"], video[0]["height"]), (720, 1280))
