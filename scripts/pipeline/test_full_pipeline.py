@@ -135,10 +135,11 @@ class TestPipelineOptionValidation(unittest.TestCase):
     def test_valid_options_allow_no_router_fallback(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
-            report = FP.run_pipeline(
-                make_video(root), make_srt(root), root / "out",
-                max_clips=3, min_confidence=8,
-            )
+            with patch.object(FP, "render_all", return_value=_fake_render([True])):
+                report = FP.run_pipeline(
+                    make_video(root), make_srt(root), root / "out",
+                    max_clips=3, min_confidence=8,
+                )
             self.assertEqual(report["status"], "completed")
             self.assertEqual(report["min_confidence"], 8)
 
