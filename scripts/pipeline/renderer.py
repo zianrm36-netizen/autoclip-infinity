@@ -70,7 +70,6 @@ def _escape_filter_path(path: Path) -> str:
     return (value.replace("\\", "\\\\")
                  .replace(":", "\\:")
                  .replace("'", "\\'")
-                 .replace(" ", "\\ ")
                  .replace(",", "\\,")
                  .replace("[", "\\[")
                  .replace("]", "\\]"))
@@ -82,7 +81,7 @@ def build_video_filter(video_filter: str, subtitle_path: Path | None = None) -> 
         return video_filter
     escaped = _escape_filter_path(subtitle_path)
     return (
-        f"{video_filter},subtitles=filename={escaped}:"
+        f"{video_filter},subtitles=filename='{escaped}':"
         f"force_style='{SUBTITLE_STYLE}'"
     )
 
