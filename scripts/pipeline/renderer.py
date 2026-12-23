@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import subprocess
 import math
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,73 @@ DEFAULT_VIDEO_FILTER = (
     "pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black"
 )
 FFMPEG_TIMEOUT_S = 300
+SUBTITLE_STYLE = (
+    "FontName=DejaVu Sans,FontSize=18,Outline=2,Shadow=1,"
+    "Alignment=2,MarginV=100"
+)
+
+
+def format_srt_timestamp(seconds: float) -> str:
+    """Format a non-negative clip-relative timestamp for SubRip."""
+    milliseconds = round(seconds * 1000)
+    hours, remainder = divmod(milliseconds, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    whole_seconds, millis = divmod(remainder, 1000)
+    return f"{hours:02}:{minutes:02}:{whole_seconds:02},{millis:03}"
+
+
+def write_clip_srt(
+    segments: list[dict[str, Any]], start: float, end: float, path: Path,
+) -> bool:
+    """Write only overlapping subtitle cues, clipped and shifted to clip time."""
+    cues = []
+    for segment in segments:
+        try:
+            cue_start = float(segment["start"])
+            cue_end = float(segment["end"])
+            text = str(segment["text"]).replace("\\r", " ").replace("\\n", " ").strip()
+        except (KeyError, TypeError, ValueError, OverflowError):
+            continue
+        if not math.isfinite(cue_start) or not math.isfinite(cue_end) or cue_end <= cue_start or not text:
+            continue
+        overlap_start = max(start, cue_start)
+        overlap_end = min(end, cue_end)
+        if overlap_end <= overlap_start:
+            continue
+        cues.append((overlap_start - start, overlap_end - start, text))
+
+    if not cues:
+        return False
+    blocks = []
+    for index, (cue_start, cue_end, text) in enumerate(sorted(cues), 1):
+        blocks.append(
+            f"{index}\\n{format_srt_timestamp(cue_start)} --> "
+            f"{format_srt_timestamp(cue_end)}\\n{text}"
+        )
+    path.write_text("\\n\\n".join(blocks) + "\\n", encoding="utf-8")
+    return True
+
+
+def _escape_filter_path(path: Path) -> str:
+    """Escape a path for FFmpeg's subtitles filter option parser."""
+    value = str(path.resolve())
+    return (value.replace("\\\\", "\\\\\\\\")
+                 .replace(":", "\\\\:")
+                 .replace("'", "\\\\'")
+                 .replace(",", "\\\\,")
+                 .replace("[", "\\\\[")
+                 .replace("]", "\\\\]"))
+
+
+def build_video_filter(video_filter: str, subtitle_path: Path | None = None) -> str:
+    """Compose the video filter and optional readable, burned-in subtitles."""
+    if subtitle_path is None:
+        return video_filter
+    escaped = _escape_filter_path(subtitle_path)
+    return (
+        f"{video_filter},subtitles=filename='{escaped}':"
+        f"force_style='{SUBTITLE_STYLE}'"
+    )
 
 
 def select_clips(
@@ -71,6 +139,7 @@ def build_ffmpeg_command(
     end: float,
     output_path: Path,
     video_filter: str = DEFAULT_VIDEO_FILTER,
+    subtitle_path: Path | None = None,
 ) -> list[str]:
     """Construct ffmpeg command for one clip."""
     duration = max(0.1, end - start)
@@ -79,7 +148,7 @@ def build_ffmpeg_command(
         "-ss", f"{start:.3f}",
         "-i", str(video_path),
         "-t", f"{duration:.3f}",
-        "-vf", video_filter,
+        "-vf", build_video_filter(video_filter, subtitle_path),
         "-c:v", "libx264",
         "-preset", "veryfast",
         "-crf", "24",
@@ -96,10 +165,11 @@ def render_clip(
     end: float,
     output_path: Path,
     video_filter: str = DEFAULT_VIDEO_FILTER,
+    subtitle_path: Path | None = None,
 ) -> tuple[bool, str]:
     """Execute ffmpeg for one clip. Returns (success, error_message)."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = build_ffmpeg_command(video_path, start, end, output_path, video_filter)
+    cmd = build_ffmpeg_command(video_path, start, end, output_path, video_filter, subtitle_path)
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=FFMPEG_TIMEOUT_S)
     except subprocess.TimeoutExpired:
@@ -118,6 +188,7 @@ def render_all(
     max_clips: int = DEFAULT_MAX_CLIPS,
     min_gap_seconds: float = DEFAULT_MIN_GAP_SECONDS,
     video_filter: str = DEFAULT_VIDEO_FILTER,
+    subtitle_segments: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
     """Render all selected clips. Returns list of result dicts (JSON-friendly)."""
     selected = select_clips(candidates, max_clips, min_gap_seconds)
@@ -129,7 +200,23 @@ def render_all(
         end = float(c["end_seconds"])
         filename = f"{cat}_{idx:02d}_{int(start)}s.mp4"
         out_path = output_dir / filename
-        ok, err = render_clip(video_path, start, end, out_path, video_filter)
+        subtitle_path = None
+        try:
+            if subtitle_segments:
+                with tempfile.NamedTemporaryFile(
+                    mode="w", suffix=".srt", prefix=f".{idx:02d}_",
+                    dir=output_dir, encoding="utf-8", delete=False,
+                ) as temp_srt:
+                    subtitle_path = Path(temp_srt.name)
+                if not write_clip_srt(subtitle_segments, start, end, subtitle_path):
+                    subtitle_path.unlink(missing_ok=True)
+                    subtitle_path = None
+            ok, err = render_clip(
+                video_path, start, end, out_path, video_filter, subtitle_path
+            )
+        finally:
+            if subtitle_path is not None:
+                subtitle_path.unlink(missing_ok=True)
         results.append({
             "index": idx,
             "category": cat,
