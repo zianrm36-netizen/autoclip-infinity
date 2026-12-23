@@ -3,9 +3,9 @@
 Automated video clipping pipeline — cloud-operated, no Termux-on-phone dependency, free-AI only.
 
 **Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
-**Current integration status (2026-12-23):** unified cloud-only candidate in Draft PR #34; **NOT production-ready**. Combined Pipeline, Bridge, Dashboard, and Workflow Security validation is pending on the latest integration head. Staging Access routing and D1 migration remain unconfigured/unapplied.
-**Integration branch:** `integration-system-consolidation` (based on `cloud-agent-integration-staging`)
-**Pull request:** [#34 — Draft / Open / Not merged](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34)
+**Current staging status (2026-12-24):** PR [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34) has been merged into `cloud-agent-integration-staging`. The staging branch includes HARP v3.3 quality validation, FFprobe source-media preflight, Bridge retry/lease safeguards, and the read-only dashboard API. **Production readiness is not claimed.**
+**Staging branch head:** `01427b37fdf2b2ab63134071240ae0f73ef0aefe` (Drive inventory workflow and generic consent-gated E2E are present).
+**Latest verified staging checks:** Drive INPUT inventory and workflow security audit passed on the latest staging head. The inventory found one supported MP4 source. Real-video E2E has not yet been dispatched; staging deployment, Cloudflare Access routing, and remote D1 migration remain unverified.
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
