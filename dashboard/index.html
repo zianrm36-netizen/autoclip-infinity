@@ -56,11 +56,11 @@
     <section class="section" id="jobs">
       <div class="section-head"><h2>Recent jobs</h2><small>Contoh tampilan · bukan data live</small></div>
       <div class="card table-wrap">
-        <table><thead><tr><th>JOB ID</th><th>AKSI</th><th>STATUS</th><th>UPDATED</th></tr></thead>
+        <table><thead><tr><th>JOB ID</th><th>AKSI</th><th>STATUS</th><th>UPDATED</th><th>PERCOBAAN</th></tr></thead>
           <tbody id="recent-jobs">
-            <tr><td>ADV150-DEMO-01</td><td>sample_adv.mp4</td><td><span class="status ok">Succeeded</span></td><td>Hari ini</td></tr>
-            <tr><td>CLIP-DEMO-02</td><td>podcast_sample.mp4</td><td><span class="status wait">Queued</span></td><td>Hari ini</td></tr>
-            <tr><td>RESTORE-DEMO-03</td><td>restoration_sample.mp4</td><td><span class="status fail">Failed</span></td><td>Kemarin</td></tr>
+            <tr><td>ADV150-DEMO-01</td><td>sample_adv.mp4</td><td><span class="status ok">Succeeded</span></td><td>Hari ini</td><td>1/3</td></tr>
+            <tr><td>CLIP-DEMO-02</td><td>podcast_sample.mp4</td><td><span class="status wait">Queued</span></td><td>Hari ini</td><td>0/3</td></tr>
+            <tr><td>RESTORE-DEMO-03</td><td>restoration_sample.mp4</td><td><span class="status fail">Failed</span></td><td>Kemarin</td><td>3/3</td></tr>
           </tbody>
         </table>
       </div>
@@ -134,12 +134,17 @@
       const updated = document.createElement("td");
       updated.textContent = safeDate(task.updated_at || task.created_at);
       tr.append(updated);
+      const attempts = document.createElement("td");
+      const attemptCount = Number.isInteger(task.attempt_count) ? task.attempt_count : 0;
+      const maxAttempts = Number.isInteger(task.max_attempts) ? task.max_attempts : 3;
+      attempts.textContent = attemptCount + "/" + maxAttempts;
+      tr.append(attempts);
       body.append(tr);
     }
     if (!body.children.length) {
       const row = document.createElement("tr");
       const cell = document.createElement("td");
-      cell.colSpan = 4;
+      cell.colSpan = 5;
       cell.textContent = "Belum ada job.";
       row.append(cell);
       body.append(row);
