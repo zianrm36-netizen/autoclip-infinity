@@ -152,6 +152,7 @@ class TestBuildCommand(unittest.TestCase):
     def test_structure(self):
         cmd = R.build_ffmpeg_command(Path("video.mp4"), 10.5, 13.0, Path("out.mp4"))
         self.assertEqual(cmd[0], "ffmpeg")
+        self.assertIn("-hide_banner", cmd)
         self.assertIn("-y", cmd)
         idx_ss = cmd.index("-ss")
         self.assertEqual(cmd[idx_ss + 1], "10.500")
