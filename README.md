@@ -5,7 +5,7 @@ Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI on
 **Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
 **Current integration status (2026-12-23):** staging-only; **NOT production-ready**. Bridge/Cloud Runner integration remains in Draft PR #18 and has not been merged or deployed.
 **Current staging branch:** `cloud-agent-integration-staging`
-**Current staging head (CI pending):** `df9741612ffefd7be7b18b8a791f07b487660f57`
+**Latest functional staging change (CI pending):** `df9741612ffefd7be7b18b8a791f07b487660f57`
 **Pull request:** [#18 — Draft / Open / Not merged](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18)
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
