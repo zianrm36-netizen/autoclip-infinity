@@ -30,6 +30,7 @@ async function setup(t, options = {}) {
     "0002_allow_process_action.sql",
     "0003_create_diagnostic_reports.sql",
     "0004_add_task_recovery.sql",
+    "0005_unique_process_job_id.sql",
   ]) {
     sqlite.exec(await readFile(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
   }
@@ -70,6 +71,44 @@ async function setup(t, options = {}) {
 
   return { sqlite, call };
 }
+
+test("process job IDs remain unique after task completion", async (t) => {
+  const { sqlite, call } = await setup(t);
+  const first = await call("/v1/tasks", {
+    action: "process",
+    payload: { video: "source.mp4", job_id: "stable-job-001" },
+  });
+  assert.equal(first.status, 201);
+
+  sqlite.prepare(
+    "UPDATE tasks SET status = 'succeeded' WHERE id = ?"
+  ).run(first.body.task.id);
+
+  const duplicate = await call("/v1/tasks", {
+    action: "process",
+    payload: { video: "another-source.mp4", job_id: "stable-job-001" },
+  });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.error, "duplicate_process_job_id");
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS total FROM tasks WHERE action = 'process'").get().total,
+    1,
+  );
+});
+
+test("process tasks without an explicit job ID remain independently enqueueable", async (t) => {
+  const { sqlite, call } = await setup(t);
+  const payload = { video: "source.mp4" };
+  const first = await call("/v1/tasks", { action: "process", payload });
+  const second = await call("/v1/tasks", { action: "process", payload });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.notEqual(first.body.task.id, second.body.task.id);
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS total FROM tasks WHERE action = 'process'").get().total,
+    2,
+  );
+});
 
 test("legacy running task without a lease is recovered instead of stuck forever", async (t) => {
   const { sqlite, call } = await setup(t);
