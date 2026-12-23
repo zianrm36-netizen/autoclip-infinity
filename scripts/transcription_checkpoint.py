@@ -50,14 +50,17 @@ def write_transcription_checkpoint(
     """Atomically publish a completed transcription checkpoint for artifact upload."""
     _valid_identity(task_id, job_id, source_sha256, language)
     srt_path, txt_path = Path(srt_path), Path(txt_path)
-    if not srt_path.is_file() or not txt_path.is_file():
-        raise ValueError("Transcription checkpoint requires both SRT and TXT files")
+    if (srt_path.is_symlink() or txt_path.is_symlink()
+            or not srt_path.is_file() or not txt_path.is_file()):
+        raise ValueError("Transcription checkpoint requires regular, non-symlink SRT and TXT files")
     if srt_path.stat().st_size <= 0 or txt_path.stat().st_size <= 0:
         raise ValueError("Transcription checkpoint files must be non-empty")
 
     root = Path(checkpoint_root)
     root.mkdir(parents=True, exist_ok=True)
     target = root / job_id
+    if target.is_symlink():
+        raise ValueError("Checkpoint target must not be a symlink")
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".checkpoint-", dir=root) as temporary:
         staging = Path(temporary)
@@ -106,7 +109,10 @@ def restore_transcription_checkpoint(
     _valid_identity(task_id, job_id, source_sha256, language)
     source = Path(checkpoint_root) / job_id
     try:
-        metadata = json.loads((source / "checkpoint.json").read_text(encoding="utf-8"))
+        metadata_path = source / "checkpoint.json"
+        if source.is_symlink() or not source.is_dir() or metadata_path.is_symlink():
+            return False
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         if not isinstance(metadata, dict):
             return False
         if (
@@ -124,7 +130,7 @@ def restore_transcription_checkpoint(
         for name in ("transcript.srt", "transcript.txt"):
             path = source / name
             entry = entries[name]
-            if not isinstance(entry, dict) or not path.is_file():
+            if not isinstance(entry, dict) or path.is_symlink() or not path.is_file():
                 return False
             if (isinstance(entry.get("size"), bool)
                     or not isinstance(entry.get("size"), int)
