@@ -455,7 +455,7 @@ def verify_local_clips(
         probe = run_capture(
             [
                 "ffprobe", "-v", "error",
-                "-show_entries", "format=duration:stream=codec_type,width,height",
+                "-show_entries", "format=duration:stream=codec_type,width,height,sample_rate,channels",
                 "-of", "json", str(clip),
             ],
             timeout=60,
@@ -481,6 +481,14 @@ def verify_local_clips(
         ] if isinstance(streams, list) else []
         if not audio_streams:
             raise RuntimeError(f"Local QC found no audio stream: {clip.name}")
+        for stream in audio_streams:
+            try:
+                sample_rate = int(stream.get("sample_rate"))
+                channels = int(stream.get("channels"))
+            except (TypeError, ValueError, OverflowError):
+                raise RuntimeError(f"Local QC found invalid audio metadata: {clip.name}") from None
+            if sample_rate < 8000 or not 1 <= channels <= 8:
+                raise RuntimeError(f"Local QC found implausible audio format: {clip.name}")
         for stream in video_streams:
             width, height = stream.get("width"), stream.get("height")
             if (
