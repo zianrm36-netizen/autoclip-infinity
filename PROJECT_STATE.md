@@ -2,7 +2,7 @@
 
 **Status date:** 2026-12-23  
 **Latest integration verification (2026-12-23):**
-- Active staging head: `a9071f3047caf79e093822479dda54ad215ec722` (latest workflow hardening; not CI-validated).
+- Active staging head before this documentation sync: `86427ad2a684e9ba2efca216f7e13c16ec7334a7` (staging safety guard refactor; CI status pending).
 - Bridge Tests on this head: PASS (run #143); includes the new 16-agent concurrent-claim regression test.
 - Pipeline Tests on this head: PASS (run #9).
 - Cloud Runner validation and report-artifact fix were verified on commit `6114cf801a0b20163217e1a39435bd6f913886f7`; queue polling was skipped.
@@ -11,7 +11,9 @@
 - Staging E2E queue preflight now fails closed if the task-list endpoint returns its full 100-item cap, because older queued/running tasks could otherwise be hidden; no E2E task was enqueued.
 - Corrected staging setup instructions: Worker URL is hardcoded in both runner/E2E workflows, not read from a separate Actions variable.
 - These two latest changes are workflow/documentation changes; no matching CI run was triggered or claimed.
-- Staging deploy now also fails closed when Cloudflare D1 inventory reaches the 100-item response cap or returns duplicate databases with the staging name; this prevents an incomplete lookup from triggering ambiguous selection/database creation. Change is not CI-validated and deployment was not run.
+- Staging deploy now validates Cloudflare D1 inventory through a tested helper: unsuccessful/malformed responses, full 100-item pages, duplicate target names, and missing UUIDs fail closed. A genuinely absent database is the only case that permits creation.
+- Staging E2E queue preflight now uses the same tested safety module and rejects malformed snapshots, the 100-item cap, and queued/running work.
+- Added 11 regression tests for D1 inventory and task snapshot guards. Local isolated test execution passed 11/11; GitHub Actions status for the pushed staging changes must be checked separately. No deployment, migration, queue enqueue, or video processing was run.
 
 **Active branch:** `cloud-agent-integration-staging`  
 **Last CI-validated integration commit:** `8d8c519a1550d5b283757dfcd5874eabe5967d56` (Bridge + Pipeline CI PASS; documentation-only commits may follow)  
