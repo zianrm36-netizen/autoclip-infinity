@@ -948,7 +948,7 @@ def is_retryable_failure(exc: Exception) -> bool:
     return False
 
 
-def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3, retryable: bool = False) -> bool:
+def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3, retryable: bool = False, attempt_count: int | None = None) -> bool:
     """Retry a failed-task report and reconcile lost acknowledgements via Bridge status."""
     if retries < 1:
         raise ValueError("retries must be at least 1")
@@ -964,8 +964,15 @@ def report_failure_with_retry(task_id: str, token: str, message: str, retries: i
             # The Bridge may have committed the failure before its response was lost.
             try:
                 current = api("GET", f"/v1/tasks/{task_id}")
+                current_task = current.get("task", {})
                 accepted_statuses = {"failed", "queued"} if retryable else {"failed"}
-                if current.get("task", {}).get("status") in accepted_statuses:
+                reclaimed = (
+                    retryable
+                    and current_task.get("status") == "running"
+                    and isinstance(attempt_count, int)
+                    and current_task.get("attempt_count", 0) > attempt_count
+                )
+                if current_task.get("status") in accepted_statuses or reclaimed:
                     print("Task failure/retry disposition confirmed by Bridge status after uncertain response.", flush=True)
                     return True
             except Exception as status_exc:
@@ -1173,7 +1180,10 @@ def main() -> int:
             return 2
         message = f"{type(exc).__name__}: {exc}"[:300]
         retryable = is_retryable_failure(exc)
-        if not report_failure_with_retry(task_id, token, message, retryable=retryable):
+        if not report_failure_with_retry(
+            task_id, token, message, retryable=retryable,
+            attempt_count=task.get("attempt_count"),
+        ):
             print(
                 "TASK FAILED LOCALLY, BUT BRIDGE FAILURE ACKNOWLEDGEMENT IS UNKNOWN; "
                 "leaving lease recovery to Bridge.",
