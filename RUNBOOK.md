@@ -64,6 +64,20 @@ GitHub Actions runs the relevant suites for changes to the router, HARP, pipelin
 - Check the workflow's Drive-space preflight and destination-conflict messages.
 - Never delete INPUT or completed OUTPUT files just to make a retry succeed. Use a new unique job ID only after confirming that doing so will not create an unwanted duplicate job or output.
 
+
+### Transcription checkpoint recovery (staging Cloud Runner)
+
+The staging Cloud Runner can preserve a completed Whisper transcription as a GitHub Actions artifact for 3 days. The artifact contains only the SRT, TXT, and a JSON integrity manifest; it does not contain the source video, audio extraction, rendered clips, or AI credentials.
+
+For a retry of the same Bridge task:
+1. Open the prior staging Cloud Runner workflow run and note its numeric run ID.
+2. Confirm that the run produced the artifact named `autoclip-transcription-checkpoints-<run-id>`.
+3. Dispatch the staging Cloud Runner with `run_queue=true` and set `checkpoint_run_id` to that exact prior run ID.
+4. The runner downloads that artifact and accepts the transcript only if task ID, job ID, source SHA-256, language, model version, file sizes, and SHA-256 checksums all match.
+5. If any check fails, the artifact is ignored and Whisper runs again. The new run publishes its own checkpoint artifact if transcription completes.
+
+This is an optional, manually selected recovery aid; it does not automatically claim a task, access another repository, or write checkpoint data to Google Drive. Only completed transcription stages are checkpointed. HARP analysis and rendering still run again after a retry. Artifacts expire after 3 days, and no video files are stored in them.
+
 ### Workflow cancellation, timeout, or interrupted Drive upload
 
 A cancelled GitHub Actions run can stop before its final upload or completion checks. Treat the workflow conclusion as authoritative; a started run is not proof of a complete result.
