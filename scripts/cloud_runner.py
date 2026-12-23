@@ -350,12 +350,37 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
     return video_name, job_id, language, max_clips
 
 
+def verify_subtitle_runtime(heartbeat: Heartbeat | None = None):
+    """Fail closed unless FFmpeg subtitles/libass and the configured font are usable."""
+    filters = run_capture(
+        ["ffmpeg", "-hide_banner", "-filters"], timeout=60, heartbeat=heartbeat,
+    ).stdout
+    if not re.search(r"(?m)^\s*[.A-Z]{3}\s+subtitles\s+", filters):
+        raise RuntimeError(
+            "FFmpeg subtitles filter is unavailable; refusing to render clips without subtitles"
+        )
+    font = run_capture(
+        ["fc-match", "-f", "%{family}", "DejaVu Sans"],
+        timeout=30, heartbeat=heartbeat,
+    ).stdout.strip()
+    if "DejaVu Sans" not in font:
+        raise RuntimeError(
+            "DejaVu Sans font is unavailable; refusing to render with an unpredictable subtitle fallback"
+        )
+    return {"subtitle_filter": "available", "font_family": font}
+
+
 def prepare_runtime(heartbeat: Heartbeat):
-    """Install heavy processing dependencies only after a task is claimed."""
+    """Install processing dependencies and verify subtitle support after a task is claimed."""
     run_command(["sudo", "apt-get", "update"], heartbeat=heartbeat)
     heartbeat.check()
-    run_command(["sudo", "apt-get", "install", "-y", "ffmpeg", "rclone"], heartbeat=heartbeat)
+    run_command([
+        "sudo", "apt-get", "install", "-y",
+        "ffmpeg", "rclone", "fonts-dejavu-core", "fontconfig",
+    ], heartbeat=heartbeat)
     heartbeat.check()
+    subtitle_runtime = verify_subtitle_runtime(heartbeat)
+    print("Subtitle runtime verified:", json.dumps(subtitle_runtime), flush=True)
     run_command([
         sys.executable, "-m", "pip", "install", "--upgrade",
         "-r", "requirements-cloud.txt",
