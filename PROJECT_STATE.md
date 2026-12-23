@@ -2,7 +2,7 @@
 
 **Status date:** 2026-12-23  
 **Latest integration verification (2026-12-23):**
-- Active staging head: `8d8c519a1550d5b283757dfcd5874eabe5967d56`.
+- Active staging head: `76c7eb5e52133512f99d4348d17cd60fd50bd88f` (latest workflow/documentation updates; not CI-validated).
 - Bridge Tests on this head: PASS (run #143); includes the new 16-agent concurrent-claim regression test.
 - Pipeline Tests on this head: PASS (run #9).
 - Cloud Runner validation and report-artifact fix were verified on commit `6114cf801a0b20163217e1a39435bd6f913886f7`; queue polling was skipped.
