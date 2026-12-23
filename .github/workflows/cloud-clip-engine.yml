@@ -62,7 +62,6 @@ jobs:
 
           REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
 
-
           if ! rclone lsf "$REMOTE" --files-only | grep -Fx -- "$SOURCE_FILE" >/dev/null; then
             echo "Exact requested source file not found; refusing to select another video."
             exit 1
@@ -176,6 +175,16 @@ jobs:
               json.dump(report, f, indent=2)
           PY
 
+      # Preserve a recoverable copy before any optional Drive write.
+      - name: Save Processing Artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoclip-clip-engine-result
+          path: |
+            clips/
+            reports/
+          retention-days: 3
+
       - name: Upload Clips to Google Drive
         env:
           JOB_ID: ${{ inputs.job_id }}
@@ -208,12 +217,3 @@ jobs:
 
           echo "Uploaded files:"
           rclone lsf "$DEST" --recursive
-
-      - name: Save Processing Artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: autoclip-clip-engine-result
-          path: |
-            clips/
-            reports/
-          retention-days: 3
