@@ -95,6 +95,15 @@ def run_pipeline(
 
     Returns pipeline report dict (also written to output_dir/pipeline_report.json).
     """
+    if isinstance(max_clips, bool) or not isinstance(max_clips, int) or max_clips <= 0:
+        raise ValueError("max_clips must be a positive integer")
+    if (
+        isinstance(min_confidence, bool)
+        or not isinstance(min_confidence, int)
+        or not 0 <= min_confidence <= 10
+    ):
+        raise ValueError("min_confidence must be an integer between 0 and 10")
+
     started_ts = time.time()
     started_at = datetime.now(timezone.utc).isoformat()
 
