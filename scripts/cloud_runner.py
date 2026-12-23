@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
 WORK = ROOT / "cloud-runner-work"
 INPUT = WORK / "input"
 OUTPUT = WORK / "out"
+CHECKPOINTS = Path(os.environ.get("CLOUD_CHECKPOINT_DIR", str(WORK / "checkpoints")))
 HEARTBEAT_SECONDS = 60
 HEARTBEAT_RETRIES = 3
 HEARTBEAT_RETRY_DELAY_SECONDS = 5
@@ -980,12 +981,32 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         return reconcile_existing_output(
             str(task.get("id")), job_id, source_sha256, remote_output, heartbeat,
         )
-    run_command([
-        "ffmpeg", "-y", "-i", str(video_path), "-vn",
-        "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path),
-    ], heartbeat=heartbeat)
-    heartbeat.check()
-    whisper_report = transcribe(audio_path, srt_path, txt_path, language, heartbeat)
+    from scripts.transcription_checkpoint import (
+        restore_transcription_checkpoint, write_transcription_checkpoint,
+    )
+    checkpoint_restored = restore_transcription_checkpoint(
+        CHECKPOINTS, str(task.get("id")), job_id, source_sha256, language,
+        srt_path, txt_path,
+    )
+    if checkpoint_restored:
+        print("Restored verified Whisper transcription checkpoint; skipping audio extraction and transcription.", flush=True)
+        whisper_report = {
+            "model": "large-v3-turbo", "language": language,
+            "language_probability": None, "segment_count": None,
+            "status": "success", "restored_from_checkpoint": True,
+        }
+    else:
+        run_command([
+            "ffmpeg", "-y", "-i", str(video_path), "-vn",
+            "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path),
+        ], heartbeat=heartbeat)
+        heartbeat.check()
+        whisper_report = transcribe(audio_path, srt_path, txt_path, language, heartbeat)
+        write_transcription_checkpoint(
+            CHECKPOINTS, str(task.get("id")), job_id, source_sha256,
+            language, srt_path, txt_path,
+        )
+        whisper_report["restored_from_checkpoint"] = False
     (out_dir / "whisper_report.json").write_text(
         json.dumps(whisper_report, indent=2), encoding="utf-8"
     )
