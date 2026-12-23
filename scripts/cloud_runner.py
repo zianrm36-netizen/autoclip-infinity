@@ -406,13 +406,20 @@ def probe_source_media(video_path: Path, heartbeat: Heartbeat | None = None) -> 
     ):
         raise RuntimeError("Source media preflight: invalid video dimensions")
 
-    raw_duration = (metadata.get("format") or {}).get("duration")
+    format_data = metadata.get("format")
+    if not isinstance(format_data, dict):
+        format_data = {}
+    raw_duration = format_data.get("duration")
     if raw_duration in (None, "", "N/A"):
-        durations = [
-            stream.get("duration") for stream in video_streams + audio_streams
-            if stream.get("duration") not in (None, "", "N/A")
-        ]
-        raw_duration = max(durations, key=lambda value: float(value)) if durations else None
+        durations = []
+        for stream in video_streams + audio_streams:
+            try:
+                value = float(stream.get("duration"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(value) and value > 0:
+                durations.append(value)
+        raw_duration = max(durations) if durations else None
     try:
         duration = float(raw_duration)
     except (TypeError, ValueError, OverflowError):
