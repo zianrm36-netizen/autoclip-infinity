@@ -135,6 +135,7 @@ class TestSubtitleHelpers(unittest.TestCase):
             path = Path(td) / "caption file.srt"
             result = R.build_video_filter("scale=720:1280", path)
             self.assertIn("subtitles=filename=", result)
+            self.assertNotIn("filename='", result)
             self.assertIn("FontSize=18", result)
             self.assertIn("Alignment=2", result)
             self.assertIn("MarginV=100", result)
