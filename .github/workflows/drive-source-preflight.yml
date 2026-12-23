@@ -38,25 +38,56 @@ jobs:
           chmod 600 "$HOME/.config/rclone/rclone.conf"
           python scripts/verify_drive_root.py
 
-      - name: Verify exact source filename (read-only)
+      - name: Inventory video sources in INPUT (read-only)
         shell: bash
         run: |
           set -euo pipefail
           REMOTE="gdrive:INPUT"
-          TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
-          LISTING="$(rclone lsf "$REMOTE" --files-only)" || {
-            echo "DRIVE_LIST_FAILED: rclone could not list Drive INPUT; inspect the preceding rclone error."
+          echo "Listing files in the dedicated AUTOCLIP INPUT folder..."
+          LISTING="$(rclone lsjson "$REMOTE" --files-only)" || {
+            echo "DRIVE_LIST_FAILED: rclone could not list Drive INPUT; refusing to report an empty folder."
             exit 3
           }
-          MATCH="$(printf '%s\n' "$LISTING" | grep -Fx -- "$TARGET" || true)"
-          if [[ -z "$MATCH" ]]; then
-            echo "SOURCE_NOT_FOUND: exact filename is absent from Drive INPUT."
-            echo "INPUT_VIDEO_CANDIDATES_BEGIN"
-            printf '%s\n' "$LISTING" | grep -Ei '\.(mov|mp4|mkv|webm)$' || echo "NO_VIDEO_FILES_LISTED"
-            echo "INPUT_VIDEO_CANDIDATES_END"
-            echo "No file was downloaded, changed, or deleted."
-            exit 2
-          fi
-          echo "SOURCE_FOUND: exact filename exists in Drive INPUT."
-          rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("SOURCE_SIZE_BYTES:", x.get("Size", "unknown"))'
-          echo "READ_ONLY_PREFLIGHT_SUCCESS"
+          python - "$LISTING" <<'PY'
+          import json
+          import sys
+          from pathlib import PurePosixPath
+
+          try:
+              entries = json.loads(sys.argv[1])
+          except (TypeError, ValueError):
+              raise SystemExit("DRIVE_LIST_INVALID: rclone returned invalid JSON.")
+
+          if not isinstance(entries, list):
+              raise SystemExit("DRIVE_LIST_INVALID: expected a JSON file list.")
+
+          extensions = {
+              ".mp4", ".mov", ".m4v", ".mkv", ".webm",
+              ".avi", ".mpeg", ".mpg", ".3gp", ".ts",
+          }
+          videos = []
+          for entry in entries:
+              if not isinstance(entry, dict):
+                  raise SystemExit("DRIVE_LIST_INVALID: malformed file entry.")
+              name = entry.get("Path")
+              if not isinstance(name, str) or not name or PurePosixPath(name).name != name:
+                  continue
+              if PurePosixPath(name).suffix.lower() in extensions:
+                  size = entry.get("Size")
+                  if isinstance(size, bool) or not isinstance(size, int) or size < 0:
+                      size = "unknown"
+                  videos.append((name, size))
+
+          print("INPUT_VIDEO_CANDIDATES_BEGIN")
+          for name, size in sorted(videos, key=lambda item: item[0].casefold()):
+              print(f"VIDEO_FOUND: {name} | SIZE_BYTES: {size}")
+          if not videos:
+              print("NO_VIDEO_FILES_LISTED")
+          print("INPUT_VIDEO_CANDIDATES_END")
+
+          if not videos:
+              raise SystemExit("SOURCE_NOT_FOUND: no supported video files exist directly in Drive INPUT.")
+
+          print(f"READ_ONLY_PREFLIGHT_SUCCESS: detected {len(videos)} supported video file(s).")
+          print("No file was downloaded, changed, moved, or deleted.")
+          PY
