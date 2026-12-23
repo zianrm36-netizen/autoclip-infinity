@@ -4,6 +4,7 @@ from __future__ import annotations
 import subprocess
 import math
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -208,6 +209,13 @@ def render_clip(
         temporary_path.unlink(missing_ok=True)
 
 
+def _safe_category(value: Any) -> str:
+    """Convert untrusted candidate labels into a bounded filename component."""
+    raw = str(value or "MISC")
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", raw).strip("_-")
+    return (safe[:40] or "MISC")
+
+
 def render_all(
     video_path: Path,
     candidates: list[dict[str, Any]],
@@ -222,7 +230,7 @@ def render_all(
     output_dir.mkdir(parents=True, exist_ok=True)
     results: list[dict[str, Any]] = []
     for idx, c in enumerate(selected, 1):
-        cat = str(c.get("category", "MISC"))
+        cat = _safe_category(c.get("category", "MISC"))
         start = float(c["start_seconds"])
         end = float(c["end_seconds"])
         filename = f"{cat}_{idx:02d}_{int(start)}s.mp4"
