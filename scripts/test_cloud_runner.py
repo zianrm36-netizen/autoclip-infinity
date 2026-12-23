@@ -942,7 +942,7 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
         claim = workflow.split(
             "name: Run one Bridge process task if explicitly enabled", 1
         )[1]
-        condition = claim.split("\\n", 2)[1]
+        condition = claim.splitlines()[1]
         self.assertIn("github.event_name == 'workflow_dispatch'", condition)
         self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", condition)
         self.assertIn("inputs.run_queue == true", condition)
