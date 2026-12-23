@@ -849,6 +849,44 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
     return False
 
 
+def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3) -> bool:
+    """Retry a failed-task report and reconcile lost acknowledgements via Bridge status."""
+    if retries < 1:
+        raise ValueError("retries must be at least 1")
+
+    for attempt in range(retries):
+        try:
+            api("POST", f"/v1/agent/tasks/{task_id}/result", {
+                "status": "failed", "lease_token": token, "error": message,
+            })
+            return True
+        except Exception as exc:
+            # The Bridge may have committed the failure before its response was lost.
+            try:
+                current = api("GET", f"/v1/tasks/{task_id}")
+                if current.get("task", {}).get("status") == "failed":
+                    print("Task failure confirmed by Bridge status after uncertain response.", flush=True)
+                    return True
+            except Exception as status_exc:
+                print(
+                    f"FAILURE STATUS CHECK {attempt + 1}/{retries} failed: "
+                    f"{type(status_exc).__name__}: {status_exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+            print(
+                f"FAILURE REPORT RETRY {attempt + 1}/{retries}: "
+                f"{type(exc).__name__}: {exc}",
+                file=sys.stderr,
+                flush=True,
+            )
+            if attempt + 1 < retries:
+                time.sleep(min(2 ** attempt, 8))
+
+    return False
+
+
 def process(task: dict, heartbeat: Heartbeat) -> dict:
     video_name, job_id, language, max_clips = validate_task_payload(task)
 
@@ -998,9 +1036,14 @@ def main() -> int:
             print("Lease lost while handling failure; no result submitted.", file=sys.stderr)
             return 2
         message = f"{type(exc).__name__}: {exc}"[:300]
-        api("POST", f"/v1/agent/tasks/{task_id}/result", {
-            "status": "failed", "lease_token": token, "error": message,
-        })
+        if not report_failure_with_retry(task_id, token, message):
+            print(
+                "TASK FAILED LOCALLY, BUT BRIDGE FAILURE ACKNOWLEDGEMENT IS UNKNOWN; "
+                "leaving lease recovery to Bridge.",
+                file=sys.stderr,
+                flush=True,
+            )
+            return 2
         print("Task failed:", message, file=sys.stderr)
         return 1
 
