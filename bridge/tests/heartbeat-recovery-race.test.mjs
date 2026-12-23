@@ -113,4 +113,56 @@ test("expired lease recovery rejects a late heartbeat and records one recovery t
   ]);
 });
 
+
+test("stale recovery candidate cannot overwrite a lease renewed before its batch", async (t) => {
+  let taskId;
+  let leaseToken;
+  let renewedUntil;
+  const { sqlite, call } = await setup(t, async () => {
+    // Simulate a heartbeat transaction winning after the recovery scan.
+    // The recovery batch must re-check lease_until instead of trusting its
+    // earlier candidate snapshot.
+    renewedUntil = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    sqlite.prepare(
+      "UPDATE tasks SET lease_until = ?, heartbeat_at = ? WHERE id = ? AND lease_token = ?"
+    ).run(renewedUntil, new Date().toISOString(), taskId, leaseToken);
+  });
+
+  const created = await call("/v1/tasks", {
+    action: "process",
+    payload: { video: "race-fixture.mp4", job_id: "heartbeat-renewal-race-002" },
+  });
+  assert.equal(created.status, 201);
+
+  const firstClaim = await call("/v1/agent/poll", { agent_id: "lease-owner" });
+  const task = firstClaim.body.task;
+  assert.ok(task?.lease_token);
+  taskId = task.id;
+  leaseToken = task.lease_token;
+
+  // Make the row eligible for the recovery candidate scan. The simulated
+  // concurrent heartbeat renews it before the recovery batch executes.
+  sqlite.prepare("UPDATE tasks SET lease_until = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1000).toISOString(), task.id);
+
+  const poll = await call("/v1/agent/poll", { agent_id: "recovery-contender" });
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.task, null);
+
+  const row = sqlite.prepare(
+    "SELECT status, lease_owner, lease_token, lease_until, attempt_count, next_retry_at FROM tasks WHERE id = ?"
+  ).get(task.id);
+  assert.equal(row.status, "running");
+  assert.equal(row.lease_owner, "lease-owner");
+  assert.equal(row.lease_token, leaseToken);
+  assert.equal(row.lease_until, renewedUntil);
+  assert.equal(row.attempt_count, 1);
+  assert.equal(row.next_retry_at, null);
+
+  const logCount = sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM task_recovery_logs WHERE task_id = ?"
+  ).get(task.id).total;
+  assert.equal(logCount, 0);
+});
+
 // Keep this regression covered by Bridge CI on the retry-recovery base branch.
