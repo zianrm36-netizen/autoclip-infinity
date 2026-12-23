@@ -139,6 +139,7 @@ jobs:
           chmod 700 "$HOME/.config/rclone"
           printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
+          python scripts/verify_drive_root.py
           if ! rclone listremotes | grep -Fx 'gdrive:' >/dev/null; then
             echo "Configured rclone remote gdrive: is missing; refusing to start the worker."
             exit 1
