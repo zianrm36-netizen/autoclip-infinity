@@ -93,10 +93,9 @@ jobs:
             echo "Staging D1 ID was not substituted." >&2
             exit 1
           fi
-          npx --yes wrangler@4 d1 migrations apply autoclip-bridge-staging-db --remote --config wrangler.staging.deploy.toml
-
-          # Verify the actual remote schema after migrations and before deploying
-          # a Worker that depends on the recovery columns and indexes.
+          # Inspect the existing remote database before applying any migration.
+          # An empty, uninitialized staging database is safe to initialize; every
+          # non-empty database must match a known legacy or recovery schema first.
           d1_query() {
             # Wrangler's --json output is a top-level QueryResult[] array.
             # Normalize it to the {result:[...]} shape consumed by recovery_preflight.sh.
@@ -112,6 +111,20 @@ jobs:
               '
           }
           source ../scripts/deploy/recovery_preflight.sh
+          USER_TABLE_COUNT="$(d1_query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND substr(name, 1, 7) != 'sqlite_' AND name != 'd1_migrations';" | jq -er '.result[0].results[0].n')"
+          LEDGER_COUNT="$(d1_query "SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name='d1_migrations';" | jq -er '.result[0].results[0].n')"
+          if [[ "$USER_TABLE_COUNT" == "0" && "$LEDGER_COUNT" == "0" ]]; then
+            echo "Remote staging D1 is empty and uninitialized; safe to apply initial migrations."
+          else
+            echo "Remote staging D1 is not empty; validating its existing schema before migrations."
+            validate_legacy_schema
+          fi
+
+          # Only a verified empty or known-compatible staging schema may migrate.
+          npx --yes wrangler@4 d1 migrations apply autoclip-bridge-staging-db --remote --config wrangler.staging.deploy.toml
+
+          # Verify the actual remote schema after migrations and before deploying
+          # a Worker that depends on the recovery columns and indexes.
           validate_legacy_schema
 
           # Verify the process job_id uniqueness guard actually exists remotely.
