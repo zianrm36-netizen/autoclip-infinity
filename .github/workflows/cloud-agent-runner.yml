@@ -7,6 +7,9 @@ on:
     paths:
       - "scripts/cloud_runner.py"
       - "scripts/test_cloud_runner.py"
+      - "scripts/pipeline/full_pipeline.py"
+      - "scripts/pipeline/stage_checkpoint.py"
+      - "scripts/transcription_checkpoint.py"
       - ".github/workflows/cloud-agent-runner.yml"
   workflow_dispatch:
     inputs:
