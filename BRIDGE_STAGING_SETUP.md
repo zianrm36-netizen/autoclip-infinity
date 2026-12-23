@@ -39,7 +39,11 @@ update and review the workflow environment values before dispatching a run.
 2. Select branch `cloud-agent-integration-staging`.
 3. Run workflow manually.
 4. Confirm the workflow reports the staging health endpoint successfully.
-5. Copy the printed staging Worker base URL into the Actions variable above.
+5. Confirm the printed staging Worker base URL matches the hardcoded staging URL in
+   `.github/workflows/cloud-agent-runner.yml` and
+   `.github/workflows/staging-e2e-adv150.yml`. The current workflows do not
+   consume a separate `BRIDGE_BASE_URL` Actions variable; if the URL changes,
+   update and review both workflow definitions before dispatching a run.
 
 The workflow creates or reuses only `autoclip-bridge-staging-db`, applies
 the Bridge migrations to that database, sets the staging secret, and deploys
