@@ -42,6 +42,10 @@ test("dashboard only reads the same-origin authenticated summary endpoint", () =
   assert.ok(!html.includes(".put("));
 });
 
+test("dashboard binds the recent jobs table body before rendering", () => {
+  assert.ok(html.includes('<tbody id="recent-jobs">'));
+});
+
 test("dashboard renders API values as text and keeps preview fallback on failure", () => {
   assert.ok(html.includes("td.textContent = value"));
   assert.ok(html.includes("replaceChildren()"));
