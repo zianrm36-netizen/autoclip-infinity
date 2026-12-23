@@ -474,22 +474,71 @@ export default {
       const now = new Date().toISOString();
       const resultJson = body.status === "succeeded" ? JSON.stringify(body.result ?? null) : null;
       const errorText = body.status === "failed" ? String(body.error || "task_failed").slice(0, 2000) : null;
+      if (body.retryable !== undefined && typeof body.retryable !== "boolean") {
+        return json({ ok: false, error: "invalid_retryable_flag" }, 400);
+      }
 
-      const updated = await env.DB.prepare(`
+      // Only an explicit retryable failure is requeued. The lease token and
+      // unexpired-lease predicates remain the fencing guard for this transition.
+      const current = body.status === "failed" && body.retryable === true
+        ? await env.DB.prepare(`
+            SELECT attempt_count, max_attempts, lease_owner FROM tasks
+            WHERE id = ? AND status = 'running'
+              AND lease_token = ? AND lease_until > ?
+          `).bind(id, body.lease_token, now).first()
+        : null;
+      const shouldRetry = Boolean(
+        current && current.attempt_count < current.max_attempts
+      );
+      const exhaustedRetry = Boolean(
+        current && current.attempt_count >= current.max_attempts
+      );
+      const exponent = Math.min(Math.max((current?.attempt_count || 1) - 1, 0), 7);
+      const retryAt = shouldRetry
+        ? new Date(Date.parse(now) + Math.min(30 * (2 ** exponent), 3600) * 1000).toISOString()
+        : null;
+      const nextStatus = shouldRetry ? "queued" : body.status;
+
+      const statements = [env.DB.prepare(`
         UPDATE tasks
         SET status = ?, result_json = ?, error_text = ?, updated_at = ?,
+            next_retry_at = ?,
             lease_owner = NULL, lease_token = NULL, lease_until = NULL,
             heartbeat_at = NULL
         WHERE id = ?
           AND status = 'running'
           AND lease_token = ?
           AND lease_until > ?
-        RETURNING id, status
-      `).bind(body.status, resultJson, errorText, now, id, body.lease_token, now).first();
+      `).bind(nextStatus, resultJson, errorText, now, retryAt, id, body.lease_token, now)];
 
-      return updated
-        ? json({ ok: true, task: updated })
-        : json({ ok: false, error: "lease_invalid_or_expired" }, 409);
+      if (current) {
+        const event = exhaustedRetry ? "retry_exhausted" : "retry_scheduled";
+        statements.push(env.DB.prepare(`
+          INSERT INTO task_recovery_logs
+            (id, task_id, event, attempt_count, lease_owner, created_at)
+          SELECT ?, id, ?, ?, ?, ?
+          FROM tasks
+          WHERE id = ? AND updated_at = ? AND status = ? AND lease_token IS NULL
+            AND changes() > 0
+        `).bind(
+          crypto.randomUUID(), event, current.attempt_count,
+          current.lease_owner, now, id, now, nextStatus
+        ));
+      }
+
+      // D1 batches run transactionally, so a new poll cannot claim the
+      // requeued task between the state transition and its recovery log.
+      const batchResults = await env.DB.batch(statements);
+      const changed = batchResults[0]?.meta?.changes ?? batchResults[0]?.changes ?? 0;
+      if (!changed) {
+        return json({ ok: false, error: "lease_invalid_or_expired" }, 409);
+      }
+
+      return json({
+        ok: true,
+        task: { id, status: nextStatus, next_retry_at: retryAt },
+        ...(shouldRetry ? { retry_scheduled: true } : {}),
+      });
     }
 
     return json({ ok: false, error: "not_found" }, 404);

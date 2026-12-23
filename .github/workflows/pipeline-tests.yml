@@ -18,6 +18,8 @@ on:
       - ".github/workflows/pipeline-tests.yml"
   pull_request:
     branches:
+      - bridge-retryable-failure-recovery
+      - cloud-agent-integration-staging
       - main
       - recovery-engine-staging
     paths:

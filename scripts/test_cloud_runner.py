@@ -78,6 +78,62 @@ class SuccessReportRecoveryTests(unittest.TestCase):
                 ))
 
 
+class RetryableFailureClassificationTests(unittest.TestCase):
+    def test_network_timeout_and_transient_process_errors_are_retryable(self):
+        import subprocess
+        import urllib.error
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertTrue(is_retryable_failure(TimeoutError("network timeout")))
+        self.assertTrue(is_retryable_failure(ConnectionError("connection reset")))
+        self.assertTrue(is_retryable_failure(urllib.error.URLError("temporary DNS failure")))
+        self.assertTrue(is_retryable_failure(subprocess.TimeoutExpired(["ffmpeg"], 10)))
+        transient = subprocess.CalledProcessError(
+            1, ["rclone"], stderr="Failed to connect: connection reset"
+        )
+        self.assertTrue(is_retryable_failure(transient))
+        rclone_failure = subprocess.CalledProcessError(1, ["rclone", "copy"])
+        self.assertFalse(is_retryable_failure(rclone_failure))
+        self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone", "copy"], stderr="Failed to copy: quota exceeded"
+        )))
+        self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone", "copy"], stderr="401 Unauthorized"
+        )))
+
+    def test_lease_aware_command_captures_stderr_for_classification(self):
+        import sys
+        from scripts.cloud_runner import run_command_with_heartbeat, is_retryable_failure
+
+        class HealthyHeartbeat:
+            def check(self):
+                return None
+
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            run_command_with_heartbeat(
+                [sys.executable, "-c", "import sys; print('quota exceeded', file=sys.stderr); sys.exit(3)"],
+                HealthyHeartbeat(),
+                timeout=5,
+            )
+        self.assertIn("quota exceeded", raised.exception.stderr)
+        self.assertFalse(is_retryable_failure(raised.exception))
+
+    def test_local_resource_and_permission_errors_are_not_retryable(self):
+        import errno
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertFalse(is_retryable_failure(OSError(errno.ENOSPC, "disk full")))
+        self.assertFalse(is_retryable_failure(PermissionError(errno.EACCES, "permission denied")))
+        self.assertTrue(is_retryable_failure(OSError(errno.ECONNRESET, "connection reset")))
+
+    def test_permanent_input_and_unknown_errors_are_not_retryable(self):
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertFalse(is_retryable_failure(ValueError("invalid clip settings")))
+        self.assertFalse(is_retryable_failure(FileNotFoundError("missing ffmpeg")))
+        self.assertFalse(is_retryable_failure(RuntimeError("corrupt media output")))
+
+
 class FailureReportRecoveryTests(unittest.TestCase):
     def test_reconciles_lost_failure_response_from_bridge_status(self):
         from scripts.cloud_runner import report_failure_with_retry
@@ -94,6 +150,40 @@ class FailureReportRecoveryTests(unittest.TestCase):
                 "task-1", "lease-token", "RuntimeError: simulated failure"
             ))
 
+    def test_reconciles_lost_retryable_failure_response_from_queued_status(self):
+        from scripts.cloud_runner import report_failure_with_retry
+
+        def api_side_effect(method, path, body=None):
+            if method == "POST":
+                self.assertTrue(body["retryable"])
+                raise TimeoutError("response lost after retry was scheduled")
+            if method == "GET":
+                return {"task": {"status": "queued"}}
+            raise AssertionError(f"unexpected API call: {method} {path}")
+
+        with patch("scripts.cloud_runner.api", side_effect=api_side_effect):
+            self.assertTrue(report_failure_with_retry(
+                "task-1", "lease-token", "TimeoutError: provider timed out",
+                retryable=True,
+            ))
+
+    def test_reconciles_retryable_failure_when_another_runner_reclaims_task(self):
+        from scripts.cloud_runner import report_failure_with_retry
+
+        def api_side_effect(method, path, body=None):
+            if method == "POST":
+                self.assertTrue(body["retryable"])
+                raise TimeoutError("response lost after retry was scheduled")
+            if method == "GET":
+                return {"task": {"status": "running", "attempt_count": 2}}
+            raise AssertionError(f"unexpected API call: {method} {path}")
+
+        with patch("scripts.cloud_runner.api", side_effect=api_side_effect):
+            self.assertTrue(report_failure_with_retry(
+                "task-1", "old-lease-token", "TimeoutError: provider timed out",
+                retryable=True, attempt_count=1,
+            ))
+
     def test_retries_failure_report_when_bridge_still_shows_running(self):
         from scripts.cloud_runner import report_failure_with_retry
 
@@ -106,6 +196,7 @@ class FailureReportRecoveryTests(unittest.TestCase):
                 return {"task": {"status": "running"}}
             if method == "POST":
                 self.assertEqual(body["status"], "failed")
+                self.assertFalse(body["retryable"])
                 return {"ok": True}
             raise AssertionError(f"unexpected API call: {method} {path}")
 

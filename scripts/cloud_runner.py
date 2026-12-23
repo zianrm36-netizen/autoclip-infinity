@@ -2,6 +2,7 @@
 """One-task Cloud Runner for AUTOCLIP INFINITY Bridge."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import importlib.util
@@ -149,39 +150,47 @@ def run_command_with_heartbeat(
     limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
     heartbeat.check()
     print(f"+ (timeout={limit}s, lease-aware)", " ".join(args), flush=True)
-    process = subprocess.Popen(args, start_new_session=True)
-    deadline = time.monotonic() + limit
-    try:
-        while True:
-            heartbeat.check()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(
-                    f"Command exceeded its {limit}s timeout: {args[0]}"
-                )
-            try:
-                return_code = process.wait(timeout=min(1.0, remaining))
-                if return_code:
-                    raise subprocess.CalledProcessError(return_code, args)
+    # Drain stderr to a temporary file so verbose tools cannot block on a full pipe.
+    with tempfile.TemporaryFile(mode="w+b") as error_log:
+        process = subprocess.Popen(
+            args, stdout=subprocess.DEVNULL, stderr=error_log, start_new_session=True
+        )
+        deadline = time.monotonic() + limit
+        try:
+            while True:
                 heartbeat.check()
-                return
-            except subprocess.TimeoutExpired:
-                continue
-    except BaseException:
-        if process.poll() is None:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"Command exceeded its {limit}s timeout: {args[0]}"
+                    )
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    return_code = process.wait(timeout=min(1.0, remaining))
+                    if return_code:
+                        error_log.seek(max(0, error_log.tell() - 4096))
+                        detail = error_log.read().decode("utf-8", "replace").strip()
+                        raise subprocess.CalledProcessError(
+                            return_code, args, stderr=detail[-4096:]
+                        )
+                    heartbeat.check()
+                    return
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
-                process.wait()
-        raise
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+            raise
 
 
 def run_capture(
@@ -919,7 +928,48 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
     return False
 
 
-def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3) -> bool:
+def is_retryable_failure(exc: Exception) -> bool:
+    """Retry only errors with concrete evidence of a transient condition."""
+    if isinstance(exc, (
+        TimeoutError, ConnectionError, urllib.error.URLError,
+        subprocess.TimeoutExpired,
+    )):
+        return True
+    if isinstance(exc, FileNotFoundError):
+        return False
+    if isinstance(exc, OSError):
+        transient_errnos = {
+            errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
+            errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+            errno.ENETDOWN,
+        }
+        return exc.errno in transient_errnos
+    if isinstance(exc, subprocess.CalledProcessError):
+        detail = " ".join(
+            str(value or "") for value in (exc.stdout, exc.stderr, exc.output)
+        ).lower()
+        transient_markers = (
+            "timed out", "timeout", "temporarily unavailable",
+            "connection reset", "connection refused", "network is unreachable",
+            "name or service not known", "could not resolve host",
+            "failed to connect", "tls handshake", "try again",
+            "temporary failure in name resolution",
+        )
+        if any(marker in detail for marker in transient_markers):
+            return True
+        permanent_markers = (
+            "unauthorized", "authentication failed", "invalid_grant",
+            "permission denied", "insufficient storage", "quota exceeded",
+            "no space left on device", "not found", "doesn't exist",
+            "invalid configuration", "failed to create file system",
+        )
+        if any(marker in detail for marker in permanent_markers):
+            return False
+        return False
+    return False
+
+
+def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3, retryable: bool = False, attempt_count: int | None = None) -> bool:
     """Retry a failed-task report and reconcile lost acknowledgements via Bridge status."""
     if retries < 1:
         raise ValueError("retries must be at least 1")
@@ -928,14 +978,23 @@ def report_failure_with_retry(task_id: str, token: str, message: str, retries: i
         try:
             api("POST", f"/v1/agent/tasks/{task_id}/result", {
                 "status": "failed", "lease_token": token, "error": message,
+                "retryable": retryable,
             })
             return True
         except Exception as exc:
             # The Bridge may have committed the failure before its response was lost.
             try:
                 current = api("GET", f"/v1/tasks/{task_id}")
-                if current.get("task", {}).get("status") == "failed":
-                    print("Task failure confirmed by Bridge status after uncertain response.", flush=True)
+                current_task = current.get("task", {})
+                accepted_statuses = {"failed", "queued"} if retryable else {"failed"}
+                reclaimed = (
+                    retryable
+                    and current_task.get("status") == "running"
+                    and isinstance(attempt_count, int)
+                    and current_task.get("attempt_count", 0) > attempt_count
+                )
+                if current_task.get("status") in accepted_statuses or reclaimed:
+                    print("Task failure/retry disposition confirmed by Bridge status after uncertain response.", flush=True)
                     return True
             except Exception as status_exc:
                 print(
@@ -1141,7 +1200,11 @@ def main() -> int:
             print("Lease lost while handling failure; no result submitted.", file=sys.stderr)
             return 2
         message = f"{type(exc).__name__}: {exc}"[:300]
-        if not report_failure_with_retry(task_id, token, message):
+        retryable = is_retryable_failure(exc)
+        if not report_failure_with_retry(
+            task_id, token, message, retryable=retryable,
+            attempt_count=task.get("attempt_count"),
+        ):
             print(
                 "TASK FAILED LOCALLY, BUT BRIDGE FAILURE ACKNOWLEDGEMENT IS UNKNOWN; "
                 "leaving lease recovery to Bridge.",
