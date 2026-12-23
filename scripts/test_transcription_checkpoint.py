@@ -78,6 +78,22 @@ class TestCheckpointPathSafety(unittest.TestCase):
                 self.source_sha256, "id", linked_srt, self.txt,
             )
 
+    def test_write_and_restore_reject_symlinked_checkpoint_root(self):
+        real_root = self.root / "real-checkpoints"
+        real_root.mkdir()
+        linked_root = self.root / "linked-checkpoints"
+        linked_root.symlink_to(real_root, target_is_directory=True)
+
+        with self.assertRaises(ValueError):
+            write_transcription_checkpoint(
+                linked_root, "task-1", "job-1",
+                self.source_sha256, "id", self.srt, self.txt,
+            )
+        self.assertFalse(restore_transcription_checkpoint(
+            linked_root, "task-1", "job-1", self.source_sha256,
+            "id", self.root / "out.srt", self.root / "out.txt",
+        ))
+
     def test_write_rejects_symlinked_target_directory(self):
         checkpoint_root = self.root / "checkpoints"
         checkpoint_root.mkdir()
