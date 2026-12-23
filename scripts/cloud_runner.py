@@ -2,6 +2,7 @@
 """One-task Cloud Runner for AUTOCLIP INFINITY Bridge."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import importlib.util
@@ -149,39 +150,47 @@ def run_command_with_heartbeat(
     limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
     heartbeat.check()
     print(f"+ (timeout={limit}s, lease-aware)", " ".join(args), flush=True)
-    process = subprocess.Popen(args, start_new_session=True)
-    deadline = time.monotonic() + limit
-    try:
-        while True:
-            heartbeat.check()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(
-                    f"Command exceeded its {limit}s timeout: {args[0]}"
-                )
-            try:
-                return_code = process.wait(timeout=min(1.0, remaining))
-                if return_code:
-                    raise subprocess.CalledProcessError(return_code, args)
+    # Drain stderr to a temporary file so verbose tools cannot block on a full pipe.
+    with tempfile.TemporaryFile(mode="w+b") as error_log:
+        process = subprocess.Popen(
+            args, stdout=subprocess.DEVNULL, stderr=error_log, start_new_session=True
+        )
+        deadline = time.monotonic() + limit
+        try:
+            while True:
                 heartbeat.check()
-                return
-            except subprocess.TimeoutExpired:
-                continue
-    except BaseException:
-        if process.poll() is None:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"Command exceeded its {limit}s timeout: {args[0]}"
+                    )
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    return_code = process.wait(timeout=min(1.0, remaining))
+                    if return_code:
+                        error_log.seek(max(0, error_log.tell() - 4096))
+                        detail = error_log.read().decode("utf-8", "replace").strip()
+                        raise subprocess.CalledProcessError(
+                            return_code, args, stderr=detail[-4096:]
+                        )
+                    heartbeat.check()
+                    return
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
-                process.wait()
-        raise
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+            raise
 
 
 def run_capture(
@@ -920,21 +929,22 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
 
 
 def is_retryable_failure(exc: Exception) -> bool:
-    """Retry only failures that are plausibly transient; keep invalid input terminal."""
-    if isinstance(exc, (TimeoutError, ConnectionError, urllib.error.URLError, subprocess.TimeoutExpired)):
+    """Retry only errors with concrete evidence of a transient condition."""
+    if isinstance(exc, (
+        TimeoutError, ConnectionError, urllib.error.URLError,
+        subprocess.TimeoutExpired,
+    )):
         return True
     if isinstance(exc, FileNotFoundError):
         return False
     if isinstance(exc, OSError):
-        return True
+        transient_errnos = {
+            errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
+            errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+            errno.ENETDOWN,
+        }
+        return exc.errno in transient_errnos
     if isinstance(exc, subprocess.CalledProcessError):
-        command = exc.cmd
-        if isinstance(command, (list, tuple)) and command:
-            # Lease-aware rclone commands currently do not buffer stderr; treat
-            # their non-zero exits as bounded transient candidates. The Bridge
-            # max_attempts limit still prevents an unbounded retry loop.
-            if Path(str(command[0])).name == "rclone":
-                return True
         detail = " ".join(
             str(value or "") for value in (exc.stdout, exc.stderr, exc.output)
         ).lower()
@@ -942,9 +952,20 @@ def is_retryable_failure(exc: Exception) -> bool:
             "timed out", "timeout", "temporarily unavailable",
             "connection reset", "connection refused", "network is unreachable",
             "name or service not known", "could not resolve host",
-            "failed to connect", "tls handshake",
+            "failed to connect", "tls handshake", "try again",
+            "temporary failure in name resolution",
         )
-        return any(marker in detail for marker in transient_markers)
+        if any(marker in detail for marker in transient_markers):
+            return True
+        permanent_markers = (
+            "unauthorized", "authentication failed", "invalid_grant",
+            "permission denied", "insufficient storage", "quota exceeded",
+            "no space left on device", "not found", "doesn't exist",
+            "invalid configuration", "failed to create file system",
+        )
+        if any(marker in detail for marker in permanent_markers):
+            return False
+        return False
     return False
 
 
