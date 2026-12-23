@@ -178,6 +178,13 @@ def render_clip(
         return False, "ffmpeg not found in PATH"
     if result.returncode != 0:
         return False, (result.stderr or "unknown ffmpeg error")[-1000:]
+    if not output_path.is_file():
+        return False, "ffmpeg exited successfully but output file is missing"
+    try:
+        if output_path.stat().st_size <= 0:
+            return False, "ffmpeg produced an empty output file"
+    except OSError as exc:
+        return False, f"cannot inspect ffmpeg output: {type(exc).__name__}: {exc}"
     return True, ""
 
 

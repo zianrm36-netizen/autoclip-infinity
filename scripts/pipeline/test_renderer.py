@@ -177,12 +177,34 @@ class TestRenderClip(unittest.TestCase):
     def test_success(self):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "clip.mp4"
-            with patch.object(R.subprocess, "run") as run:
-                run.return_value = MagicMock(returncode=0, stderr="")
+            def fake_run(cmd, **kwargs):
+                Path(cmd[-1]).write_bytes(b"fake-mp4")
+                return MagicMock(returncode=0, stderr="")
+
+            with patch.object(R.subprocess, "run", side_effect=fake_run):
                 ok, err = R.render_clip(Path("v.mp4"), 10, 13, out)
                 self.assertTrue(ok)
                 self.assertEqual(err, "")
                 self.assertTrue(out.parent.exists())
+
+    def test_success_without_output_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "missing.mp4"
+            with patch.object(R.subprocess, "run") as run:
+                run.return_value = MagicMock(returncode=0, stderr="")
+                ok, err = R.render_clip(Path("v.mp4"), 10, 13, out)
+                self.assertFalse(ok)
+                self.assertIn("output file is missing", err)
+
+    def test_success_with_empty_output_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "empty.mp4"
+            with patch.object(R.subprocess, "run", side_effect=lambda cmd, **kwargs: (
+                Path(cmd[-1]).touch() or MagicMock(returncode=0, stderr="")
+            )):
+                ok, err = R.render_clip(Path("v.mp4"), 10, 13, out)
+                self.assertFalse(ok)
+                self.assertIn("empty output file", err)
 
     def test_nonzero_exit(self):
         with tempfile.TemporaryDirectory() as td:
@@ -214,8 +236,11 @@ class TestRenderClip(unittest.TestCase):
     def test_creates_nested_parent_dir(self):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "a" / "b" / "c" / "clip.mp4"
-            with patch.object(R.subprocess, "run") as run:
-                run.return_value = MagicMock(returncode=0, stderr="")
+            def fake_run(cmd, **kwargs):
+                Path(cmd[-1]).write_bytes(b"fake-mp4")
+                return MagicMock(returncode=0, stderr="")
+
+            with patch.object(R.subprocess, "run", side_effect=fake_run):
                 ok, _ = R.render_clip(Path("v.mp4"), 10, 13, out)
                 self.assertTrue(ok)
                 self.assertTrue(out.parent.exists())
