@@ -55,8 +55,13 @@ class StagedUploadSimulationTests(unittest.TestCase):
     def test_05_checksum_or_size_mismatch_is_rejected_at_upload(self):
         _, attempt = self.make_attempt()
         attempt.begin()
-        with self.assertRaisesRegex(SafetyError, "altered"):
-            attempt.upload("clips/clip-01.mp4", b"tampered")
+        attempt.upload("clips/clip-01.mp4", b"clip-one")
+        attempt.upload("report.json", b'{"ok":true}')
+        backend = attempt.backend
+        backend.files[attempt.staging_prefix + "/clips/clip-01.mp4"] = b"tampered"
+        attempt.finish_upload()
+        with self.assertRaisesRegex(SafetyError, "size/checksum mismatch"):
+            attempt.verify_staging()
 
     def test_06_existing_final_path_blocks_promotion_without_overwrite(self):
         backend, attempt = self.ready_to_promote()
@@ -102,7 +107,15 @@ class StagedUploadSimulationTests(unittest.TestCase):
         self.assertNotEqual(first.staging_prefix, second.staging_prefix)
         self.assertEqual(len(backend.files), 2)
 
-    def test_11_attempt_refuses_reuse_of_existing_staging_prefix(self):
+    def test_11_insufficient_capacity_blocks_before_staging_write(self):
+        backend, attempt = self.make_attempt()
+        required = sum(map(len, attempt.expected.values()))
+        with self.assertRaisesRegex(SafetyError, "Insufficient capacity"):
+            attempt.check_capacity(required - 1, reserve_bytes=1)
+        self.assertEqual(backend.files, {})
+        self.assertEqual(attempt.state, State.ABSENT)
+
+    def test_attempt_refuses_reuse_of_existing_staging_prefix(self):
         backend, first = self.make_attempt()
         first.begin()
         backend.put_new(f"{first.staging_prefix}/orphan.bin", b"preserve")
@@ -127,6 +140,25 @@ class StagedUploadSimulationTests(unittest.TestCase):
             StagedAttempt(backend, "../job", "task", "attempt", {"clip.mp4": b"x"})
         with self.assertRaises(ValueError):
             StagedAttempt(backend, "job", "task", "attempt", {"../clip.mp4": b"x"})
+
+    def test_corrupt_staging_manifest_blocks_promotion(self):
+        backend, attempt = self.ready_to_promote()
+        marker = attempt.staging_prefix + "/_SUCCESS.json"
+        backend.files[marker] = b"corrupted"
+        with self.assertRaisesRegex(SafetyError, "manifest read-back mismatch"):
+            attempt.promote()
+        self.assertFalse(backend.prefix_exists(attempt.final_prefix))
+        self.assertEqual(attempt.state, State.UNRESOLVED)
+
+    def test_unexpected_staging_entry_blocks_verification(self):
+        backend, attempt = self.make_attempt()
+        attempt.begin()
+        for path, data in attempt.expected.items():
+            attempt.upload(path, data)
+        backend.put_new(attempt.staging_prefix + "/extra.tmp", b"unexpected")
+        attempt.finish_upload()
+        with self.assertRaisesRegex(SafetyError, "inventory mismatch"):
+            attempt.verify_staging()
 
     def test_store_never_overwrites_an_object(self):
         backend = MemoryBackend()
