@@ -811,26 +811,6 @@ class LeaseCoverageTests(unittest.TestCase):
 
 
 class SubtitleRuntimeTests(unittest.TestCase):
-    def test_runtime_installs_ffmpeg_and_dejavu_font_dependencies(self):
-        from scripts.cloud_runner import prepare_runtime
-
-        class TestHeartbeat:
-            def check(self):
-                pass
-
-        heartbeat = TestHeartbeat()
-        with patch("scripts.cloud_runner.run_command") as command, \
-             patch("scripts.cloud_runner.verify_subtitle_runtime", return_value={"subtitle_filter": "available", "font_family": "DejaVu Sans"}) as verify:
-            prepare_runtime(heartbeat)
-
-        install_args = command.call_args_list[1].args[0]
-        self.assertIn("ffmpeg", install_args)
-        self.assertIn("rclone", install_args)
-        self.assertIn("fonts-dejavu-core", install_args)
-        self.assertIn("fontconfig", install_args)
-        verify.assert_called_once_with(heartbeat)
-        self.assertEqual(command.call_count, 3)
-
     def test_subtitle_runtime_rejects_missing_ffmpeg_filter(self):
         from scripts.cloud_runner import verify_subtitle_runtime
 
@@ -869,7 +849,7 @@ class PrepareRuntimeOptimizationTests(unittest.TestCase):
             with patch("scripts.cloud_runner.importlib.util.find_spec", return_value=object()):
                 with patch("scripts.cloud_runner.verify_subtitle_runtime", return_value={"subtitle_filter": "available"}):
                     with patch("scripts.cloud_runner.run_command") as command:
-                        prepare_runtime(object())
+                        prepare_runtime(Heartbeat("test-task", "test-token"))
         command.assert_not_called()
 
     def test_installs_only_missing_command_dependencies(self):
