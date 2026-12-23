@@ -6,6 +6,7 @@ on:
       - cloud-agent-integration-staging
       - web-dashboard-foundation
       - dashboard-contract-tests
+      - dashboard-readonly-live-data
     paths:
       - "dashboard/**"
       - ".github/workflows/dashboard-tests.yml"
