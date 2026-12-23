@@ -191,15 +191,25 @@ class TestVerifyCandidates(unittest.TestCase):
         self.assertEqual(result["candidates_after"], 2)
         self.assertEqual(len(result["rejected_candidates"]), 1)
 
-    def test_missing_index_in_response(self):
+    def test_missing_index_in_response_uses_complete_safe_fallback(self):
         cands = [mk_cand() for _ in range(3)]
         content = '{"results":[{"index":0,"verified":true,"confidence":9,"reason":"ok"}]}'
         r = FakeRouter(response=FakeResponse(ok=True, content=content))
         result = V.verify_candidates(cands, r)
-        self.assertEqual(result["candidates_after"], 1)
-        self.assertEqual(len(result["rejected_candidates"]), 2)
-        missing = [x for x in result["rejected_candidates"] if x["ai_reason"] == "missing_in_ai_response"]
-        self.assertEqual(len(missing), 2)
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("incomplete_response", result["fallback_reason"])
+        self.assertEqual(result["candidates_before"], 3)
+        self.assertEqual(result["candidates_after"], 3)
+        self.assertEqual(len(result["verified_candidates"]), 3)
+        self.assertEqual(result["rejected_candidates"], [])
+        self.assertTrue(all(not item["ai_verified"] for item in result["verified_candidates"]))
+
+    def test_out_of_order_complete_response_is_accepted(self):
+        cands = [mk_cand() for _ in range(2)]
+        content = '{"results":[{"index":1,"verified":true,"confidence":8,"reason":"ok"},{"index":0,"verified":true,"confidence":9,"reason":"ok"}]}'
+        result = V.verify_candidates(cands, FakeRouter(response=FakeResponse(content=content)))
+        self.assertTrue(result["ai_verified"])
+        self.assertEqual(result["candidates_after"], 2)
 
     def test_router_error_fallback(self):
         cands = [mk_cand(), mk_cand("PAYOFF")]
