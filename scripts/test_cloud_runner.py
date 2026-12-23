@@ -894,6 +894,8 @@ class FullPipelineOutputGuardTests(unittest.TestCase):
         self.assertEqual(len(guards), 2)
         self.assertTrue(all('<<< "$OUTPUT_DIRS"' in line for line in guards))
         self.assertFalse(any("printf" in line for line in guards))
+        self.assertIn("group: autoclip-full-pipeline", workflow.read_text(encoding="utf-8"))
+        self.assertIn("cancel-in-progress: false", workflow.read_text(encoding="utf-8"))
 
     def test_exact_output_directory_match_does_not_match_prefix(self):
         script = (
