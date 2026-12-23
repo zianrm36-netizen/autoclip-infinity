@@ -927,7 +927,7 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
         self.assertLess(configure, claim)
         configure_block = workflow[configure:claim]
         self.assertIn("secrets.RCLONE_CONFIG_CONTENT", configure_block)
-        self.assertIn('test -n "${RCLONE_CONFIG_CONTENT:-}"', configure_block)
+        self.assertIn('if [[ -z "${RCLONE_CONFIG_CONTENT:-}" ]]', configure_block)
         self.assertIn('chmod 700 "$HOME/.config/rclone"', configure_block)
         self.assertIn('chmod 600 "$HOME/.config/rclone/rclone.conf"', configure_block)
         self.assertIn("rclone listremotes", configure_block)
