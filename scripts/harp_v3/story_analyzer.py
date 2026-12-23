@@ -403,7 +403,7 @@ def main():
         encoding="utf-8"
     )
 
-    print("HARP STORY ANALYZER V3.2 COMPLETED")
+    print("HARP STORY ANALYZER V3.3 COMPLETED")
     print("Segments:", len(segments))
     print("Candidates:", len(candidates))
     print("Sequences:", len(sequences))
