@@ -459,7 +459,10 @@ class LocalClipQualityTests(unittest.TestCase):
             ("{invalid", "could not parse"),
             (self._valid_probe(streams=[{"codec_type": "audio"}]), "no video stream"),
             (self._valid_probe(streams=[{"codec_type": "video", "width": 720, "height": 1280}]), "no audio stream"),
-            (self._valid_probe(streams=[{"codec_type": "video", "width": 0, "height": 1280}]), "dimensions"),
+            (self._valid_probe(streams=[
+                {"codec_type": "video", "width": 0, "height": 1280},
+                {"codec_type": "audio"},
+            ]), "dimensions"),
             (self._valid_probe(duration="0"), "duration"),
             (self._valid_probe(duration="nan"), "duration"),
         ]
