@@ -1,26 +1,31 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
 **Status date:** 2026-12-23  
-**Latest integration verification (2026-12-23):**
-- Latest staging safety code commit: `e44bd9681b32914244be133d2bd12551c6948f96` (unknown/missing task statuses now fail closed; Bridge CI run #170 pending at last check).
-- Bridge Tests on staging safety commit `dd434c9e67bb4d825763e7c6c40eaf0ba4102ab1`: PASS (run [#165](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51239063823)); includes the 12 staging D1 inventory/task-snapshot guard tests and all existing Bridge/Recovery/Agent suites.
-- Pipeline Tests on this head: PASS (run #9).
-- Cloud Runner validation and report-artifact fix were verified on commit `6114cf801a0b20163217e1a39435bd6f913886f7`; queue polling was skipped.
-- Staging Worker/D1 deployment and live runtime checks remain unverified; no video task was claimed and no Drive files were changed.
-- PR #18 remains Draft / Open / Not merged. Production readiness is not claimed.
-- Staging E2E queue preflight now fails closed if the task-list endpoint returns its full 100-item cap, because older queued/running tasks could otherwise be hidden; no E2E task was enqueued.
-- Corrected staging setup instructions: Worker URL is hardcoded in both runner/E2E workflows, not read from a separate Actions variable.
-- Earlier workflow/documentation-only commits had no matching CI run; the later staging safety changes were covered by Bridge Tests run #165.
-- Staging deploy now validates Cloudflare D1 inventory through a tested helper: unsuccessful/malformed responses, full 100-item pages, duplicate target names, and missing UUIDs fail closed. A genuinely absent database is the only case that permits creation.
-- Staging E2E queue preflight now uses the same tested safety module and rejects malformed snapshots, the 100-item cap, and queued/running work.
-- Queue snapshot validation now accepts only Worker-defined task statuses (`queued`, `running`, `succeeded`, `failed`); missing or unknown statuses fail closed. Added regression coverage for absent, null, and unknown statuses. CI run #169 for the intermediate helper commit was cancelled by the subsequent push; run #170 completed all test steps successfully and was still in post-job cleanup at the last check.
-- The original 12 regression tests for D1 inventory and task snapshot guards passed locally and in Bridge Tests run #165. The expanded suite adds a 13th test for missing/unknown task statuses; its dedicated GitHub Actions step passed in run #170 (overall run was still in post-job cleanup at last check). No deployment, migration, queue enqueue, or video processing was run.
+**Latest staging branch head:** `ba46130e9080256ca19869bdfe2ece16fd79c05b`
+
+## Verified CI and workflow-audit status
+- Bridge Tests run [#170](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51239398386) on commit `e44bd9681b32914244be133d2bd12551c6948f96`: PASS; all test and post-job cleanup steps completed successfully.
+- The staging safety helper currently has 13 tests: 7 D1 inventory tests and 6 task-snapshot tests. The 13th regression test rejects missing, null, and unknown task statuses.
+- Added `.github/workflows/workflow-quality-security.yml` in commit `ba46130e9080256ca19869bdfe2ece16fd79c05b`. It is intended to run pinned Actionlint v1.7.12 and Zizmor v1.31.1; third-party actions are pinned to immutable commit SHAs, checkout credentials are not persisted, and permissions are read-only.
+- **Important: the first workflow-audit run [#1](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51239946028) failed immediately and GitHub returned zero jobs.** The workflow is not considered validated or operational yet; investigate the workflow-level failure and rerun before relying on it. Do not mark Actionlint or Zizmor as passed.
+- Pipeline Tests and Bridge Tests were also triggered on the new head; their latest conclusions must be checked separately before claiming the current head is fully green.
+- Branch comparison: `cloud-agent-integration-staging` is 131 commits ahead and 0 behind `recovery-engine-staging`.
+- PR [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) remains Draft / Open / Not merged.
+- Staging Worker/D1 deployment and live runtime checks remain unverified. No deployment, migration, queue enqueue, video processing, or Google Drive changes were performed.
+- Google Drive INPUT sources and final OUTPUTs remain protected; no cleanup or deletion was performed.
+- Production readiness is NOT CLAIMED.
+
+## Current safety controls
+- Staging E2E queue preflight fails closed when the task-list endpoint reaches its 100-item visibility cap.
+- Task snapshot validation rejects malformed snapshots, active queued/running tasks, and missing or unknown statuses; only `queued`, `running`, `succeeded`, and `failed` are accepted as known Worker statuses.
+- Staging D1 inventory selection fails closed on unsuccessful/malformed responses, a full 100-item page, duplicate target names, or missing UUIDs. A confirmed absent database is the only case that permits creation.
+- Staging setup documentation now points to the hardcoded Worker URL in both relevant workflows rather than a nonexistent Actions variable.
+- No E2E task has been enqueued.
 
 **Active branch:** `cloud-agent-integration-staging`  
-**Last CI-validated integration commit:** `8d8c519a1550d5b283757dfcd5874eabe5967d56` (Bridge + Pipeline CI PASS; documentation-only commits may follow)  
+**Last confirmed Bridge CI safety commit:** `e44bd9681b32914244be133d2bd12551c6948f96`  
 **PR:** [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) — Draft / Open / Not merged  
-**Production readiness:** NOT CLAIMED  
-**Note:** Documentation sync commits may advance the branch SHA without changing the tested application code.
+**Production readiness:** NOT CLAIMED
 
 ## Current verified facts
 
