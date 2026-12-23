@@ -78,7 +78,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: autoclip-cloud-runner-${{ github.run_id }}
-          # Archive validation and read-only preflight reports only; never duplicate rendered videos in Actions artifacts.
+          # Archive validation reports only; never duplicate rendered videos in Actions artifacts.
           path: cloud-runner-work/reports/
           if-no-files-found: warn
           retention-days: 3
