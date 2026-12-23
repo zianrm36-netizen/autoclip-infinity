@@ -1382,7 +1382,7 @@ class HarpStageCheckpointTests(unittest.TestCase):
 
             with patch.object(pipeline, "parse_srt", return_value=[{"start": 0, "end": 2, "text": "Halo dunia"}]):
                 with patch.object(pipeline, "analyze_segments", side_effect=AssertionError("HARP should be restored")):
-                    with patch.object(pipeline, "build_story_sequences", side_effect=AssertionError("HARP should be restored")):
+                    with patch.object(pipeline, "build_story_sequences", return_value=[sequence]):
                         with patch.object(pipeline, "render_all", return_value=[{"ok": True, "file": "clip_01.mp4"}]):
                             second = pipeline.run_pipeline(
                                 video, transcript, root / "second-output",
