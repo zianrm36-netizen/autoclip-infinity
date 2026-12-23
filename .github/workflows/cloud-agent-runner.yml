@@ -16,8 +16,9 @@ on:
         type: boolean
         default: false
   schedule:
-    # Scheduled runs perform validation and read-only preflight only.
-    - cron: "*/15 * * * *"
+    # Daily read-only validation/preflight at 09:00 WIB (02:00 UTC).
+    # Push events still validate code changes; queue claiming remains manual-only.
+    - cron: "0 2 * * *"
 
 permissions:
   contents: read
