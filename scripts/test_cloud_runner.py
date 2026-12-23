@@ -388,8 +388,8 @@ class RemoteOutputCollisionTests(unittest.TestCase):
         from scripts.cloud_runner import remote_output_exists
         with patch("scripts.cloud_runner.subprocess.run") as run:
             run.side_effect = [
-                type("Result", (), {"stdout": "INPUT/\\nOUTPUT/\\n"})(),
-                type("Result", (), {"stdout": "existing-job/\\nother-job/\\n"})(),
+                type("Result", (), {"stdout": "INPUT/\nOUTPUT/\n"})(),
+                type("Result", (), {"stdout": "existing-job/\nother-job/\n"})(),
             ]
             self.assertTrue(remote_output_exists("existing-job"))
             self.assertEqual(run.call_count, 2)
@@ -398,8 +398,8 @@ class RemoteOutputCollisionTests(unittest.TestCase):
         from scripts.cloud_runner import remote_output_exists
         with patch("scripts.cloud_runner.subprocess.run") as run:
             run.side_effect = [
-                type("Result", (), {"stdout": "INPUT/\\nOUTPUT/\\n"})(),
-                type("Result", (), {"stdout": "existing-job/\\n"})(),
+                type("Result", (), {"stdout": "INPUT/\nOUTPUT/\n"})(),
+                type("Result", (), {"stdout": "existing-job/\n"})(),
             ]
             self.assertFalse(remote_output_exists("new-job"))
             self.assertEqual(run.call_count, 2)
@@ -407,7 +407,7 @@ class RemoteOutputCollisionTests(unittest.TestCase):
     def test_missing_output_directory_is_a_clean_empty_state(self):
         from scripts.cloud_runner import remote_output_exists
         with patch("scripts.cloud_runner.subprocess.run") as run:
-            run.return_value.stdout = "INPUT/\\nPROCESSING/\\n"
+            run.return_value.stdout = "INPUT/\nPROCESSING/\n"
             self.assertFalse(remote_output_exists("new-job"))
             run.assert_called_once()
 
