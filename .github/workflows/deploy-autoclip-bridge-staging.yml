@@ -55,20 +55,7 @@ jobs:
           API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database"
           LIST="$(curl --silent --show-error --fail-with-body \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$API?per_page=100")"
-          echo "$LIST" | jq -e '.success == true and (.result | type == "array")' >/dev/null
-          # Cloudflare's list response is capped at 100 here. Never create a
-          # database based on an incomplete inventory, and reject ambiguous duplicates.
-          DB_COUNT="$(echo "$LIST" | jq '[.result[]? | select(.name == "autoclip-bridge-staging-db")] | length')"
-          RESULT_COUNT="$(echo "$LIST" | jq '.result | length')"
-          if [[ "$RESULT_COUNT" -ge 100 ]]; then
-            echo "Cloudflare D1 inventory reached its 100-item page cap; refusing to create or select a database from incomplete results." >&2
-            exit 1
-          fi
-          if [[ "$DB_COUNT" -gt 1 ]]; then
-            echo "Multiple D1 databases named autoclip-bridge-staging-db were returned; refusing ambiguous selection." >&2
-            exit 1
-          fi
-          DB_ID="$(echo "$LIST" | jq -r '.result[]? | select(.name == "autoclip-bridge-staging-db") | .uuid')"
+          DB_ID="$(printf '%s' "$LIST" | python ../scripts/deploy/select_d1_database.py)"
           if [[ -z "$DB_ID" || "$DB_ID" == "null" ]]; then
             CREATED="$(curl --silent --show-error --fail-with-body \
               -X POST "$API" \
