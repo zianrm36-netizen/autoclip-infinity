@@ -519,6 +519,7 @@ export default {
           SELECT ?, id, ?, ?, ?, ?
           FROM tasks
           WHERE id = ? AND updated_at = ? AND status = ? AND lease_token IS NULL
+            AND changes() > 0
         `).bind(
           crypto.randomUUID(), event, current.attempt_count,
           current.lease_owner, now, id, now, nextStatus
