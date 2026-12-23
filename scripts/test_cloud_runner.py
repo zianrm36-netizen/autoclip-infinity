@@ -574,5 +574,54 @@ class LeaseCoverageTests(unittest.TestCase):
             self.assertIs(capture.call_args.kwargs["heartbeat"], heartbeat)
 
 
+
+
+class SubtitleRuntimeTests(unittest.TestCase):
+    def test_runtime_installs_ffmpeg_and_dejavu_font_dependencies(self):
+        from scripts.cloud_runner import prepare_runtime
+
+        heartbeat = object()
+        with patch("scripts.cloud_runner.run_command") as command, \\
+             patch("scripts.cloud_runner.verify_subtitle_runtime", return_value={"subtitle_filter": "available", "font_family": "DejaVu Sans"}) as verify:
+            prepare_runtime(heartbeat)
+
+        install_args = command.call_args_list[1].args[0]
+        self.assertIn("ffmpeg", install_args)
+        self.assertIn("rclone", install_args)
+        self.assertIn("fonts-dejavu-core", install_args)
+        self.assertIn("fontconfig", install_args)
+        verify.assert_called_once_with(heartbeat)
+        self.assertEqual(command.call_count, 3)
+
+    def test_subtitle_runtime_rejects_missing_ffmpeg_filter(self):
+        from scripts.cloud_runner import verify_subtitle_runtime
+
+        result = type("Result", (), {"stdout": " ... scale V->V scale"})()
+        with patch("scripts.cloud_runner.run_capture", return_value=result) as capture:
+            with self.assertRaisesRegex(RuntimeError, "subtitles filter is unavailable"):
+                verify_subtitle_runtime()
+        capture.assert_called_once()
+
+    def test_subtitle_runtime_rejects_missing_dejavu_font(self):
+        from scripts.cloud_runner import verify_subtitle_runtime
+
+        filters = type("Result", (), {"stdout": " ... subtitles V->V Render text subtitles"})()
+        font = type("Result", (), {"stdout": "Liberation Sans"})()
+        with patch("scripts.cloud_runner.run_capture", side_effect=[filters, font]):
+            with self.assertRaisesRegex(RuntimeError, "DejaVu Sans font is unavailable"):
+                verify_subtitle_runtime()
+
+    def test_subtitle_runtime_accepts_filter_and_font(self):
+        from scripts.cloud_runner import verify_subtitle_runtime
+
+        filters = type("Result", (), {"stdout": " ... subtitles V->V Render text subtitles"})()
+        font = type("Result", (), {"stdout": "DejaVu Sans"})()
+        with patch("scripts.cloud_runner.run_capture", side_effect=[filters, font]) as capture:
+            result = verify_subtitle_runtime()
+        self.assertEqual(result["subtitle_filter"], "available")
+        self.assertEqual(result["font_family"], "DejaVu Sans")
+        self.assertEqual(capture.call_count, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
