@@ -12,6 +12,8 @@ on:
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
       - "scripts/test_cloud_runner.py"
+      - "scripts/autoclip_cli.py"
+      - "scripts/test_autoclip_cli.py"
       - "requirements.txt"
       - ".github/workflows/pipeline-tests.yml"
   pull_request:
@@ -22,6 +24,8 @@ on:
       - "router/**"
       - "scripts/harp_v3/**"
       - "scripts/pipeline/**"
+      - "scripts/autoclip_cli.py"
+      - "scripts/test_autoclip_cli.py"
       - "requirements.txt"
       - ".github/workflows/pipeline-tests.yml"
 
@@ -74,3 +78,6 @@ jobs:
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
+
+      - name: Test optional local CLI (not required for cloud operation)
+        run: python -m unittest scripts.test_autoclip_cli -v
