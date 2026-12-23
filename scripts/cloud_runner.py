@@ -638,6 +638,8 @@ def ensure_drive_space(path: Path, min_free_bytes: int | None = None, heartbeat:
         min_free_bytes if min_free_bytes is not None
         else int(os.environ.get("DRIVE_MIN_FREE_BYTES", str(1024 ** 3)))
     )
+    if isinstance(reserve, bool) or not isinstance(reserve, int) or reserve < 0:
+        raise ValueError("DRIVE_MIN_FREE_BYTES must be a non-negative integer")
     result = run_capture(["rclone", "about", "gdrive:", "--json"], heartbeat=heartbeat)
     try:
         free = json.loads(result.stdout).get("free")
