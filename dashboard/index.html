@@ -41,16 +41,16 @@
   <main id="overview">
     <header class="top">
       <div><div class="eyebrow">CONTROL CENTER / STAGING</div><h1>Dashboard</h1><div class="muted">Pantau pipeline dan pekerjaan AUTOCLIP dalam satu tempat.</div></div>
-      <div class="top-right"><span class="pill">● PREVIEW MODE</span><button class="button" id="refresh">↻ Refresh</button></div>
+      <div class="top-right"><span class="pill" id="mode-pill">● PREVIEW MODE</span><button class="button" id="refresh">↻ Refresh</button></div>
     </header>
     <section class="banner" role="status">
-      <div class="symbol">ⓘ</div><div><strong>Dashboard tahap awal — data simulasi</strong><p>Tampilan ini belum terhubung ke Bridge API atau Google Drive. Tidak ada job nyata yang dijalankan. Koneksi backend dan kontrol aman akan dibangun setelah UI dasar.</p></div>
+      <div class="symbol">ⓘ</div><div><strong id="data-title">Dashboard tahap awal — data simulasi</strong><p id="data-message">Tampilan menggunakan data contoh. Jika Bridge API staging tersedia dan autentikasi Cloudflare Access aktif, ringkasan live akan dimuat secara read-only. Tidak ada job yang dapat dijalankan dari halaman ini.</p></div>
     </section>
     <section class="grid" aria-label="Ringkasan pekerjaan">
-      <article class="card"><div class="metric-label">Total jobs</div><div class="metric">12</div><div class="metric-foot">Data contoh dashboard</div></article>
-      <article class="card"><div class="metric-label">Berhasil</div><div class="metric">8</div><div class="metric-foot">Status simulasi</div></article>
-      <article class="card"><div class="metric-label">Dalam antrean</div><div class="metric">2</div><div class="metric-foot">Status simulasi</div></article>
-      <article class="card"><div class="metric-label">Perlu perhatian</div><div class="metric">1</div><div class="metric-foot">Status simulasi</div></article>
+      <article class="card"><div class="metric-label">Total jobs</div><div class="metric" id="metric-total">12</div><div class="metric-foot">Data contoh dashboard</div></article>
+      <article class="card"><div class="metric-label">Berhasil</div><div class="metric" id="metric-succeeded">8</div><div class="metric-foot">Status simulasi</div></article>
+      <article class="card"><div class="metric-label">Dalam antrean</div><div class="metric" id="metric-queued">2</div><div class="metric-foot">Status simulasi</div></article>
+      <article class="card"><div class="metric-label">Perlu perhatian</div><div class="metric" id="metric-failed">1</div><div class="metric-foot">Status simulasi</div></article>
     </section>
     <section class="section" id="jobs">
       <div class="section-head"><h2>Recent jobs</h2><small>Contoh tampilan · bukan data live</small></div>
@@ -87,11 +87,90 @@
   </main>
 </div>
 <script>
-  document.getElementById("refresh").addEventListener("click", () => {
-    const button = document.getElementById("refresh");
-    button.textContent = "✓ Preview refreshed";
-    window.setTimeout(() => { button.textContent = "↻ Refresh"; }, 1200);
-  });
+  const byId = (id) => document.getElementById(id);
+  const previewRows = byId("recent-jobs").innerHTML;
+
+  function setMode(mode, message) {
+    const live = mode === "live";
+    byId("mode-pill").textContent = live ? "● LIVE / READ-ONLY" : "● PREVIEW MODE";
+    byId("data-title").textContent = live ? "Terhubung ke Bridge — read-only" : "Dashboard tahap awal — data simulasi";
+    byId("data-message").textContent = message;
+    document.querySelector(".section-head small").textContent = live ? "Data live · Bridge API" : "Contoh tampilan · bukan data live";
+  }
+
+  function safeDate(value) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("id-ID");
+  }
+
+  function renderLive(data) {
+    const summary = data?.summary;
+    if (!summary || !["total", "queued", "running", "succeeded", "failed"].every((key) => Number.isInteger(summary[key]) && summary[key] >= 0)) {
+      throw new Error("Respons ringkasan Bridge tidak valid");
+    }
+    byId("metric-total").textContent = String(summary.total);
+    byId("metric-succeeded").textContent = String(summary.succeeded);
+    byId("metric-queued").textContent = String(summary.queued);
+    byId("metric-failed").textContent = String(summary.failed);
+    const rows = Array.isArray(data.recent_tasks) ? data.recent_tasks : [];
+    const body = byId("recent-jobs");
+    body.replaceChildren();
+    for (const task of rows.slice(0, 10)) {
+      if (!task || typeof task.id !== "string" || typeof task.status !== "string") continue;
+      const tr = document.createElement("tr");
+      for (const value of [task.id, task.action || "—"]) {
+        const td = document.createElement("td");
+        td.textContent = value;
+        tr.append(td);
+      }
+      const statusCell = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = "status " + (task.status === "succeeded" ? "ok" : task.status === "failed" ? "fail" : "wait");
+      badge.textContent = task.status;
+      statusCell.append(badge);
+      tr.append(statusCell);
+      const updated = document.createElement("td");
+      updated.textContent = safeDate(task.updated_at || task.created_at);
+      tr.append(updated);
+      body.append(tr);
+    }
+    if (!body.children.length) {
+      const row = document.createElement("tr");
+      const cell = document.createElement("td");
+      cell.colSpan = 4;
+      cell.textContent = "Belum ada job.";
+      row.append(cell);
+      body.append(row);
+    }
+    setMode("live", "Data diambil dari Bridge API dengan autentikasi Cloudflare Access. Dashboard hanya membaca status; tidak mengirim job atau mengubah data.");
+  }
+
+  async function refreshDashboard() {
+    const button = byId("refresh");
+    button.disabled = true;
+    button.textContent = "Memuat…";
+    try {
+      const response = await fetch("/v1/dashboard/summary", {
+        method: "GET",
+        credentials: "same-origin",
+        headers: { "Accept": "application/json" },
+        cache: "no-store",
+        redirect: "error"
+      });
+      if (!response.ok) throw new Error("Bridge belum tersedia atau sesi Access belum aktif (HTTP " + response.status + ")");
+      const data = await response.json();
+      renderLive(data);
+    } catch (error) {
+      byId("recent-jobs").innerHTML = previewRows;
+      setMode("preview", "Data live belum tersedia: " + (error?.message || "koneksi gagal") + ". Yang tampil adalah data simulasi, bukan status job sebenarnya.");
+    } finally {
+      button.disabled = false;
+      button.textContent = "↻ Refresh";
+    }
+  }
+
+  byId("refresh").addEventListener("click", refreshDashboard);
+  refreshDashboard();
 </script>
 </body>
 </html>
