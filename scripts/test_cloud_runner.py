@@ -111,6 +111,17 @@ class RetryableFailureClassificationTests(unittest.TestCase):
             1, ["rclone"], stderr="Failed to connect: connection reset"
         )
         self.assertTrue(is_retryable_failure(transient))
+        self.assertTrue(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone"], stderr="temporary failure in name resolution"
+        )))
+        for permanent_detail in (
+            "lookup storage.example: no such host",
+            "lookup storage.example: name or service not known",
+            "tls: failed to verify certificate: x509: certificate signed by unknown authority",
+        ):
+            self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+                1, ["rclone"], stderr=permanent_detail
+            )))
         rclone_failure = subprocess.CalledProcessError(1, ["rclone", "copy"])
         self.assertFalse(is_retryable_failure(rclone_failure))
         self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
