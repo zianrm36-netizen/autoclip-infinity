@@ -344,7 +344,11 @@ export default {
     }
 
     if (method === "GET" && path === "/v1/tasks") {
-      const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 20, 1), 100);
+      const rawLimit = url.searchParams.get("limit");
+      const parsedLimit = rawLimit === null || rawLimit.trim() === "" ? 20 : Number(rawLimit);
+      const limit = Number.isFinite(parsedLimit)
+        ? Math.min(Math.max(Math.trunc(parsedLimit), 1), 100)
+        : 20;
       const result = await env.DB.prepare(
         "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?"
       ).bind(limit).all();
