@@ -3,17 +3,17 @@
 **Status date:** 2026-12-23  
 **Latest integration verification (2026-12-23):**
 - Active staging head before this documentation sync: `dd434c9e67bb4d825763e7c6c40eaf0ba4102ab1` (staging safety guard refactor; CI status pending).
-- Bridge Tests on this head: PASS (run #143); includes the new 16-agent concurrent-claim regression test.
+- Bridge Tests on staging safety commit `dd434c9e67bb4d825763e7c6c40eaf0ba4102ab1`: PASS (run [#165](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51239063823)); includes the 12 staging D1 inventory/task-snapshot guard tests and all existing Bridge/Recovery/Agent suites.
 - Pipeline Tests on this head: PASS (run #9).
 - Cloud Runner validation and report-artifact fix were verified on commit `6114cf801a0b20163217e1a39435bd6f913886f7`; queue polling was skipped.
 - Staging Worker/D1 deployment and live runtime checks remain unverified; no video task was claimed and no Drive files were changed.
 - PR #18 remains Draft / Open / Not merged. Production readiness is not claimed.
 - Staging E2E queue preflight now fails closed if the task-list endpoint returns its full 100-item cap, because older queued/running tasks could otherwise be hidden; no E2E task was enqueued.
 - Corrected staging setup instructions: Worker URL is hardcoded in both runner/E2E workflows, not read from a separate Actions variable.
-- These two latest changes are workflow/documentation changes; no matching CI run was triggered or claimed.
+- Earlier workflow/documentation-only commits had no matching CI run; the later staging safety changes were covered by Bridge Tests run #165.
 - Staging deploy now validates Cloudflare D1 inventory through a tested helper: unsuccessful/malformed responses, full 100-item pages, duplicate target names, and missing UUIDs fail closed. A genuinely absent database is the only case that permits creation.
 - Staging E2E queue preflight now uses the same tested safety module and rejects malformed snapshots, the 100-item cap, and queued/running work.
-- Added 12 regression tests for D1 inventory and task snapshot guards. Local isolated test execution passed 12/12; GitHub Actions status for the pushed staging changes must be checked separately. No deployment, migration, queue enqueue, or video processing was run.
+- Added 12 regression tests for D1 inventory and task snapshot guards. Local isolated test execution passed 12/12; GitHub Actions Bridge Tests run #165 passed, including the new safety guard suite. No deployment, migration, queue enqueue, or video processing was run.
 
 **Active branch:** `cloud-agent-integration-staging`  
 **Last CI-validated integration commit:** `8d8c519a1550d5b283757dfcd5874eabe5967d56` (Bridge + Pipeline CI PASS; documentation-only commits may follow)  
