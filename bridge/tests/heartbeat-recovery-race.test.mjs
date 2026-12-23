@@ -106,7 +106,7 @@ test("expired lease recovery rejects a late heartbeat and records one recovery t
 
   const logs = sqlite.prepare(
     "SELECT event, COUNT(*) AS total FROM task_recovery_logs WHERE task_id = ? GROUP BY event ORDER BY event"
-).all(task.id);
+  ).all(task.id).map((row) => ({ event: row.event, total: row.total }));
   assert.deepEqual(logs, [
     { event: "lease_expired", total: 1 },
     { event: "retry_scheduled", total: 1 },
