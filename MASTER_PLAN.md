@@ -3,7 +3,7 @@
 > **Current operating rule (2026-12-23): cloud-only.** This file preserves the original v3 roadmap as historical project history. Its older Termux-control milestones, local setup steps, and device commands are superseded. Normal operation must use GitHub Actions + Google Drive and must not require Termux, Android shell, local Python/rclone, or a phone-side agent. Optional CLI code may remain for supported computers only.
 
 **Version:** v3 (approved 2026-12-20) — full cloud strategy
-**Status:** ACTIVE
+**Status:** HISTORICAL ROADMAP — operating rules superseded by the cloud-only clarification above
 
 ## Overview
 Automated video clipping pipeline.
