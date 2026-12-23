@@ -80,7 +80,7 @@ class TestValidateInputs(unittest.TestCase):
             video_dir.mkdir()
             ok, err = FP.validate_inputs(video_dir, make_srt(td_p))
             self.assertFalse(ok)
-            self.assertIn("video file not found", err)
+            self.assertIn("video not found", err)
 
     def test_empty_video_is_rejected(self):
         with tempfile.TemporaryDirectory() as td:
