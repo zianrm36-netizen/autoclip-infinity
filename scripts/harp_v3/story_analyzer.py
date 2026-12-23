@@ -278,57 +278,66 @@ def analyze_segments(
     return candidates
 
 
-def build_story_sequences(candidates):
+def build_story_sequences(candidates, beam_width=64):
+    """Build ordered HARP paths, preferring complete and coherent sequences.
+
+    A bounded beam avoids the old greedy failure where the highest-scoring
+    REVEAL could leave no eligible PAYOFF even though a slightly weaker
+    REVEAL formed a complete story.
+    """
+    stage_rules = [
+        ("ATTENTION", 240.0),
+        ("REVEAL", 600.0),
+        ("PAYOFF", 600.0),
+    ]
+    hooks = sorted(
+        (c for c in candidates if c["category"] == "HOOK"),
+        key=lambda c: (c["start_seconds"], -c["rule_score"]),
+    )
     sequences = []
 
-    hooks = [
-        c for c in candidates
-        if c["category"] == "HOOK"
-    ]
+    def path_rank(path):
+        score = sum(item["rule_score"] for item in path.values())
+        gap_total = sum(
+            max(0.0, current["start_seconds"] - previous["end_seconds"])
+            for previous, current in zip(
+                list(path.values()), list(path.values())[1:]
+            )
+        )
+        last = list(path.values())[-1]
+        return (len(path), score - (gap_total * 0.01), -last["start_seconds"])
 
     for hook in hooks:
-        sequence = {"HOOK": hook}
-        previous = hook
+        beam = [{"HOOK": hook}]
 
-        for category, max_gap in [
-            ("ATTENTION", 240),
-            ("REVEAL", 600),
-            ("PAYOFF", 600),
-        ]:
-            options = [
-                c for c in candidates
-                if c["category"] == category
-                and c["start_seconds"] >= previous["end_seconds"]
-                and c["start_seconds"] - previous["end_seconds"] <= max_gap
-            ]
+        for category, max_gap in stage_rules:
+            expanded = []
+            for path in beam:
+                previous = list(path.values())[-1]
+                options = [
+                    c for c in candidates
+                    if c["category"] == category
+                    and c["start_seconds"] >= previous["end_seconds"]
+                    and c["start_seconds"] - previous["end_seconds"] <= max_gap
+                ]
+                if not options:
+                    expanded.append(path)
+                    continue
+                for option in options:
+                    expanded.append({**path, category: option})
 
-            if not options:
-                break
+            beam = sorted(expanded, key=path_rank, reverse=True)[:beam_width]
 
-            selected = max(
-                options,
-                key=lambda c: (
-                    c["rule_score"],
-                    -c["start_seconds"]
-                )
-            )
-
-            sequence[category] = selected
-            previous = selected
-
-        if len(sequence) >= 2:
+        best = max(beam, key=path_rank)
+        if len(best) >= 2:
+            completed = list(best.keys())
             sequences.append({
-                "stages": sequence,
-                "completed_stages": list(sequence.keys()),
-                "sequence_complete": (
-                    all(
-                        key in sequence
-                        for key in [
-                            "HOOK", "ATTENTION",
-                            "REVEAL", "PAYOFF"
-                        ]
-                    )
+                "stages": best,
+                "completed_stages": completed,
+                "sequence_complete": all(
+                    key in best for key in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF")
                 ),
+                "sequence_score": round(path_rank(best)[1], 2),
             })
 
     return sequences
@@ -366,7 +375,7 @@ def main():
     }
 
     report = {
-        "analyzer_version": "3.2",
+        "analyzer_version": "3.3",
         "source": Path(args.srt).name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
