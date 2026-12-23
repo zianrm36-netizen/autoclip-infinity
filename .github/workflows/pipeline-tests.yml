@@ -20,6 +20,7 @@ on:
     branches:
       - main
       - recovery-engine-staging
+      - cloud-agent-integration-staging
     paths:
       - "router/**"
       - "scripts/harp_v3/**"
