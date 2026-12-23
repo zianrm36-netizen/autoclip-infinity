@@ -131,7 +131,7 @@ def github_trigger_workflow(
     repo: str,
     workflow: str,
     ref: str,
-    inputs: dict[str, str | bool],
+    inputs: dict[str, str],
     timeout_s: float = 30.0,
 ) -> tuple[bool, str]:
     """POST workflow_dispatch. Returns (ok, message)."""
@@ -277,8 +277,8 @@ def cmd_submit(args) -> int:
         "job_id": job_id,
         "video_file": video_path.name,
         "language": args.language,
-        "confirm_processing": True,
-        "confirm_drive_upload": True,
+        "confirm_processing": "true",
+        "confirm_drive_upload": "true",
     }
     ok, err = github_trigger_workflow(
         cfg["github_token"], cfg["github_repo"], DEFAULT_WORKFLOW, DEFAULT_REF, inputs,
