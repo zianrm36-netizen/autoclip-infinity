@@ -59,7 +59,7 @@ class TestTechReviewMixedFixture(unittest.TestCase):
         cls.data = run_analyzer(FIXTURES / "tech_review_mixed.srt")
 
     def test_version(self):
-        self.assertEqual(self.data["analyzer_version"], "3.2")
+        self.assertEqual(self.data["analyzer_version"], "3.3")
 
     def test_core_categories_present(self):
         for cat in ("HOOK", "REVEAL", "PAYOFF", "CTA"):
@@ -80,7 +80,7 @@ class TestShortVlogFixture(unittest.TestCase):
         cls.data = run_analyzer(FIXTURES / "short_vlog.srt")
 
     def test_version(self):
-        self.assertEqual(self.data["analyzer_version"], "3.2")
+        self.assertEqual(self.data["analyzer_version"], "3.3")
 
     def test_minimal_detection(self):
         self.assertGreaterEqual(self.data["candidate_count"], 2)
