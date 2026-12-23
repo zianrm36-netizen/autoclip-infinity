@@ -144,7 +144,7 @@ def build_ffmpeg_command(
     """Construct ffmpeg command for one clip."""
     duration = max(0.1, end - start)
     return [
-        "ffmpeg", "-y",
+        "ffmpeg", "-hide_banner", "-y",
         "-ss", f"{start:.3f}",
         "-i", str(video_path),
         "-t", f"{duration:.3f}",
@@ -177,7 +177,7 @@ def render_clip(
     except FileNotFoundError:
         return False, "ffmpeg not found in PATH"
     if result.returncode != 0:
-        return False, (result.stderr or "unknown ffmpeg error")[:500]
+        return False, (result.stderr or "unknown ffmpeg error")[-1000:]
     return True, ""
 
 
