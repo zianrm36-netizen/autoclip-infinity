@@ -78,6 +78,29 @@ class SuccessReportRecoveryTests(unittest.TestCase):
                 ))
 
 
+class RetryableFailureClassificationTests(unittest.TestCase):
+    def test_network_timeout_and_transient_process_errors_are_retryable(self):
+        import subprocess
+        import urllib.error
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertTrue(is_retryable_failure(TimeoutError("network timeout")))
+        self.assertTrue(is_retryable_failure(ConnectionError("connection reset")))
+        self.assertTrue(is_retryable_failure(urllib.error.URLError("temporary DNS failure")))
+        self.assertTrue(is_retryable_failure(subprocess.TimeoutExpired(["ffmpeg"], 10)))
+        transient = subprocess.CalledProcessError(
+            1, ["rclone"], stderr="Failed to connect: connection reset"
+        )
+        self.assertTrue(is_retryable_failure(transient))
+
+    def test_permanent_input_and_unknown_errors_are_not_retryable(self):
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertFalse(is_retryable_failure(ValueError("invalid clip settings")))
+        self.assertFalse(is_retryable_failure(FileNotFoundError("missing ffmpeg")))
+        self.assertFalse(is_retryable_failure(RuntimeError("corrupt media output")))
+
+
 class FailureReportRecoveryTests(unittest.TestCase):
     def test_reconciles_lost_failure_response_from_bridge_status(self):
         from scripts.cloud_runner import report_failure_with_retry
@@ -106,6 +129,7 @@ class FailureReportRecoveryTests(unittest.TestCase):
                 return {"task": {"status": "running"}}
             if method == "POST":
                 self.assertEqual(body["status"], "failed")
+                self.assertFalse(body["retryable"])
                 return {"ok": True}
             raise AssertionError(f"unexpected API call: {method} {path}")
 
