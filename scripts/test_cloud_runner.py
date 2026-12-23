@@ -916,5 +916,37 @@ class FullPipelineOutputGuardTests(unittest.TestCase):
         self.assertNotEqual(prefix.returncode, 0)
 
 
+class CloudRunnerWorkflowContractTests(unittest.TestCase):
+    def test_drive_config_is_required_before_any_queue_claim(self):
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github" / "workflows" / "cloud-agent-runner.yml"
+        ).read_text(encoding="utf-8")
+        configure = workflow.index("name: Configure Google Drive for the cloud worker")
+        claim = workflow.index("name: Run one Bridge process task if explicitly enabled")
+        self.assertLess(configure, claim)
+        configure_block = workflow[configure:claim]
+        self.assertIn("secrets.RCLONE_CONFIG_CONTENT", configure_block)
+        self.assertIn('test -n "${RCLONE_CONFIG_CONTENT:-}"', configure_block)
+        self.assertIn('chmod 700 "$HOME/.config/rclone"', configure_block)
+        self.assertIn('chmod 600 "$HOME/.config/rclone/rclone.conf"', configure_block)
+        self.assertIn("rclone listremotes", configure_block)
+        self.assertIn("grep -Fx 'gdrive:'", configure_block)
+        self.assertIn("inputs.run_queue == true", configure_block)
+
+    def test_queue_claim_remains_manual_and_staging_only(self):
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github" / "workflows" / "cloud-agent-runner.yml"
+        ).read_text(encoding="utf-8")
+        claim = workflow.split(
+            "name: Run one Bridge process task if explicitly enabled", 1
+        )[1]
+        condition = claim.split("\\n", 2)[1]
+        self.assertIn("github.event_name == 'workflow_dispatch'", condition)
+        self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", condition)
+        self.assertIn("inputs.run_queue == true", condition)
+
+
 if __name__ == "__main__":
     unittest.main()
