@@ -94,6 +94,20 @@ class RetryableFailureClassificationTests(unittest.TestCase):
         self.assertTrue(is_retryable_failure(transient))
         rclone_failure = subprocess.CalledProcessError(1, ["rclone", "copy"])
         self.assertTrue(is_retryable_failure(rclone_failure))
+        self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone", "copy"], stderr="Failed to copy: quota exceeded"
+        )))
+        self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone", "copy"], stderr="401 Unauthorized"
+        )))
+
+    def test_local_resource_and_permission_errors_are_not_retryable(self):
+        import errno
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertFalse(is_retryable_failure(OSError(errno.ENOSPC, "disk full")))
+        self.assertFalse(is_retryable_failure(PermissionError(errno.EACCES, "permission denied")))
+        self.assertTrue(is_retryable_failure(OSError(errno.ECONNRESET, "connection reset")))
 
     def test_permanent_input_and_unknown_errors_are_not_retryable(self):
         from scripts.cloud_runner import is_retryable_failure
