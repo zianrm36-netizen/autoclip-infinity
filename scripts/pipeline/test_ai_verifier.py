@@ -96,16 +96,33 @@ class TestParseResponse(unittest.TestCase):
         with self.assertRaises(ValueError):
             V.parse_response('{"other": []}')
 
-    def test_skips_entries_without_index(self):
+    def test_missing_index_raises(self):
         text = '{"results":[{"verified":true,"confidence":8},{"index":1,"verified":true,"confidence":8,"reason":"ok"}]}'
-        parsed = V.parse_response(text)
-        self.assertEqual(len(parsed), 1)
-        self.assertIn(1, parsed)
+        with self.assertRaisesRegex(ValueError, "invalid index"):
+            V.parse_response(text)
 
-    def test_invalid_confidence_defaults_to_zero(self):
-        text = '{"results":[{"index":0,"verified":true,"confidence":"not_a_number","reason":"ok"}]}'
-        parsed = V.parse_response(text)
-        self.assertEqual(parsed[0]["confidence"], 0)
+    def test_non_boolean_verified_raises(self):
+        for value in ('"false"', '"true"', '0', '1', 'null'):
+            text = '{"results":[{"index":0,"verified":' + value + ',"confidence":8,"reason":"ok"}]}'
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "boolean"):
+                V.parse_response(text)
+
+    def test_confidence_must_be_integer_in_range(self):
+        for value in ('"8"', '8.5', '-1', '11', 'true', 'null'):
+            text = '{"results":[{"index":0,"verified":true,"confidence":' + value + ',"reason":"ok"}]}'
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                V.parse_response(text)
+
+    def test_duplicate_indices_raise(self):
+        text = '{"results":[{"index":0,"verified":true,"confidence":8},{"index":0,"verified":false,"confidence":9}]}'
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            V.parse_response(text)
+
+    def test_negative_and_boolean_indices_raise(self):
+        for value in ('-1', 'true', '"0"', '1.0'):
+            text = '{"results":[{"index":' + value + ',"verified":true,"confidence":8}]}'
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "index"):
+                V.parse_response(text)
 
 
 class FakeState:
@@ -220,6 +237,20 @@ class TestVerifyCandidates(unittest.TestCase):
         result = V.verify_candidates(cands, r)
         self.assertFalse(result["ai_verified"])
         self.assertIn("no valid entries", result["fallback_reason"])
+
+    def test_out_of_range_index_uses_safe_fallback(self):
+        cands = [mk_cand()]
+        content = '{"results":[{"index":3,"verified":true,"confidence":10,"reason":"ok"}]}'
+        result = V.verify_candidates(cands, FakeRouter(response=FakeResponse(content=content)))
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("index out of range", result["fallback_reason"])
+        self.assertEqual(result["candidates_after"], 1)
+        self.assertFalse(result["verified_candidates"][0]["ai_verified"])
+
+    def test_invalid_min_confidence_raises(self):
+        for value in (-1, 11, 7.5, True, "7"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                V.verify_candidates([mk_cand()], FakeRouter(), min_confidence=value)
 
     def test_custom_threshold(self):
         cands = [mk_cand()]
