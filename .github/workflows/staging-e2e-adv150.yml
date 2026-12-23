@@ -126,6 +126,10 @@ jobs:
           tasks = snapshot.get("tasks")
           if not isinstance(tasks, list):
               raise SystemExit("Could not verify staging task queue; refusing to enqueue.")
+          # The Bridge list endpoint caps results at 100 and does not paginate.
+          # If the cap is reached, older active work could be hidden; fail closed.
+          if len(tasks) >= 100:
+              raise SystemExit("Staging task list reached its 100-item visibility cap; refusing to assume the queue is idle.")
           if any(t.get("status") in ("queued", "running") for t in tasks):
               raise SystemExit("Staging has queued/running work; refusing to interfere.")
           process_tasks = [t for t in tasks if t.get("action") == "process"]
