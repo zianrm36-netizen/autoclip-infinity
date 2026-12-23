@@ -127,6 +127,13 @@ def verify_candidates(
     min_confidence: int = DEFAULT_MIN_CONFIDENCE,
 ) -> dict[str, Any]:
     """Verify candidates via router. Fallback to heuristic on any failure."""
+    if (
+        isinstance(min_confidence, bool)
+        or not isinstance(min_confidence, int)
+        or not 0 <= min_confidence <= 10
+    ):
+        raise ValueError("min_confidence must be an integer between 0 and 10")
+
     if not candidates:
         return {
             "ai_verified": True,
@@ -162,6 +169,8 @@ def verify_candidates(
 
     if not parsed:
         return _fallback(candidates, min_confidence, "parse_error: no valid entries")
+    if any(index >= len(candidates) for index in parsed):
+        return _fallback(candidates, min_confidence, "parse_error: result index out of range")
 
     provider_used = _find_provider_used(router)
 
