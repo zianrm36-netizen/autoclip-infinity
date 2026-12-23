@@ -153,7 +153,8 @@ class TestBuildCommand(unittest.TestCase):
         cmd = R.build_ffmpeg_command(Path("video.mp4"), 10.5, 13.0, Path("out.mp4"))
         self.assertEqual(cmd[0], "ffmpeg")
         self.assertIn("-hide_banner", cmd)
-        self.assertIn("-y", cmd)
+        self.assertIn("-n", cmd)
+        self.assertNotIn("-y", cmd)
         idx_ss = cmd.index("-ss")
         self.assertEqual(cmd[idx_ss + 1], "10.500")
         idx_t = cmd.index("-t")
@@ -186,6 +187,30 @@ class TestRenderClip(unittest.TestCase):
                 self.assertTrue(ok)
                 self.assertEqual(err, "")
                 self.assertTrue(out.parent.exists())
+
+    def test_existing_output_is_never_overwritten(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "existing.mp4"
+            out.write_bytes(b"keep-this-file")
+            with patch.object(R.subprocess, "run") as run:
+                ok, err = R.render_clip(Path("v.mp4"), 0, 2, out)
+                run.assert_not_called()
+            self.assertFalse(ok)
+            self.assertIn("refusing to overwrite", err)
+            self.assertEqual(out.read_bytes(), b"keep-this-file")
+
+    def test_failed_render_cleans_temporary_partial_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "failed.mp4"
+            def fake_run(cmd, **kwargs):
+                Path(cmd[-1]).write_bytes(b"partial")
+                return MagicMock(returncode=1, stderr="render failed")
+            with patch.object(R.subprocess, "run", side_effect=fake_run):
+                ok, err = R.render_clip(Path("v.mp4"), 0, 2, out)
+            self.assertFalse(ok)
+            self.assertIn("render failed", err)
+            self.assertFalse(out.exists())
+            self.assertEqual(list(Path(td).glob("*.partial.mp4")), [])
 
     def test_success_without_output_file(self):
         with tempfile.TemporaryDirectory() as td:
