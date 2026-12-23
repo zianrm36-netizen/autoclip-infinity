@@ -130,12 +130,32 @@ def build_command(task):
         raise ValueError("Invalid task payload")
 
     if action == "submit":
-        if set(payload) - {"video", "job_id", "language"}:
+        allowed = {
+            "video", "job_id", "language",
+            "confirm_source_upload", "confirm_processing",
+            "confirm_drive_upload",
+        }
+        if set(payload) - allowed:
             raise ValueError("Unsupported submit parameter")
+        required_consents = (
+            "confirm_source_upload",
+            "confirm_processing",
+            "confirm_drive_upload",
+        )
+        if any(payload.get(key) is not True for key in required_consents):
+            raise ValueError(
+                "Submit task requires explicit source-upload, processing, "
+                "and Drive-output consent"
+            )
         video = inside(payload.get("video", ""), INPUT_DIR)
         if not video.is_file():
             raise ValueError("Video file does not exist in AUTOCLIP/INPUT")
-        args = ["submit", str(video)]
+        args = [
+            "submit", str(video),
+            "--confirm-source-upload",
+            "--confirm-processing",
+            "--confirm-drive-upload",
+        ]
         if payload.get("job_id"):
             args += ["--job-id", str(payload["job_id"])]
         if payload.get("language"):
