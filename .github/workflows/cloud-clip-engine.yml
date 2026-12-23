@@ -54,6 +54,25 @@ jobs:
           chmod 600 "$HOME/.config/rclone/rclone.conf"
           rclone listremotes
 
+      - name: Validate job identity and preflight output destination
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to process."
+            exit 1
+          fi
+          if [[ "$CONFIRM_DRIVE_UPLOAD" == "true" ]]; then
+            OUTPUT_DIRS="$(rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only)"
+            if printf '%s\n' "$OUTPUT_DIRS" | grep -Fx -- "$JOB_ID/" >/dev/null; then
+              echo "Output job directory already exists; refusing to process or overwrite it."
+              exit 1
+            fi
+          fi
+
       - name: Download Source Video
         env:
           SOURCE_FILE: ${{ inputs.source_file }}
@@ -75,25 +94,6 @@ jobs:
             "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
 
           echo "SOURCE_FILE=$SOURCE_FILE" >> "$GITHUB_ENV"
-
-      - name: Validate job identity and preflight output destination
-        env:
-          JOB_ID: ${{ inputs.job_id }}
-          CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
-            echo "Invalid job ID; refusing to process."
-            exit 1
-          fi
-          if [[ "$CONFIRM_DRIVE_UPLOAD" == "true" ]]; then
-            OUTPUT_DIRS="$(rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only)"
-            if printf '%s\n' "$OUTPUT_DIRS" | grep -Fx -- "$JOB_ID/" >/dev/null; then
-              echo "Output job directory already exists; refusing to process or overwrite it."
-              exit 1
-            fi
-          fi
 
       - name: Generate Three Test Clips
         env:
