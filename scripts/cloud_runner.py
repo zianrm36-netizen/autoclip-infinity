@@ -930,10 +930,26 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
 
 def is_retryable_failure(exc: Exception) -> bool:
     """Retry only errors with concrete evidence of a transient condition."""
-    if isinstance(exc, (
-        TimeoutError, ConnectionError, urllib.error.URLError,
-        subprocess.TimeoutExpired,
-    )):
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        if isinstance(reason, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
+            return True
+        if isinstance(reason, OSError):
+            transient_url_errnos = {
+                errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
+                errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+                errno.ENETDOWN,
+            }
+            return reason.errno in transient_url_errnos
+        reason_text = str(reason).lower()
+        transient_url_markers = (
+            "temporary dns failure", "temporary failure in name resolution",
+            "name or service not known", "could not resolve host",
+            "timed out", "timeout", "connection reset", "connection refused",
+            "network is unreachable", "temporarily unavailable", "try again",
+        )
+        return any(marker in reason_text for marker in transient_url_markers)
+    if isinstance(exc, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
         return True
     if isinstance(exc, FileNotFoundError):
         return False
