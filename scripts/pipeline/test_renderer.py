@@ -179,14 +179,59 @@ class TestRenderClip(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "clip.mp4"
             def fake_run(cmd, **kwargs):
-                Path(cmd[-1]).write_bytes(b"fake-mp4")
-                return MagicMock(returncode=0, stderr="")
+                if cmd[0] == "ffmpeg":
+                    Path(cmd[-1]).write_bytes(b"fake-mp4")
+                    return MagicMock(returncode=0, stderr="")
+                return MagicMock(returncode=0, stderr="", stdout='{"streams":[{"codec_type":"video"}]}')
 
             with patch.object(R.subprocess, "run", side_effect=fake_run):
                 ok, err = R.render_clip(Path("v.mp4"), 10, 13, out)
                 self.assertTrue(ok)
                 self.assertEqual(err, "")
                 self.assertTrue(out.parent.exists())
+
+    def test_rejects_output_without_video_stream(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "audio-only.mp4"
+            def fake_run(cmd, **kwargs):
+                if cmd[0] == "ffmpeg":
+                    Path(cmd[-1]).write_bytes(b"nonempty")
+                    return MagicMock(returncode=0, stderr="")
+                return MagicMock(returncode=0, stderr="", stdout='{"streams":[{"codec_type":"audio"}]}')
+            with patch.object(R.subprocess, "run", side_effect=fake_run):
+                ok, err = R.render_clip(Path("v.mp4"), 0, 2, out)
+            self.assertFalse(ok)
+            self.assertIn("no video stream", err)
+            self.assertFalse(out.exists())
+            self.assertEqual(list(Path(td).glob("*.partial.mp4")), [])
+
+    def test_rejects_invalid_probe_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "invalid.mp4"
+            def fake_run(cmd, **kwargs):
+                if cmd[0] == "ffmpeg":
+                    Path(cmd[-1]).write_bytes(b"not-really-mp4")
+                    return MagicMock(returncode=0, stderr="")
+                return MagicMock(returncode=0, stderr="", stdout="not-json")
+            with patch.object(R.subprocess, "run", side_effect=fake_run):
+                ok, err = R.render_clip(Path("v.mp4"), 0, 2, out)
+            self.assertFalse(ok)
+            self.assertIn("no video stream", err)
+            self.assertFalse(out.exists())
+
+    def test_ffprobe_missing_does_not_publish_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "no-probe.mp4"
+            def fake_run(cmd, **kwargs):
+                if cmd[0] == "ffmpeg":
+                    Path(cmd[-1]).write_bytes(b"fake-mp4")
+                    return MagicMock(returncode=0, stderr="")
+                raise FileNotFoundError("ffprobe missing")
+            with patch.object(R.subprocess, "run", side_effect=fake_run):
+                ok, err = R.render_clip(Path("v.mp4"), 0, 2, out)
+            self.assertFalse(ok)
+            self.assertIn("ffprobe not found", err)
+            self.assertFalse(out.exists())
 
     def test_existing_output_is_never_overwritten(self):
         with tempfile.TemporaryDirectory() as td:
@@ -262,8 +307,10 @@ class TestRenderClip(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "a" / "b" / "c" / "clip.mp4"
             def fake_run(cmd, **kwargs):
-                Path(cmd[-1]).write_bytes(b"fake-mp4")
-                return MagicMock(returncode=0, stderr="")
+                if cmd[0] == "ffmpeg":
+                    Path(cmd[-1]).write_bytes(b"fake-mp4")
+                    return MagicMock(returncode=0, stderr="")
+                return MagicMock(returncode=0, stderr="", stdout='{"streams":[{"codec_type":"video"}]}')
 
             with patch.object(R.subprocess, "run", side_effect=fake_run):
                 ok, _ = R.render_clip(Path("v.mp4"), 10, 13, out)
