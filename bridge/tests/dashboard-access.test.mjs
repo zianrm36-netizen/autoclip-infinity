@@ -1,0 +1,137 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import { webcrypto } from "node:crypto";
+
+const root = new URL("../", import.meta.url);
+const workerSource = await readFile(new URL("src/worker.js", root), "utf8");
+const workerUrl = "data:text/javascript;base64," + Buffer.from(workerSource).toString("base64");
+const worker = (await import(workerUrl)).default;
+let domainCounter = 0;
+
+class D1Statement {
+  constructor(db, sql, values = []) { this.db = db; this.sql = sql; this.values = values; }
+  bind(...values) { return new D1Statement(this.db, this.sql, values); }
+  first() { return this.db.prepare(this.sql).get(...this.values) ?? null; }
+  all() { return { results: this.db.prepare(this.sql).all(...this.values) }; }
+  run() { return this.db.prepare(this.sql).run(...this.values); }
+}
+class D1Memory {
+  constructor(db) { this.db = db; }
+  prepare(sql) { return new D1Statement(this.db, sql); }
+  async batch(statements) {
+    this.db.exec("BEGIN IMMEDIATE");
+    try { const results = statements.map((statement) => statement.run()); this.db.exec("COMMIT"); return results; }
+    catch (error) { this.db.exec("ROLLBACK"); throw error; }
+  }
+}
+
+async function setup(t) {
+  const sqlite = new DatabaseSync(":memory:");
+  t.after(() => sqlite.close());
+  for (const file of [
+    "0001_create_tasks.sql", "0002_allow_process_action.sql",
+    "0003_create_diagnostic_reports.sql", "0004_add_task_recovery.sql",
+    "0005_unique_process_job_id.sql",
+  ]) sqlite.exec(await readFile(new URL(`migrations/${file}`, root), "utf8"));
+  const domain = `test-${++domainCounter}.cloudflareaccess.com`;
+  const pair = await webcrypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true, ["sign", "verify"]
+  );
+  const jwk = await webcrypto.subtle.exportKey("jwk", pair.publicKey);
+  Object.assign(jwk, { kid: "dashboard-test-key", alg: "RS256", use: "sig" });
+  t.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(String(input), `https://${domain}/cdn-cgi/access/certs`);
+    return new Response(JSON.stringify({ keys: [jwk] }), { status: 200, headers: { "content-type": "application/json" } });
+  });
+  return {
+    sqlite,
+    pair,
+    jwk,
+    env: {
+      DB: new D1Memory(sqlite),
+      BRIDGE_SHARED_SECRET: "existing-agent-secret",
+      CF_ACCESS_TEAM_DOMAIN: domain,
+      CF_ACCESS_AUD: "autoclip-dashboard-test-audience",
+      CF_ACCESS_ALLOWED_EMAILS: "owner@example.com",
+    },
+  };
+}
+
+function b64url(value) { return Buffer.from(value).toString("base64url"); }
+async function token(pair, env, overrides = {}) {
+  const header = { alg: "RS256", typ: "JWT", kid: "dashboard-test-key" };
+  const now = Math.floor(Date.now() / 1000);
+  const claims = {
+    iss: `https://${env.CF_ACCESS_TEAM_DOMAIN}`,
+    aud: [env.CF_ACCESS_AUD],
+    exp: now + 600,
+    nbf: now - 10,
+    email: "owner@example.com",
+    ...overrides,
+  };
+  const input = b64url(JSON.stringify(header)) + "." + b64url(JSON.stringify(claims));
+  const signature = await webcrypto.subtle.sign("RSASSA-PKCS1-v1_5", pair.privateKey, new TextEncoder().encode(input));
+  return input + "." + Buffer.from(signature).toString("base64url");
+}
+function request(path, jwt) {
+  return new Request(`https://bridge.test${path}`, {
+    method: "GET",
+    headers: jwt ? { "Cf-Access-Jwt-Assertion": jwt } : {},
+  });
+}
+
+test("Cloudflare Access identity can read aggregate summary without exposing task secrets", async (t) => {
+  const { sqlite, pair, env } = await setup(t);
+  sqlite.prepare("INSERT INTO tasks (id, action, payload_json, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("task-queued", "process", JSON.stringify({ video: "private-source.mp4" }), "queued", "2026-12-23T00:00:00.000Z", "2026-12-23T00:00:00.000Z");
+  sqlite.prepare("INSERT INTO tasks (id, action, payload_json, status, created_at, updated_at, lease_token) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run("task-running", "process", JSON.stringify({ video: "private-source-2.mp4" }), "running", "2026-12-23T00:01:00.000Z", "2026-12-23T00:01:00.000Z", "private-lease-token");
+
+  const jwt = await token(pair, env);
+  const response = await worker.fetch(request("/v1/dashboard/summary", jwt), env);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body.summary, { total: 2, queued: 1, running: 1, succeeded: 0, failed: 0 });
+  assert.equal(body.recent_tasks.length, 2);
+  assert.equal(Object.hasOwn(body.recent_tasks[0], "lease_token"), false);
+  assert.equal(JSON.stringify(body).includes("private-source"), false);
+  assert.equal(JSON.stringify(body).includes("private-lease-token"), false);
+});
+
+test("dashboard API rejects missing JWT, wrong audience, expired tokens, and unapproved email", async (t) => {
+  const { pair, env } = await setup(t);
+  const cases = [
+    [null, 401],
+    [await token(pair, env, { aud: ["another-audience"] }), 401],
+    [await token(pair, env, { exp: Math.floor(Date.now() / 1000) - 1 }), 401],
+    [await token(pair, env, { email: "intruder@example.com" }), 401],
+    [await token(pair, env, { nbf: Math.floor(Date.now() / 1000) + 120 }), 401],
+  ];
+  for (const [jwt, expectedStatus] of cases) {
+    const response = await worker.fetch(request("/v1/dashboard/tasks", jwt), env);
+    assert.equal(response.status, expectedStatus);
+  }
+});
+
+test("dashboard API rejects a JWT with a forged signature", async (t) => {
+  const { pair, env } = await setup(t);
+  const attacker = await webcrypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true, ["sign", "verify"]
+  );
+  const forged = await token(attacker, env);
+  const response = await worker.fetch(request("/v1/dashboard/summary", forged), env);
+  assert.equal(response.status, 401);
+});
+
+test("dashboard API fails closed until Access configuration is provided", async (t) => {
+  const { sqlite } = await setup(t);
+  const response = await worker.fetch(request("/v1/dashboard/summary"), { DB: { prepare() { throw new Error("DB must not be touched"); } } });
+  const body = await response.json();
+  assert.equal(response.status, 503);
+  assert.equal(body.error, "dashboard_auth_not_configured");
+  assert.ok(sqlite);
+});
