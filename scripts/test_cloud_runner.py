@@ -350,6 +350,33 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
                 )
 
 
+    def test_rejects_malformed_and_unsafe_remote_inventory(self):
+        from scripts.cloud_runner import reconcile_existing_output
+
+        manifest = self._manifest()
+        cases = [
+            ({"not": "a list"}, "not a list"),
+            ([None], "Malformed"),
+            ([{"Path": "../escape.mp4", "Size": 4}], "Invalid or unsafe"),
+            ([{"Path": "clips/clip.mp4", "Size": True}], "Invalid or unsafe"),
+            ([
+                {"Path": "clips/clip.mp4", "Size": 4},
+                {"Path": "clips/clip.mp4", "Size": 4},
+            ], "duplicate"),
+        ]
+        for inventory, expected_error in cases:
+            with self.subTest(inventory=inventory):
+                with patch("scripts.cloud_runner.subprocess.run") as run:
+                    run.side_effect = [
+                        self._run_result(json.dumps(manifest)),
+                        self._run_result(json.dumps(inventory)),
+                    ]
+                    with self.assertRaisesRegex(RuntimeError, expected_error):
+                        reconcile_existing_output(
+                            "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
+                        )
+
+
 class DriveUploadVerificationTests(unittest.TestCase):
     def test_verifies_remote_files_and_expected_mp4_count(self):
         with patch("scripts.cloud_runner.run_capture") as run:
