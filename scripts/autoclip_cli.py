@@ -202,7 +202,7 @@ def rclone_upload(local_path: Path, drive_target: str) -> tuple[bool, str]:
         return False, f"Drive destination already exists: {target}; refusing to overwrite"
     try:
         result = subprocess.run(
-            ["rclone", "copyto", str(local_path), target],
+            ["rclone", "copyto", "--immutable", str(local_path), target],
             capture_output=True, text=True, timeout=300,
         )
     except subprocess.TimeoutExpired:
