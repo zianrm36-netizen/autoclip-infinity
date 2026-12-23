@@ -51,6 +51,27 @@ jobs:
           } 2>&1 | tee cloud-runner-work/reports/validation.log
           # Includes Drive completion-manifest reconciliation and remote SHA-256 integrity tests.
 
+      - name: Configure Google Drive for the cloud worker
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true
+        env:
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${RCLONE_CONFIG_CONTENT:-}" ]]; then
+            echo "RCLONE_CONFIG_CONTENT is required before a queued task can be claimed."
+            exit 1
+          fi
+          mkdir -p "$HOME/.config/rclone"
+          chmod 700 "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+          if ! rclone listremotes | grep -Fx 'gdrive:' >/dev/null; then
+            echo "Configured rclone remote gdrive: is missing; refusing to start the worker."
+            exit 1
+          fi
+          echo "Google Drive remote configuration is present; no Drive files were read or changed."
+
       - name: Run one Bridge process task if explicitly enabled
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true
         env:
