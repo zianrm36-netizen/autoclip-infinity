@@ -117,6 +117,23 @@ class FailureReportRecoveryTests(unittest.TestCase):
                 "task-1", "lease-token", "RuntimeError: simulated failure"
             ))
 
+    def test_reconciles_lost_retryable_failure_response_from_queued_status(self):
+        from scripts.cloud_runner import report_failure_with_retry
+
+        def api_side_effect(method, path, body=None):
+            if method == "POST":
+                self.assertTrue(body["retryable"])
+                raise TimeoutError("response lost after retry was scheduled")
+            if method == "GET":
+                return {"task": {"status": "queued"}}
+            raise AssertionError(f"unexpected API call: {method} {path}")
+
+        with patch("scripts.cloud_runner.api", side_effect=api_side_effect):
+            self.assertTrue(report_failure_with_retry(
+                "task-1", "lease-token", "TimeoutError: provider timed out",
+                retryable=True,
+            ))
+
     def test_retries_failure_report_when_bridge_still_shows_running(self):
         from scripts.cloud_runner import report_failure_with_retry
 
