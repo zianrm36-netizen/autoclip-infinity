@@ -326,6 +326,14 @@ class DriveCapacityGuardTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "free-space value unavailable"):
                     ensure_drive_space(Path(tmp), min_free_bytes=0)
 
+    def test_rejects_negative_environment_reserve_before_drive_query(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.dict(os.environ, {"DRIVE_MIN_FREE_BYTES": "-1"}):
+                with patch("scripts.cloud_runner.run_capture") as run:
+                    with self.assertRaisesRegex(ValueError, "non-negative integer"):
+                        ensure_drive_space(Path(tmp))
+                    run.assert_not_called()
+
 
 class SuccessManifestReconciliationTests(unittest.TestCase):
     def _manifest(self):
