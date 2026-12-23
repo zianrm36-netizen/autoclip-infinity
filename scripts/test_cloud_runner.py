@@ -682,5 +682,24 @@ class SubtitleRuntimeTests(unittest.TestCase):
         self.assertEqual(capture.call_count, 2)
 
 
+class ExpectedTaskIdTests(unittest.TestCase):
+    def test_absent_expected_task_id_keeps_fifo_queue_mode(self):
+        from scripts.cloud_runner import expected_task_id_from_env
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(expected_task_id_from_env())
+
+    def test_valid_expected_task_id_is_returned(self):
+        from scripts.cloud_runner import expected_task_id_from_env
+        task_id = "12345678-1234-4abc-8def-1234567890ab"
+        with patch.dict(os.environ, {"CLOUD_AGENT_TASK_ID": task_id}):
+            self.assertEqual(expected_task_id_from_env(), task_id)
+
+    def test_invalid_expected_task_id_fails_before_poll(self):
+        from scripts.cloud_runner import expected_task_id_from_env
+        with patch.dict(os.environ, {"CLOUD_AGENT_TASK_ID": "../other-task"}):
+            with self.assertRaisesRegex(ValueError, "must be a Bridge UUID"):
+                expected_task_id_from_env()
+
+
 if __name__ == "__main__":
     unittest.main()
