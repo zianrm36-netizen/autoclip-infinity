@@ -1024,6 +1024,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
             job_id=job_id,
             max_clips=max_clips,
             checkpoint_dir=CHECKPOINTS / job_id,
+            checkpoint_restore_dir=CHECKPOINT_RESTORE / job_id,
             checkpoint_identity={
                 "task_id": str(task.get("id")),
                 "source_sha256": source_sha256,
