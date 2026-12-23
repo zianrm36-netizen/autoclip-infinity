@@ -10,8 +10,6 @@ on:
       - "router/**"
       - "scripts/harp_v3/**"
       - "scripts/pipeline/**"
-      - "scripts/autoclip_cli.py"
-      - "scripts/test_autoclip_cli.py"
       - "scripts/cloud_runner.py"
       - "scripts/test_cloud_runner.py"
       - "requirements.txt"
@@ -75,9 +73,6 @@ jobs:
 
       - name: Test pipeline, verifier, and renderer
         run: python -m unittest discover -s scripts/pipeline -t . -v
-
-      - name: Test Termux control CLI
-        run: python -m unittest scripts.test_autoclip_cli -v
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
