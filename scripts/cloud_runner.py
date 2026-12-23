@@ -39,9 +39,10 @@ HEARTBEAT_RETRY_DELAY_SECONDS = 5
 COMMAND_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_COMMAND_TIMEOUT_SECONDS", "900"))
 TRANSCRIBE_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_TRANSCRIBE_TIMEOUT_SECONDS", "3600"))
 PIPELINE_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_PIPELINE_TIMEOUT_SECONDS", "2400"))
+# A task is successful only when it produced at least one rendered clip.
+# Analysis-only terminal states are not successful deliverables for the cloud runner.
 SUCCESS_PIPELINE_STATES = {
     "completed", "completed_partial",
-    "completed_no_candidates", "completed_no_verified_candidates",
 }
 
 
@@ -510,10 +511,25 @@ def prepare_runtime(heartbeat: Heartbeat):
 
 
 def require_successful_pipeline(report: dict) -> str:
-    """Prevent failed or incomplete pipeline artifacts from being uploaded to Drive."""
+    """Require a terminal pipeline state and at least one rendered clip before upload."""
+    if not isinstance(report, dict):
+        raise RuntimeError("Pipeline returned a malformed report")
     status = report.get("status", "failed")
     if status not in SUCCESS_PIPELINE_STATES:
         raise RuntimeError(f"Pipeline ended with status: {status}")
+
+    counts = report.get("counts")
+    if not isinstance(counts, dict):
+        raise RuntimeError("Pipeline report is missing valid output counts")
+    clips_rendered = counts.get("clips_rendered")
+    if (
+        isinstance(clips_rendered, bool)
+        or not isinstance(clips_rendered, int)
+        or clips_rendered < 1
+    ):
+        raise RuntimeError(
+            "Pipeline produced no rendered clips; refusing to upload or mark the task successful"
+        )
     return status
 
 
