@@ -1,7 +1,7 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
 **Status date:** 2026-12-23  
-**Latest validated code/workflow commit:** `57e169600f630653dc398cb384af746859882e54`
+**Latest staging code/workflow commit (CI pending):** `95a66b9379cb2d19d2b259ca0157644c864db241`
 
 ## Verified CI and workflow-audit status
 - AUTOCLIP Pipeline Tests run [#51252730647](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51252730647) on the latest validated code/workflow commit: **PASS**. This includes AI Router (43 tests), HARP Story Analyzer (26), pipeline/verifier/renderer (73), Termux CLI (36), and Cloud Runner/QC (43).
@@ -12,6 +12,9 @@
 - Latest comparison against PR base `recovery-engine-staging`: staging is 191 commits ahead and 0 behind (verified 2026-12-23).
 - PR [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) remains Draft / Open / Not merged.
 - No Worker/D1 deployment, migration, queue enqueue, real video processing, or Google Drive changes were performed during this work.
+- The full-pipeline workflow now requires explicit `confirm_processing=true`; Google Drive output writes separately require `confirm_drive_upload=true`. It validates the exact source filename and job ID, refuses existing OUTPUT job directories, preserves an Actions artifact before optional Drive upload, checks Drive free space with a 256 MiB reserve, and rejects unsuccessful pipeline terminal states before upload. CI for this change is pending on the current head.
+- Removed `.github/workflows/cloud-job.yml`, a placeholder that only generated a synthetic success JSON and never processed a real task. README workflow inventory and CLI/runner roles were refreshed; the CLI default remains `cloud-full-pipeline.yml`.
+- The staging D1 deployment workflow now inspects the remote schema before migrations and validates it again afterward. No remote D1 query, migration, or deployment was executed as part of this code change.
 - Production readiness is NOT CLAIMED.
 
 ## Current safety controls
