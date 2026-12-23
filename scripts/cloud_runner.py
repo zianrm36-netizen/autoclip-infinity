@@ -91,6 +91,11 @@ class Heartbeat:
                     )
                     break
                 except Exception as exc:
+                    # Closing the heartbeat is a deliberate shutdown, not a
+                    # lease failure. Do not start another retry once shutdown
+                    # has been requested while an in-flight request was active.
+                    if self.stop_event.is_set():
+                        return
                     print(
                         f"HEARTBEAT RETRY {attempt + 1}/{HEARTBEAT_RETRIES}: "
                         f"{type(exc).__name__}: {exc}",
