@@ -171,6 +171,46 @@ test("task can be created, claimed once, and completed", async (t) => {
 });
 
 
+test("concurrent agent polls cannot claim the same queued task twice", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const createdResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "single-task.mp4" },
+    }),
+    env
+  );
+  assert.equal(createdResponse.status, 201);
+  const created = await createdResponse.json();
+
+  const responses = await Promise.all(
+    Array.from({ length: 16 }, (_, index) =>
+      worker.fetch(
+        request("/v1/agent/poll", "POST", {
+          agent_id: `parallel-agent-${index}`,
+          actions: ["process"],
+        }),
+        env
+      )
+    )
+  );
+  const bodies = await Promise.all(responses.map((response) => response.json()));
+  for (const response of responses) assert.equal(response.status, 200);
+
+  const claimed = bodies.filter((body) => body.task !== null);
+  assert.equal(claimed.length, 1);
+  assert.equal(claimed[0].task.id, created.task.id);
+  assert.equal(claimed[0].task.status, "running");
+
+  const runningCount = sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM tasks WHERE id = ? AND status = 'running'"
+  ).get(created.task.id).total;
+  assert.equal(runningCount, 1);
+});
+
+
 test("task list exposes only safe task metadata", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
