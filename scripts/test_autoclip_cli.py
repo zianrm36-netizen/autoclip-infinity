@@ -205,6 +205,7 @@ class TestRcloneHelpers(unittest.TestCase):
             with patch("scripts.autoclip_cli.subprocess.run") as run:
                 run.return_value = MagicMock(returncode=0, stderr="")
                 ok, err = CLI.rclone_upload(f, "drive:INPUT/v.mp4")
+                self.assertIn("--immutable", run.call_args_list[-1].args[0])
                 self.assertTrue(ok)
 
     def test_upload_refuses_existing_remote_file(self):
@@ -284,14 +285,14 @@ class TestCmdList(unittest.TestCase):
 
 class TestCmdSubmit(unittest.TestCase):
     def test_video_missing(self):
-        args = MagicMock(video="/nonexistent/x.mp4", job_id=None, language="id")
+        args = MagicMock(video="/nonexistent/x.mp4", job_id=None, language="id", confirm_source_upload=True, confirm_processing=True, confirm_drive_upload=True)
         self.assertEqual(CLI.cmd_submit(args), 1)
 
     def test_invalid_job_id(self):
         with tempfile.TemporaryDirectory() as td:
             v = Path(td) / "v.mp4"
             v.write_bytes(b"x")
-            args = MagicMock(video=str(v), job_id="bad id!!", language="id")
+            args = MagicMock(video=str(v), job_id="bad id!!", language="id", confirm_source_upload=True, confirm_processing=True, confirm_drive_upload=True)
             with patch.dict(CLI.os.environ, {"GITHUB_TOKEN": "ghp_x"}, clear=False):
                 self.assertEqual(CLI.cmd_submit(args), 1)
 
