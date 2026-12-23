@@ -105,7 +105,9 @@ class TestBuildStoryReport(unittest.TestCase):
         cands = [{"category": "HOOK", "rule_score": 35}]
         seqs = [{"stages": {}, "completed_stages": [], "sequence_complete": False}]
         report = FP.build_story_report(segs, cands, seqs, "test.srt")
-        self.assertEqual(report["analyzer_version"], "3.2")
+        self.assertEqual(report["analyzer_version"], "3.3")
+        self.assertIn("quality_gate", report)
+        self.assertEqual(report["quality_gate"]["accepted"], 1)
         self.assertEqual(report["source"], "test.srt")
         self.assertEqual(report["segment_count"], 1)
         self.assertEqual(report["candidate_count"], 1)
@@ -241,8 +243,43 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertEqual(report["ai_provider_used"], "groq")
             self.assertEqual(render_mock.call_args.kwargs["subtitle_segments"], FP.parse_srt(srt))
             self.assertTrue((out / "story_candidates.json").exists())
+            story = json.loads((out / "story_candidates.json").read_text())
+            self.assertEqual(story["quality_gate"]["status"], "applied")
+            self.assertEqual(story["quality_gate"]["accepted"], story["candidate_count"])
             self.assertTrue((out / "verified_candidates.json").exists())
             self.assertTrue((out / "pipeline_report.json").exists())
+
+    def test_checkpoint_reuse_is_safe_and_revalidates_candidates(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            video = make_video(root)
+            srt = make_srt(root)
+            output = root / "out"
+            checkpoint_dir = root / "checkpoints"
+            identity = {
+                "task_id": "TASK-CHECKPOINT-001",
+                "source_sha256": "a" * 64,
+            }
+            with patch.object(FP, "render_all", return_value=_fake_render([True])):
+                first = FP.run_pipeline(
+                    video, srt, output,
+                    checkpoint_dir=checkpoint_dir,
+                    checkpoint_identity=identity,
+                )
+                second = FP.run_pipeline(
+                    video, srt, output,
+                    checkpoint_dir=checkpoint_dir,
+                    checkpoint_identity=identity,
+                )
+
+            self.assertEqual(first["status"], "completed")
+            self.assertFalse(first["harp_checkpoint_restored"])
+            self.assertEqual(second["status"], "completed")
+            self.assertTrue(second["harp_checkpoint_restored"])
+            self.assertEqual(
+                second["counts"]["candidates"],
+                json.loads((output / "story_candidates.json").read_text())["quality_gate"]["accepted"],
+            )
 
     def test_no_router_provided(self):
         with tempfile.TemporaryDirectory() as td:

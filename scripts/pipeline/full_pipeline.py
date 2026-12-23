@@ -18,6 +18,7 @@ if str(HARP_V3_DIR) not in sys.path:
     sys.path.insert(0, str(HARP_V3_DIR))
 
 from srt_parser import parse_srt  # noqa: E402
+from quality_gate import validate_candidates  # noqa: E402
 from story_analyzer import (  # noqa: E402
     HARP_RULES,
     analyze_segments,
@@ -26,7 +27,7 @@ from story_analyzer import (  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
 
-ANALYZER_VERSION = "3.2"
+ANALYZER_VERSION = "3.3"
 DEFAULT_JOB_ID = "PIPELINE-001"
 
 
@@ -49,8 +50,10 @@ def build_story_report(
     candidates: list[dict[str, Any]],
     sequences: list[dict[str, Any]],
     source_name: str,
+    rejected_candidates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build story analyzer report (mirrors story_analyzer.main() output)."""
+    rejected_candidates = rejected_candidates or []
     summary = {
         category: sum(1 for c in candidates if c["category"] == category)
         for category in HARP_RULES
@@ -60,6 +63,14 @@ def build_story_report(
         "source": source_name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
+        "quality_gate": {
+            "status": "applied",
+            "accepted": len(candidates),
+            "rejected": len(rejected_candidates),
+            "max_candidate_duration_seconds": 90,
+            "max_same_category_overlap_ratio": 0.30,
+        },
+        "rejected_candidates": rejected_candidates,
         "sequence_count": len(sequences),
         "method": (
             "Indonesian contextual lexical heuristics, "
@@ -180,24 +191,70 @@ def run_pipeline(
         )
 
     if cached_harp is not None:
-        candidates = cached_harp["candidates"]
-        sequences = cached_harp["sequences"]
-        story_report = cached_harp["story_report"]
-        report["harp_checkpoint_restored"] = True
-        if harp_checkpoint_path is not None and checkpoint_identity is not None:
-            from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
-            save_harp_checkpoint(
-                harp_checkpoint_path,
-                cached_harp,
-                task_id=checkpoint_identity["task_id"],
-                job_id=job_id,
-                source_sha256=checkpoint_identity["source_sha256"],
-                transcript_sha256=transcript_sha256,
-                analyzer_version=ANALYZER_VERSION,
+        # Re-apply the current quality policy even to a checksum-valid cache.
+        # A checksum proves integrity, not that a candidate payload is safe.
+        try:
+            source_duration = max(segment["end"] for segment in segments)
+            candidates, cache_rejections = validate_candidates(
+                cached_harp["candidates"], source_duration
             )
+            sequences = build_story_sequences(candidates)
+            cached_rejections = cached_harp["story_report"].get(
+                "rejected_candidates", []
+            )
+            if not isinstance(cached_rejections, list):
+                cached_rejections = []
+            rejected_candidates = [*cached_rejections, *cache_rejections]
+            story_report = build_story_report(
+                segments, candidates, sequences, transcript_srt_path.name,
+                rejected_candidates=rejected_candidates,
+            )
+        except Exception as exc:
+            report["status"] = "failed"
+            report["errors"].append(
+                f"cached_harp_validation_error: {type(exc).__name__}: {exc}"
+            )
+            _write_report(output_dir, report, started_ts)
+            return report
+
+        report["harp_checkpoint_restored"] = True
+        # Checkpoints are immutable. Never hard-link a file onto itself or
+        # replace an existing checkpoint; an optional cache write must not
+        # turn an otherwise recoverable job into a failed job.
+        if (
+            harp_checkpoint_path is not None
+            and checkpoint_identity is not None
+            and harp_checkpoint_path != restore_harp_path
+            and not harp_checkpoint_path.exists()
+        ):
+            from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
+            try:
+                save_harp_checkpoint(
+                    harp_checkpoint_path,
+                    {
+                        "candidates": candidates,
+                        "sequences": sequences,
+                        "story_report": story_report,
+                    },
+                    task_id=checkpoint_identity["task_id"],
+                    job_id=job_id,
+                    source_sha256=checkpoint_identity["source_sha256"],
+                    transcript_sha256=transcript_sha256,
+                    analyzer_version=ANALYZER_VERSION,
+                )
+            except FileExistsError:
+                report["harp_checkpoint_write_skipped"] = "target_already_exists"
+            except OSError as exc:
+                report["harp_checkpoint_warning"] = (
+                    f"{type(exc).__name__}: {str(exc)[:160]}"
+                )
     else:
         try:
             candidates = analyze_segments(segments)
+            source_duration = max(segment["end"] for segment in segments)
+            candidates, rejected_candidates = validate_candidates(
+                candidates, source_duration
+            )
             sequences = build_story_sequences(candidates)
         except Exception as exc:
             report["status"] = "failed"
@@ -206,24 +263,32 @@ def run_pipeline(
             return report
 
         story_report = build_story_report(
-            segments, candidates, sequences, transcript_srt_path.name
+            segments, candidates, sequences, transcript_srt_path.name,
+            rejected_candidates=rejected_candidates,
         )
         report["harp_checkpoint_restored"] = False
         if harp_checkpoint_path is not None and checkpoint_identity is not None:
             from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
-            save_harp_checkpoint(
-                harp_checkpoint_path,
-                {
-                    "candidates": candidates,
-                    "sequences": sequences,
-                    "story_report": story_report,
-                },
-                task_id=checkpoint_identity["task_id"],
-                job_id=job_id,
-                source_sha256=checkpoint_identity["source_sha256"],
-                transcript_sha256=transcript_sha256,
-                analyzer_version=ANALYZER_VERSION,
-            )
+            try:
+                save_harp_checkpoint(
+                    harp_checkpoint_path,
+                    {
+                        "candidates": candidates,
+                        "sequences": sequences,
+                        "story_report": story_report,
+                    },
+                    task_id=checkpoint_identity["task_id"],
+                    job_id=job_id,
+                    source_sha256=checkpoint_identity["source_sha256"],
+                    transcript_sha256=transcript_sha256,
+                    analyzer_version=ANALYZER_VERSION,
+                )
+            except FileExistsError:
+                report["harp_checkpoint_write_skipped"] = "target_already_exists"
+            except OSError as exc:
+                report["harp_checkpoint_warning"] = (
+                    f"{type(exc).__name__}: {str(exc)[:160]}"
+                )
     story_path = output_dir / "story_candidates.json"
     story_path.write_text(
         json.dumps(story_report, indent=2, ensure_ascii=False), encoding="utf-8"

@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from srt_parser import parse_srt
+from quality_gate import validate_candidates
 
 
 HARP_RULES = {
@@ -336,7 +337,7 @@ def build_story_sequences(candidates):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="AUTOCLIP INFINITY HARP Story Analyzer v3.2"
+        description="AUTOCLIP INFINITY HARP Story Analyzer v3.3"
     )
 
     parser.add_argument("srt", help="Input SRT file")
@@ -355,6 +356,10 @@ def main():
         )
 
     candidates = analyze_segments(segments)
+    source_duration = max(segment["end"] for segment in segments)
+    candidates, rejected_candidates = validate_candidates(
+        candidates, source_duration
+    )
     sequences = build_story_sequences(candidates)
 
     summary = {
@@ -366,10 +371,18 @@ def main():
     }
 
     report = {
-        "analyzer_version": "3.2",
+        "analyzer_version": "3.3",
         "source": Path(args.srt).name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
+        "quality_gate": {
+            "status": "applied",
+            "accepted": len(candidates),
+            "rejected": len(rejected_candidates),
+            "max_candidate_duration_seconds": 90,
+            "max_same_category_overlap_ratio": 0.30,
+        },
+        "rejected_candidates": rejected_candidates,
         "sequence_count": len(sequences),
         "method": (
             "Indonesian contextual lexical heuristics, "
@@ -394,7 +407,7 @@ def main():
         encoding="utf-8"
     )
 
-    print("HARP STORY ANALYZER V3.2 COMPLETED")
+    print("HARP STORY ANALYZER V3.3 COMPLETED")
     print("Segments:", len(segments))
     print("Candidates:", len(candidates))
     print("Sequences:", len(sequences))

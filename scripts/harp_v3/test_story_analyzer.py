@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit + integration tests for story_analyzer v3.2 (M4.3)."""
+"""Unit + integration tests for story_analyzer v3.3 (quality-gated)."""
 from __future__ import annotations
 
 import json
@@ -165,11 +165,16 @@ class TestMainIntegration(unittest.TestCase):
                 sys.argv = old_argv
             self.assertTrue(out.exists())
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.2")
+            self.assertEqual(data["analyzer_version"], "3.3")
             self.assertEqual(data["segment_count"], 4)
             self.assertGreater(data["candidate_count"], 0)
             self.assertIn("story_sequences", data)
             self.assertIn("category_summary", data)
+            self.assertIn("quality_gate", data)
+            self.assertEqual(data["quality_gate"]["status"], "applied")
+            self.assertEqual(
+                data["quality_gate"]["accepted"], data["candidate_count"]
+            )
 
 
 REAL_TRANSCRIPT = Path.home() / "storage/shared/AUTOCLIP/ANALYSIS/transcript.srt"

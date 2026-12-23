@@ -52,7 +52,7 @@ Cloud-operated architecture (no Android/Termux runtime dependency):
     ├── transcript.srt              # Whisper output (subtitle file)
     ├── transcript.txt              # Plain text transcript
     ├── whisper_report.json         # Whisper metadata (language, segments)
-    ├── story_candidates.json       # v3.2 heuristic candidates
+    ├── story_candidates.json       # v3.3 quality-gated heuristic candidates
     ├── verified_candidates.json    # AI-verified + rejected + fallback info
     ├── pipeline_report.json        # Orchestrator summary (counts, timing, errors)
     └── clips/                      # Rendered vertical clips (720x1280)
@@ -128,7 +128,16 @@ Loaded on router init (`state_path` param). Corrupt file → graceful empty stat
 
 ## Pipeline Modules
 
-### Story Analyzer v3.2 (`scripts/harp_v3/`)
+### Story Analyzer v3.3 (`scripts/harp_v3/`)
+
+Candidates pass a deterministic quality gate before AI verification:
+- finite, ordered timestamps bounded by the transcript's source duration;
+- maximum candidate duration of 90 seconds;
+- finite scores from 0 to 100 and non-empty transcript evidence;
+- same-category near-duplicate suppression while preserving cross-category story overlap;
+- rejected candidates retained with explicit reason codes.
+
+The same gate is applied when restoring cached HARP analysis; cache checksums alone do not bypass current validation.
 
 Heuristic candidate detection from SRT (no AI at this stage):
 
