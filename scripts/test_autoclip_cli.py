@@ -301,11 +301,11 @@ class TestCmdSubmit(unittest.TestCase):
             v = Path(td) / "v.mp4"
             v.write_bytes(b"x")
             args = MagicMock(video=str(v), job_id="MY-JOB", language="id", confirm_source_upload=False, confirm_processing=False, confirm_drive_upload=False)
-            with patch("scripts.autoclip_cli.rclone_upload") as upload, \\
-                 patch("scripts.autoclip_cli.github_trigger_workflow") as trigger:
-                self.assertEqual(CLI.cmd_submit(args), 1)
-                upload.assert_not_called()
-                trigger.assert_not_called()
+            with patch("scripts.autoclip_cli.rclone_upload") as upload:
+                with patch("scripts.autoclip_cli.github_trigger_workflow") as trigger:
+                    self.assertEqual(CLI.cmd_submit(args), 1)
+                    upload.assert_not_called()
+                    trigger.assert_not_called()
 
     def test_parser_exposes_all_three_explicit_consent_flags(self):
         args = CLI.build_parser().parse_args([
