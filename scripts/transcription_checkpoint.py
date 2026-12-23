@@ -93,7 +93,7 @@ def write_transcription_checkpoint(
             },
         }
         (staging / "checkpoint.json").write_text(
-            json.dumps(metadata, sort_keys=True, indent=2) + "\\n",
+            json.dumps(metadata, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
         os.replace(staging, target)
