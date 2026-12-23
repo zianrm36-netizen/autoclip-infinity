@@ -3,15 +3,15 @@
 Automated video clipping pipeline — cloud-operated, no Termux-on-phone dependency, free-AI only.
 
 **Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
-**Current staging status (2026-12-24):** PR [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34) has been merged into `cloud-agent-integration-staging`. The staging branch includes HARP v3.3 quality validation, FFprobe source-media preflight, Bridge retry/lease safeguards, and the read-only dashboard API. **Production readiness is not claimed.**
-**Staging branch head:** `01427b37fdf2b2ab63134071240ae0f73ef0aefe` (Drive inventory workflow and generic consent-gated E2E are present).
-**Latest verified staging checks:** Drive INPUT inventory and workflow security audit passed on the latest staging head. The inventory found one supported MP4 source. Real-video E2E has not yet been dispatched; staging deployment, Cloudflare Access routing, and remote D1 migration remain unverified.
+**Current staging status (2026-12-24):** PRs [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34) and [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43) are merged into `cloud-agent-integration-staging`. The staging branch includes HARP v3.3 quality validation, FFprobe source-media preflight, Bridge retry/lease safeguards, read-only dashboard API, and corrected CI path filters. **Production readiness is not claimed.**
+**Staging branch head:** `67701e2d46c79c27c67c0829349cbbd040b19427`.
+**Latest verified checks:** Pipeline Tests, Bridge Tests, Workflow Security Audit, and Actionlint have passed on the recent staging integration sequence. Drive INPUT inventory found `tikmate.app_7713142697971797268.mp4` (14,459,004 bytes) using a read-only preflight. Real-video E2E has not yet been dispatched; staging deployment, Cloudflare Access routing, and remote D1 migration remain unverified.
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
 **Runbook:** [RUNBOOK.md](RUNBOOK.md)
 
-Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on PR #34 as the integration gate. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
+Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on the current staging branch and its associated pull requests as the integration gate. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
 
 ## What It Does
 
