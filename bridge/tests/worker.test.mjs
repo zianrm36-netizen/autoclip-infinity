@@ -161,6 +161,19 @@ test("explicit retryable failure requeues task with bounded backoff", async (t) 
   assert.equal(log.event, "retry_scheduled");
   assert.equal(log.attempt_count, 1);
   assert.equal(log.lease_owner, "retry-test");
+
+  const duplicateReport = await worker.fetch(
+    request(`/v1/agent/tasks/${createdBody.task.id}/result`, "POST", {
+      status: "failed",
+      retryable: true,
+      error: "duplicate stale report",
+      lease_token: claimed.task.lease_token,
+    }), env
+  );
+  assert.equal(duplicateReport.status, 409);
+  assert.equal(sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM task_recovery_logs WHERE task_id = ?"
+  ).get(createdBody.task.id).total, 1);
 });
 
 test("retryable failure becomes terminal when max attempts are exhausted", async (t) => {
