@@ -15,9 +15,15 @@ on:
         required: true
         type: boolean
         default: false
+      checkpoint_run_id:
+        description: "Optional prior staging run ID containing this task's transcription checkpoint"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: autoclip-cloud-runner
@@ -50,6 +56,30 @@ jobs:
             python -m unittest scripts.test_cloud_runner -v
           } 2>&1 | tee cloud-runner-work/reports/validation.log
           # Includes Drive completion-manifest reconciliation and remote SHA-256 integrity tests.
+
+      - name: Restore optional transcription checkpoint artifact
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true && inputs.checkpoint_run_id != ''
+        env:
+          CHECKPOINT_RUN_ID: ${{ inputs.checkpoint_run_id }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$CHECKPOINT_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "checkpoint_run_id must contain only digits."
+            exit 1
+          fi
+          gh run view "$CHECKPOINT_RUN_ID" --json databaseId >/dev/null
+          echo "Prior run ID validated; downloading is restricted to this repository's artifact in that run."
+
+      - name: Download prior transcription checkpoint
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true && inputs.checkpoint_run_id != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: autoclip-transcription-checkpoints-${{ inputs.checkpoint_run_id }}
+          run-id: ${{ inputs.checkpoint_run_id }}
+          github-token: ${{ github.token }}
+          path: cloud-runner-work/checkpoints
 
       - name: Install rclone for cloud Drive preflight
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true
@@ -99,6 +129,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           CLOUD_AGENT_ID: github-actions-cloud-runner
+          CLOUD_CHECKPOINT_DIR: cloud-runner-work/checkpoints
         run: |
           set -euo pipefail
           if [[ "$BRIDGE_BASE_URL" != https://autoclip-bridge-staging.* ]]; then
@@ -111,6 +142,15 @@ jobs:
       - name: Report that queue polling was intentionally skipped
         if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/cloud-agent-integration-staging' || inputs.run_queue != true
         run: echo "Queue polling skipped; only a manual workflow_dispatch from cloud-agent-integration-staging with run_queue=true may claim a task."
+
+      - name: Preserve transcription checkpoints for a later staging retry
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoclip-transcription-checkpoints-${{ github.run_id }}
+          path: cloud-runner-work/checkpoints/
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Preserve validation logs and reports
         if: always()
