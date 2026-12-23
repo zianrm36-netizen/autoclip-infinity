@@ -86,13 +86,22 @@ jobs:
                   raise SystemExit(f"Bridge HTTP {exc.code}: {detail}") from None
 
           # Confirm source exists and Drive has a conservative 2 GiB free-space reserve.
+          source_path = f"gdrive:AUTOCLIP_INFINITY/INPUT/{video}"
           stat = subprocess.run(
-              ["rclone", "lsjson", f"gdrive:AUTOCLIP_INFINITY/INPUT/{video}", "--stat"],
+              ["rclone", "lsjson", source_path, "--stat"],
               check=True, capture_output=True, text=True, timeout=120,
           )
           source = json.loads(stat.stdout)
           if not isinstance(source.get("Size"), int) or source["Size"] <= 0:
               raise SystemExit("Source size unavailable; refusing to enqueue.")
+          source_hash_result = subprocess.run(
+              ["rclone", "hashsum", "SHA-256", source_path],
+              check=True, capture_output=True, text=True, timeout=300,
+          )
+          source_hash_parts = source_hash_result.stdout.strip().split()
+          source_sha256 = source_hash_parts[0].lower() if len(source_hash_parts) == 2 else ""
+          if len(source_sha256) != 64 or any(ch not in "0123456789abcdef" for ch in source_sha256):
+              raise SystemExit("Could not verify the current Drive source SHA-256; refusing to enqueue or reuse output.")
           about = subprocess.run(
               ["rclone", "about", "gdrive:", "--json"],
               check=True, capture_output=True, text=True, timeout=120,
@@ -115,8 +124,9 @@ jobs:
               manifest = json.loads(raw)
               task_id = manifest.get("task_id")
               if (manifest.get("schema_version") != 1 or manifest.get("job_id") != job_id
-                      or not isinstance(task_id, str) or not task_id):
-                  raise SystemExit("Existing OUTPUT manifest identity is invalid; refusing to enqueue or overwrite.")
+                      or not isinstance(task_id, str) or not task_id
+                      or manifest.get("source_sha256") != source_sha256):
+                  raise SystemExit("Existing OUTPUT manifest identity or source SHA-256 does not match the current Drive INPUT; refusing to enqueue or overwrite.")
               with open(os.environ["GITHUB_OUTPUT"], "a") as output:
                   output.write("task_id=" + task_id + "\n")
                   output.write("run_processing=false\n")
