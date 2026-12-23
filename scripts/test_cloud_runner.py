@@ -849,6 +849,27 @@ class CloudRunnerPayloadTests(unittest.TestCase):
         self.assertIn(str(cloud_runner.ROOT), sys.path)
         self.assertTrue(callable(run_pipeline))
 
+    def test_build_router_uses_repository_provider_adapters_when_key_exists(self):
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}, clear=True):
+            router = build_router()
+
+        self.assertEqual(set(router.adapters), {"groq"})
+        self.assertIn("groq", router.states)
+
+    def test_build_router_includes_only_configured_provider_keys(self):
+        with patch.dict(
+            os.environ,
+            {
+                "GROQ_API_KEY": "groq-test-key",
+                "OPENROUTER_API_KEY": "openrouter-test-key",
+            },
+            clear=True,
+        ):
+            router = build_router()
+
+        self.assertEqual(list(router.adapters), ["groq", "openrouter"])
+        self.assertEqual(set(router.states), {"groq", "openrouter"})
+
 
 
 class LeaseCoverageTests(unittest.TestCase):
