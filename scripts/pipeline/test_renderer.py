@@ -93,6 +93,16 @@ class TestSelectClips(unittest.TestCase):
         self.assertEqual([item["category"] for item in result], ["VALID"])
 
 
+class TestDefaultVideoFilter(unittest.TestCase):
+    def test_default_filter_preserves_full_frame_without_center_crop(self):
+        self.assertIn("force_original_aspect_ratio=decrease", R.DEFAULT_VIDEO_FILTER)
+        self.assertIn("pad=720:1280", R.DEFAULT_VIDEO_FILTER)
+        self.assertNotIn("crop=720:1280", R.DEFAULT_VIDEO_FILTER)
+
+    def test_default_filter_is_used_by_command(self):
+        cmd = R.build_ffmpeg_command(Path("video.mp4"), 0, 2, Path("out.mp4"))
+        self.assertEqual(cmd[cmd.index("-vf") + 1], R.DEFAULT_VIDEO_FILTER)
+
 class TestBuildCommand(unittest.TestCase):
     def test_structure(self):
         cmd = R.build_ffmpeg_command(Path("video.mp4"), 10.5, 13.0, Path("out.mp4"))
