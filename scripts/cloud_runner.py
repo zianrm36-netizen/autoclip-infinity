@@ -314,13 +314,12 @@ def build_router():
     try:
         from router.adapters import build_router as make_router
     except ModuleNotFoundError as exc:
-        # The staging pipeline currently ships ai_verifier.py but not the
-        # optional router package. Do not fail the entire media job merely
-        # because provider credentials exist; full_pipeline has a safe
-        # heuristic verification path when router=None.
-        if exc.name == "router" or (exc.name or "").startswith("router."):
+        # Heuristic verification is an intentional fallback only when the
+        # repository's optional router package is unavailable. Missing
+        # nested dependencies must surface instead of silently disabling AI.
+        if exc.name == "router":
             print(
-                "AI router package is not installed; continuing with "
+                "AI Router package is unavailable; continuing with "
                 "heuristic verification (no AI provider call).",
                 file=sys.stderr,
                 flush=True,
@@ -358,6 +357,83 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
     if set(payload) - {"video", "job_id", "language", "max_clips"}:
         raise ValueError("Unsupported process parameter")
     return video_name, job_id, language, max_clips
+
+
+def probe_source_media(video_path: Path, heartbeat: Heartbeat | None = None) -> dict:
+    """Fail fast on corrupt or unusable source media before Whisper/FFmpeg work."""
+    result = run_capture(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries",
+            "format=duration:stream=codec_type,codec_name,width,height,duration",
+            "-of", "json", str(video_path),
+        ],
+        timeout=60,
+        heartbeat=heartbeat,
+    )
+    try:
+        metadata = json.loads(result.stdout)
+    except (json.JSONDecodeError, TypeError):
+        raise RuntimeError("Source media preflight: ffprobe returned invalid JSON") from None
+    if not isinstance(metadata, dict):
+        raise RuntimeError("Source media preflight: ffprobe metadata must be an object")
+
+    streams = metadata.get("streams")
+    if not isinstance(streams, list):
+        raise RuntimeError("Source media preflight: stream metadata is missing")
+    video_streams = [
+        stream for stream in streams
+        if isinstance(stream, dict) and stream.get("codec_type") == "video"
+    ]
+    audio_streams = [
+        stream for stream in streams
+        if isinstance(stream, dict) and stream.get("codec_type") == "audio"
+    ]
+    if not video_streams:
+        raise RuntimeError("Source media preflight: source has no video stream")
+    if not audio_streams:
+        raise RuntimeError(
+            "Source media preflight: source has no audio stream for transcription"
+        )
+
+    video = video_streams[0]
+    width = video.get("width")
+    height = video.get("height")
+    if (
+        isinstance(width, bool) or not isinstance(width, int) or width <= 0
+        or isinstance(height, bool) or not isinstance(height, int) or height <= 0
+    ):
+        raise RuntimeError("Source media preflight: invalid video dimensions")
+
+    format_data = metadata.get("format")
+    if not isinstance(format_data, dict):
+        format_data = {}
+    raw_duration = format_data.get("duration")
+    if raw_duration in (None, "", "N/A"):
+        durations = []
+        for stream in video_streams + audio_streams:
+            try:
+                value = float(stream.get("duration"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(value) and value > 0:
+                durations.append(value)
+        raw_duration = max(durations) if durations else None
+    try:
+        duration = float(raw_duration)
+    except (TypeError, ValueError, OverflowError):
+        raise RuntimeError("Source media preflight: invalid media duration") from None
+    if not math.isfinite(duration) or duration <= 0:
+        raise RuntimeError("Source media preflight: invalid media duration")
+
+    return {
+        "status": "valid",
+        "duration_seconds": round(duration, 3),
+        "width": width,
+        "height": height,
+        "video_codec": str(video.get("codec_name") or "unknown"),
+        "audio_codec": str(audio_streams[0].get("codec_name") or "unknown"),
+    }
 
 
 def verify_subtitle_runtime(heartbeat: Heartbeat | None = None):
@@ -984,6 +1060,10 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         return reconcile_existing_output(
             str(task.get("id")), job_id, source_sha256, remote_output, heartbeat,
         )
+
+    source_media = probe_source_media(video_path, heartbeat)
+    print("Source media preflight:", json.dumps(source_media), flush=True)
+
     from scripts.transcription_checkpoint import (
         restore_transcription_checkpoint, write_transcription_checkpoint,
     )
@@ -1016,6 +1096,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
             language, srt_path, txt_path,
         )
         whisper_report["restored_from_checkpoint"] = False
+    whisper_report["source_media"] = source_media
     (out_dir / "whisper_report.json").write_text(
         json.dumps(whisper_report, indent=2), encoding="utf-8"
     )
