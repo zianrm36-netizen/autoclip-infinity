@@ -29,7 +29,8 @@ Never put Bridge shared secrets or Cloudflare credentials in browser code, local
 
 ## Validation
 
-- Dashboard contract tests: `node --test dashboard/tests/*.test.mjs`.
+- Dependency-free dashboard contract tests: `node --test dashboard/tests/dashboard-contract.test.mjs`.
+- Browser E2E test source is retained in `dashboard/tests/dashboard-browser.test.mjs`, but is not part of CI yet; add a pinned Playwright dependency and lockfile before enabling it. The workflow intentionally avoids unpinned package installation.
 - Bridge Access tests cover JWT validation, summary aggregation, safe task history/detail metadata, and fail-closed behavior.
 - CI status is recorded on the corresponding pull requests; do not infer a pass from local/static inspection.
 
