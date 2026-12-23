@@ -94,7 +94,7 @@ jobs:
           fi
           if [[ "$CONFIRM_DRIVE_UPLOAD" == "true" ]]; then
             OUTPUT_DIRS="$(rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only)"
-            if printf '%s\\n' "$OUTPUT_DIRS" | grep -Fx -- "$JOB_ID/" >/dev/null; then
+            if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
               echo "Output job directory already exists; refusing to overwrite it."
               exit 1
             fi
@@ -267,7 +267,7 @@ jobs:
           fi
           DEST="gdrive:AUTOCLIP_INFINITY/OUTPUT/$JOB_ID/PIPELINE"
           OUTPUT_DIRS="$(rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only)"
-          if printf '%s\\n' "$OUTPUT_DIRS" | grep -Fx -- "$JOB_ID/" >/dev/null; then
+          if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
             echo "Output job directory already exists; refusing to overwrite it."
             exit 1
           fi
