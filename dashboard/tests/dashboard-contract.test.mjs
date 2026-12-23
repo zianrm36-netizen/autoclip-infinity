@@ -42,6 +42,12 @@ test("dashboard only reads the same-origin authenticated summary endpoint", () =
   assert.ok(!html.includes(".put("));
 });
 
+test("dashboard displays running count and labels API action accurately", () => {
+  assert.ok(html.includes('id="metric-running"'));
+  assert.ok(html.includes('<th>AKSI</th>'));
+  assert.ok(html.includes('byId("metric-running").textContent = String(summary.running)'));
+});
+
 test("dashboard binds the recent jobs table body before rendering", () => {
   assert.ok(html.includes('<tbody id="recent-jobs">'));
 });
