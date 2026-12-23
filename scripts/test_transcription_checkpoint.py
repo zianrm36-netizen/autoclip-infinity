@@ -69,6 +69,24 @@ class TestCheckpointPathSafety(unittest.TestCase):
         )
         self.assertFalse(restored)
 
+    def test_restore_does_not_follow_preplanted_temporary_symlink(self):
+        checkpoint_root = self.root / "checkpoints"
+        write_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1",
+            self.source_sha256, "id", self.srt, self.txt,
+        )
+        outside = self.root / "outside.txt"
+        outside.write_text("do not overwrite", encoding="utf-8")
+        planted = self.root / "restored.srt.checkpoint-tmp"
+        planted.symlink_to(outside)
+
+        self.assertTrue(restore_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1", self.source_sha256,
+            "id", self.root / "restored.srt", self.root / "restored.txt",
+        ))
+        self.assertEqual(outside.read_text(encoding="utf-8"), "do not overwrite")
+        self.assertTrue(planted.is_symlink())
+
     def test_write_rejects_symlinked_source_file(self):
         linked_srt = self.root / "linked.srt"
         linked_srt.symlink_to(self.srt)
