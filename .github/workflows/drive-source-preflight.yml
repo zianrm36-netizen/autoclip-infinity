@@ -44,7 +44,11 @@ jobs:
           set -euo pipefail
           REMOTE="gdrive:INPUT"
           TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
-          MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
+          LISTING="$(rclone lsf "$REMOTE" --files-only)" || {
+            echo "DRIVE_LIST_FAILED: rclone could not list Drive INPUT; inspect the preceding rclone error."
+            exit 3
+          }
+          MATCH="$(printf '%s\n' "$LISTING" | grep -Fx -- "$TARGET" || true)"
           if [[ -z "$MATCH" ]]; then
             echo "SOURCE_NOT_FOUND: exact filename is absent from Drive INPUT."
             echo "No file was downloaded, changed, or deleted."
