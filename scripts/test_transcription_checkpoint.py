@@ -27,7 +27,15 @@ class TestCheckpointPathSafety(unittest.TestCase):
             self.source_sha256, "id", self.srt, self.txt,
         )
         self.assertEqual(result.name, "job_1-abc.2")
-        self.assertTrue((result / "checkpoint.json").is_file())
+        self.assertEqual(
+            {item.name for item in result.iterdir()},
+            {"transcript.srt", "transcript.txt", "checkpoint.json"},
+        )
+        self.assertTrue(restore_transcription_checkpoint(
+            self.root / "checkpoints", "task-1", "job_1-abc.2",
+            self.source_sha256, "id", self.root / "restored.srt",
+            self.root / "restored.txt",
+        ))
 
     def test_path_traversal_job_ids_are_rejected(self):
         for job_id in ("../escape", "..", ".", "nested/job", r"nested\\job", "/tmp/escape"):
