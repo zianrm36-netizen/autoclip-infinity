@@ -136,7 +136,7 @@ async function recoverExpiredTasks(env, nowIso) {
   const expired = await env.DB.prepare(`
     SELECT id, attempt_count, max_attempts, lease_owner, lease_token
     FROM tasks
-    WHERE status = 'running' AND lease_until <= ?
+    WHERE status = 'running' AND (lease_until IS NULL OR lease_until <= ?)
     ORDER BY lease_until ASC
     LIMIT 25
   `).bind(nowIso).all();
@@ -160,7 +160,7 @@ async function recoverExpiredTasks(env, nowIso) {
     const predicate = `
       FROM tasks
       WHERE id = ? AND status = 'running'
-        AND lease_token IS ? AND lease_until <= ?
+        AND lease_token IS ? AND (lease_until IS NULL OR lease_until <= ?)
     `;
 
     statements.push(env.DB.prepare(`
@@ -190,7 +190,7 @@ async function recoverExpiredTasks(env, nowIso) {
           lease_until = NULL, heartbeat_at = NULL,
           next_retry_at = NULL
       WHERE id = ? AND status = 'running'
-        AND lease_token IS ? AND lease_until <= ?
+        AND lease_token IS ? AND (lease_until IS NULL OR lease_until <= ?)
     ` : `
       UPDATE tasks
       SET status = 'queued', error_text = ?, updated_at = ?,
@@ -198,7 +198,7 @@ async function recoverExpiredTasks(env, nowIso) {
           lease_until = NULL, heartbeat_at = NULL,
           next_retry_at = ?
       WHERE id = ? AND status = 'running'
-        AND lease_token IS ? AND lease_until <= ?
+        AND lease_token IS ? AND (lease_until IS NULL OR lease_until <= ?)
     `).bind(...(exhausted
       ? [errorText, nowIso, row.id, row.lease_token, nowIso]
       : [errorText, nowIso, retryAt, row.id, row.lease_token, nowIso]

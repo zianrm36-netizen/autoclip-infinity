@@ -71,6 +71,37 @@ async function setup(t, options = {}) {
   return { sqlite, call };
 }
 
+test("legacy running task without a lease is recovered instead of stuck forever", async (t) => {
+  const { sqlite, call } = await setup(t);
+  const created = await call("/v1/tasks", { action: "list", payload: {} });
+  assert.equal(created.status, 201);
+  const id = created.body.task.id;
+
+  sqlite.prepare(`
+    UPDATE tasks SET status = 'running', attempt_count = 0,
+      lease_owner = NULL, lease_token = NULL, lease_until = NULL,
+      heartbeat_at = NULL WHERE id = ?
+  `).run(id);
+
+  const poll = await call("/v1/agent/poll", { agent_id: "recovery-agent" });
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.task, null);
+
+  const row = sqlite.prepare(
+    "SELECT status, lease_token, lease_until, next_retry_at FROM tasks WHERE id = ?"
+  ).get(id);
+  assert.equal(row.status, "queued");
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_until, null);
+  assert.ok(Date.parse(row.next_retry_at) > Date.now());
+
+  const events = sqlite.prepare(
+    "SELECT event FROM task_recovery_logs WHERE task_id = ?"
+  ).all(id).map((item) => item.event);
+  assert.ok(events.includes("lease_expired"));
+  assert.ok(events.includes("retry_scheduled"));
+});
+
 test("claim requires a valid agent identity and returns a fencing token", async (t) => {
   const { call } = await setup(t);
 
