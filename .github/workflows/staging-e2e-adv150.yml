@@ -183,6 +183,8 @@ jobs:
 
       - name: Run one cloud process task
         if: steps.enqueue.outputs.run_processing == 'true'
+        env:
+          CLOUD_AGENT_TASK_ID: ${{ steps.enqueue.outputs.task_id }}
         run: python scripts/cloud_runner.py
 
       - name: Verify Bridge completion and remote success manifest
