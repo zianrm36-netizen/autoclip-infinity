@@ -177,7 +177,8 @@ def run_command_with_heartbeat(
                 except subprocess.TimeoutExpired:
                     continue
         except BaseException:
-            if process.poll() is None:                try:
+            if process.poll() is None:
+                try:
                     os.killpg(process.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
@@ -356,6 +357,7 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
     if (not isinstance(job_id, str) or job_id in {".", ".."}
             or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id)):
         raise ValueError("Invalid job_id")
+
     language = payload.get("language", "id")
     if not isinstance(language, str) or not re.fullmatch(r"[A-Za-z0-9_-]{2,12}", language):
         raise ValueError("Invalid language")
@@ -535,7 +537,8 @@ def verify_local_clips(
         )
         try:
             metadata = json.loads(probe.stdout)
-        except (TypeError, json.JSONDecodeError):            raise RuntimeError(f"Local QC could not parse ffprobe output: {clip.name}") from None
+        except (TypeError, json.JSONDecodeError):
+            raise RuntimeError(f"Local QC could not parse ffprobe output: {clip.name}") from None
         if not isinstance(metadata, dict):
             raise RuntimeError(f"Local QC received invalid ffprobe metadata: {clip.name}")
 
@@ -714,7 +717,8 @@ def sha256_remote_file(remote_path: str, heartbeat: Heartbeat | None = None) -> 
             raise RuntimeError(
                 f"Could not hash remote Drive file {remote_path}: {detail}"
             )
-        digest = hashlib.sha256()        downloaded.seek(0)
+        digest = hashlib.sha256()
+        downloaded.seek(0)
         for chunk in iter(lambda: downloaded.read(1024 * 1024), b""):
             digest.update(chunk)
         return digest.hexdigest()
@@ -893,7 +897,8 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
         try:
             api("POST", f"/v1/agent/tasks/{task_id}/result", {
                 "status": "succeeded", "lease_token": token, "result": result,
-            })            return True
+            })
+            return True
         except Exception as exc:
             # A response may be lost after Bridge committed the result. Check
             # server state before retrying; never convert an uploaded success
@@ -1109,6 +1114,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
             },
         )
     heartbeat.check()
+
     # Refuse to upload failed/incomplete results; only successful final outputs
     # may consume Drive storage.
     status = require_successful_pipeline(report)
