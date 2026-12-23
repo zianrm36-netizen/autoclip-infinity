@@ -18,6 +18,7 @@ if str(HARP_V3_DIR) not in sys.path:
     sys.path.insert(0, str(HARP_V3_DIR))
 
 from srt_parser import parse_srt  # noqa: E402
+from quality_gate import validate_candidates  # noqa: E402
 from story_analyzer import (  # noqa: E402
     HARP_RULES,
     analyze_segments,
@@ -26,7 +27,7 @@ from story_analyzer import (  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
 
-ANALYZER_VERSION = "3.2"
+ANALYZER_VERSION = "3.3"
 DEFAULT_JOB_ID = "PIPELINE-001"
 
 
@@ -49,8 +50,10 @@ def build_story_report(
     candidates: list[dict[str, Any]],
     sequences: list[dict[str, Any]],
     source_name: str,
+    rejected_candidates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build story analyzer report (mirrors story_analyzer.main() output)."""
+    rejected_candidates = rejected_candidates or []
     summary = {
         category: sum(1 for c in candidates if c["category"] == category)
         for category in HARP_RULES
@@ -60,6 +63,14 @@ def build_story_report(
         "source": source_name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
+        "quality_gate": {
+            "status": "applied",
+            "accepted": len(candidates),
+            "rejected": len(rejected_candidates),
+            "max_candidate_duration_seconds": 90,
+            "max_same_category_overlap_ratio": 0.30,
+        },
+        "rejected_candidates": rejected_candidates,
         "sequence_count": len(sequences),
         "method": (
             "Indonesian contextual lexical heuristics, "
@@ -198,6 +209,10 @@ def run_pipeline(
     else:
         try:
             candidates = analyze_segments(segments)
+            source_duration = max(segment["end"] for segment in segments)
+            candidates, rejected_candidates = validate_candidates(
+                candidates, source_duration
+            )
             sequences = build_story_sequences(candidates)
         except Exception as exc:
             report["status"] = "failed"
@@ -206,7 +221,8 @@ def run_pipeline(
             return report
 
         story_report = build_story_report(
-            segments, candidates, sequences, transcript_srt_path.name
+            segments, candidates, sequences, transcript_srt_path.name,
+            rejected_candidates=rejected_candidates,
         )
         report["harp_checkpoint_restored"] = False
         if harp_checkpoint_path is not None and checkpoint_identity is not None:
