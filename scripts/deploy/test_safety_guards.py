@@ -63,6 +63,11 @@ class TaskSnapshotTests(unittest.TestCase):
             with self.subTest(status=status), self.assertRaisesRegex(ValueError, "queued/running"):
                 validate_task_snapshot({"tasks": [{"status": status}]})
 
+    def test_missing_or_unknown_status_rejected(self):
+        for task in ({}, {"status": None}, {"status": "pending"}, {"status": "cancelled"}):
+            with self.subTest(task=task), self.assertRaisesRegex(ValueError, "missing or unknown status"):
+                validate_task_snapshot({"tasks": [task]})
+
 
 if __name__ == "__main__":
     unittest.main()
