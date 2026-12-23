@@ -61,9 +61,17 @@ def write_transcription_checkpoint(
     target = root / job_id
     if target.is_symlink():
         raise ValueError("Checkpoint target must not be a symlink")
-    target.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        if not target.is_dir() or any(target.iterdir()):
+            raise FileExistsError(f"Checkpoint already exists for job {job_id}")
+        target.rmdir()
+
+    # Build a complete directory away from the published path, then expose it
+    # with one same-filesystem rename so interrupted writes cannot leave a
+    # partially populated checkpoint that blocks later retries.
     with tempfile.TemporaryDirectory(prefix=".checkpoint-", dir=root) as temporary:
-        staging = Path(temporary)
+        staging = Path(temporary) / "published"
+        staging.mkdir()
         shutil.copyfile(srt_path, staging / "transcript.srt")
         shutil.copyfile(txt_path, staging / "transcript.txt")
         metadata = {
@@ -85,14 +93,10 @@ def write_transcription_checkpoint(
             },
         }
         (staging / "checkpoint.json").write_text(
-            json.dumps(metadata, sort_keys=True, indent=2) + "\n",
+            json.dumps(metadata, sort_keys=True, indent=2) + "\\n",
             encoding="utf-8",
         )
-        # Never overwrite a checkpoint directory from another attempt.
-        if target.exists() and any(target.iterdir()):
-            raise FileExistsError(f"Checkpoint already exists for job {job_id}")
-        for name in ("transcript.srt", "transcript.txt", "checkpoint.json"):
-            os.replace(staging / name, target / name)
+        os.replace(staging, target)
     return target
 
 
