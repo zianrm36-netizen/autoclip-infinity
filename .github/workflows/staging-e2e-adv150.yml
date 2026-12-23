@@ -1,9 +1,28 @@
-name: AUTOCLIP Staging E2E - ADV 150
+name: AUTOCLIP Staging E2E - Generic Video
 
 on:
   # E2E creates a real staging task and may write final clips to Drive.
   # It must never run from a push; manual dispatch only.
   workflow_dispatch:
+    inputs:
+      video_file:
+        description: "Exact video filename inside the dedicated Drive INPUT folder"
+        required: true
+        type: string
+      job_id:
+        description: "Unique output job ID; never reuse an existing OUTPUT folder"
+        required: true
+        type: string
+      confirm_processing:
+        description: "Approve downloading and processing this real source video"
+        required: true
+        default: false
+        type: boolean
+      confirm_drive_upload:
+        description: "Approve writing generated clips and reports to Drive OUTPUT"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -14,7 +33,7 @@ concurrency:
 
 jobs:
   staging-e2e:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true && inputs.confirm_drive_upload == true
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -25,8 +44,8 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       CLOUD_AGENT_ID: github-actions-staging-e2e
-      TEST_VIDEO: RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov
-      TEST_JOB_ID: E2E-ADV150-MANIFEST-001
+      TEST_VIDEO: ${{ inputs.video_file }}
+      TEST_JOB_ID: ${{ inputs.job_id }}
 
     steps:
       - name: Checkout staging code
@@ -70,6 +89,15 @@ jobs:
           secret = os.environ["BRIDGE_SHARED_SECRET"]
           video = os.environ["TEST_VIDEO"]
           job_id = os.environ["TEST_JOB_ID"]
+          from pathlib import PurePosixPath
+          if (not video or PurePosixPath(video).name != video or video in (".", "..")
+                  or PurePosixPath(video).suffix.lower() not in {
+                      ".mp4", ".mov", ".m4v", ".mkv", ".webm",
+                      ".avi", ".mpeg", ".mpg", ".3gp", ".ts",
+                  }):
+              raise SystemExit("video_file must be a supported video filename directly inside Drive INPUT.")
+          if not __import__("re").fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id):
+              raise SystemExit("job_id must be a unique safe identifier (1-100 characters).")
           headers = {
               "Authorization": "Bearer " + secret,
               "Content-Type": "application/json",
@@ -342,7 +370,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: autoclip-staging-e2e-adv150-${{ github.run_id }}
+          name: autoclip-staging-e2e-${{ github.run_id }}
           path: cloud-runner-work/out/
           if-no-files-found: ignore
           retention-days: 3
