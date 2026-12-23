@@ -160,6 +160,7 @@ test("explicit retryable failure requeues task with bounded backoff", async (t) 
   ).get(createdBody.task.id);
   assert.equal(log.event, "retry_scheduled");
   assert.equal(log.attempt_count, 1);
+  assert.equal(log.lease_owner, "retry-test");
 });
 
 test("retryable failure becomes terminal when max attempts are exhausted", async (t) => {
