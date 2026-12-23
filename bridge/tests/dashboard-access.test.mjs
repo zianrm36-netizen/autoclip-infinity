@@ -175,7 +175,7 @@ test("Access-protected task history and detail expose retry metadata only", asyn
 test("Access-protected task detail rejects malformed and unknown identifiers", async (t) => {
   const { pair, env } = await setup(t);
   const jwt = await token(pair, env);
-  const malformed = await worker.fetch(request("/v1/dashboard/tasks/a%2Fb", jwt), env);
+  const malformed = await worker.fetch(request("/v1/dashboard/tasks/a/b", jwt), env);
   assert.equal(malformed.status, 400);
   const missing = await worker.fetch(request("/v1/dashboard/tasks/not-found", jwt), env);
   assert.equal(missing.status, 404);
