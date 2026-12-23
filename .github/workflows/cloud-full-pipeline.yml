@@ -17,12 +17,23 @@ on:
         required: true
         default: "id"
         type: string
+      confirm_processing:
+        description: "Explicitly approve downloading and processing this real video"
+        required: true
+        default: false
+        type: boolean
+      confirm_drive_upload:
+        description: "Separately approve writing generated output to Google Drive"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
   full-pipeline:
+    if: inputs.confirm_processing == true
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
@@ -60,6 +71,34 @@ jobs:
           printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
           rclone listremotes
+
+      - name: Validate job and source before processing
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          VIDEO_FILE: ${{ inputs.video_file }}
+          CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to process."
+            exit 1
+          fi
+          if [[ -z "$VIDEO_FILE" || "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" || "$VIDEO_FILE" == "." || "$VIDEO_FILE" == ".." ]]; then
+            echo "Only an exact source filename is allowed."
+            exit 1
+          fi
+          if ! rclone lsf "gdrive:AUTOCLIP_INFINITY/INPUT" --files-only | grep -Fx -- "$VIDEO_FILE" >/dev/null; then
+            echo "Exact source file not found in INPUT; refusing to select another file."
+            exit 1
+          fi
+          if [[ "$CONFIRM_DRIVE_UPLOAD" == "true" ]]; then
+            OUTPUT_DIRS="$(rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only)"
+            if printf '%s\\n' "$OUTPUT_DIRS" | grep -Fx -- "$JOB_ID/" >/dev/null; then
+              echo "Output job directory already exists; refusing to overwrite it."
+              exit 1
+            fi
+          fi
 
       - name: Download source video
         env:
@@ -196,22 +235,39 @@ jobs:
           print("Fallback reason:", report.get("fallback_reason"))
           PY
 
-      - name: Upload PIPELINE output to Google Drive
-        env:
-          JOB_ID: ${{ inputs.job_id }}
-        run: |
-          set -euo pipefail
-          SAFE_ID="$(printf '%s' "$JOB_ID" | tr -cd 'A-Za-z0-9._-')"
-          test -n "$SAFE_ID"
-          DEST="gdrive:AUTOCLIP_INFINITY/OUTPUT/$SAFE_ID/PIPELINE"
-          rclone copy out/PIPELINE "$DEST" --stats 10s
-          echo "Uploaded files:"
-          rclone lsf "$DEST" --recursive
-
-      - name: Save cloud artifacts
+      - name: Save cloud artifacts before optional Drive upload
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: autoclip-full-pipeline-result
           path: out/PIPELINE/
+          if-no-files-found: warn
           retention-days: 7
+
+      - name: Upload PIPELINE output to Google Drive
+        if: inputs.confirm_drive_upload == true
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to upload."
+            exit 1
+          fi
+          DEST="gdrive:AUTOCLIP_INFINITY/OUTPUT/$JOB_ID/PIPELINE"
+          OUTPUT_DIRS="$(rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only)"
+          if printf '%s\\n' "$OUTPUT_DIRS" | grep -Fx -- "$JOB_ID/" >/dev/null; then
+            echo "Output job directory already exists; refusing to overwrite it."
+            exit 1
+          fi
+          UPLOAD_BYTES="$(du -sb out/PIPELINE | cut -f1)"
+          FREE_BYTES="$(rclone about gdrive: --json | python -c 'import json,sys; d=json.load(sys.stdin); print(int(d["free"]))')"
+          REQUIRED_BYTES=$((UPLOAD_BYTES + 268435456))
+          if (( FREE_BYTES < REQUIRED_BYTES )); then
+            echo "Insufficient Drive space; refusing upload (free=$FREE_BYTES required=$REQUIRED_BYTES)."
+            exit 1
+          fi
+          rclone copy out/PIPELINE "$DEST" --stats 10s
+          echo "Uploaded files:"
+          rclone lsf "$DEST" --recursive
+
