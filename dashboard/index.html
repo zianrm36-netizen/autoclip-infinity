@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#10131c">
+  <title>AUTOCLIP INFINITY — Dashboard</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0c0f17;--panel:#151a26;--panel2:#1b2231;--line:#283144;--text:#eef2fb;--muted:#96a2b8;--accent:#8b9cff;--good:#51d6a0;--warn:#f2c46d;--bad:#ff818b}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 85% -15%,#28345b 0,transparent 38%),var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+    button,input{font:inherit}a{color:inherit;text-decoration:none}.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}
+    aside{border-right:1px solid var(--line);padding:25px 17px;background:#10141eaa}.brand{font-weight:800;letter-spacing:.04em;font-size:16px;display:flex;gap:10px;align-items:center}.logo{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,#8193ff,#a78bfa);display:grid;place-items:center;color:#0b1020;font-weight:900}
+    .subbrand{color:var(--muted);font-size:11px;margin:3px 0 34px 44px;letter-spacing:.14em}.nav-label{color:#69758d;font-size:10px;font-weight:700;letter-spacing:.16em;margin:22px 10px 8px}.nav a{display:flex;gap:11px;padding:11px 12px;border-radius:10px;color:var(--muted);margin:3px 0}.nav a.active,.nav a:hover{background:#252d42;color:var(--text)}.nav .ico{width:19px;text-align:center}
+    .side-note{margin-top:35px;padding:13px;border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:12px}.side-note strong{display:block;color:var(--text);margin-bottom:4px}
+    main{padding:28px clamp(16px,4vw,48px);max-width:1500px;width:100%;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}.eyebrow{color:var(--accent);font-size:11px;letter-spacing:.16em;font-weight:800}.top h1{font-size:clamp(25px,4vw,34px);margin:4px 0}.muted{color:var(--muted)}.top-right{display:flex;gap:10px;align-items:center}.pill{border:1px solid #65502a;color:var(--warn);background:#382c1b66;border-radius:999px;padding:7px 11px;font-size:11px;font-weight:700}
+    .button{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:10px;padding:10px 14px;cursor:pointer}.button.primary{background:var(--accent);border-color:var(--accent);color:#0d1220;font-weight:800}.button:disabled{opacity:.45;cursor:not-allowed}
+    .banner{display:flex;gap:12px;align-items:flex-start;padding:15px 17px;border:1px solid #66522c;background:#2b251a99;border-radius:14px;margin-bottom:22px}.banner .symbol{font-size:20px}.banner strong{display:block;margin-bottom:2px}.banner p{margin:0;color:#c8bda5;font-size:13px}
+    .grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.card{background:linear-gradient(145deg,#1a2030,#131824);border:1px solid var(--line);border-radius:15px;padding:17px;min-width:0}.metric-label{color:var(--muted);font-size:12px}.metric{font-size:30px;font-weight:800;margin:8px 0 2px}.metric-foot{font-size:11px;color:var(--muted)}.section{margin-top:26px}.section-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:12px}.section h2{font-size:17px;margin:0}.section-head small{color:var(--muted)}
+    .content-grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(250px,1fr);gap:14px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;min-width:520px}th,td{text-align:left;padding:13px 10px;border-bottom:1px solid var(--line);font-size:12px}th{color:var(--muted);font-weight:600}td:first-child{font-weight:700}.status{display:inline-flex;align-items:center;gap:6px;border-radius:99px;padding:4px 8px;font-size:10px;font-weight:700;background:#263044;color:#bdc9df}.status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}.status.ok{color:var(--good);background:#15352d}.status.wait{color:var(--warn);background:#382f1d}.status.fail{color:var(--bad);background:#3c222b}
+    .steps{display:grid;gap:12px}.step{display:flex;gap:11px;align-items:center}.step-no{width:27px;height:27px;border-radius:9px;background:#252e45;color:#b9c5ff;display:grid;place-items:center;font-size:11px;font-weight:800}.step strong{font-size:12px;display:block}.step small{color:var(--muted);font-size:11px}.step-line{height:1px;background:var(--line);margin-left:13px}
+    .actions{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.action{padding:15px;border:1px solid var(--line);background:var(--panel);border-radius:13px}.action strong{display:block;margin:7px 0 3px;font-size:13px}.action p{margin:0;color:var(--muted);font-size:11px}.action .button{margin-top:13px;width:100%;font-size:12px}
+    footer{color:#68748b;font-size:11px;text-align:center;padding:30px 0 10px}
+    @media(max-width:900px){.shell{grid-template-columns:1fr}aside{padding:12px 16px;border-right:0;border-bottom:1px solid var(--line)}.subbrand{margin:2px 0 8px 44px}.nav{display:flex;gap:4px;overflow:auto}.nav-label,.side-note{display:none}.nav a{white-space:nowrap;padding:8px 10px;font-size:12px}.nav a .ico{display:none}main{padding-top:20px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.content-grid{grid-template-columns:1fr}}
+    @media(max-width:520px){.top{align-items:flex-start;flex-direction:column}.top-right{width:100%;justify-content:space-between}.actions{grid-template-columns:1fr}.metric{font-size:26px}.card{padding:14px}.banner{padding:12px}}
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <div class="brand"><span class="logo">∞</span><span>AUTOCLIP INFINITY</span></div>
+    <div class="subbrand">CLOUD CREATOR SUITE</div>
+    <div class="nav-label">WORKSPACE</div>
+    <nav class="nav" aria-label="Navigasi utama">
+      <a class="active" href="#overview"><span class="ico">▦</span>Overview</a>
+      <a href="#jobs"><span class="ico">◷</span>Jobs</a>
+      <a href="#pipeline"><span class="ico">⌁</span>Pipeline</a>
+      <a href="#system"><span class="ico">◈</span>System</a>
+    </nav>
+    <div class="side-note"><strong>Cloud-first mode</strong>Semua proses berat dirancang berjalan di cloud. HP hanya menjadi layar kontrol.</div>
+  </aside>
+  <main id="overview">
+    <header class="top">
+      <div><div class="eyebrow">CONTROL CENTER / STAGING</div><h1>Dashboard</h1><div class="muted">Pantau pipeline dan pekerjaan AUTOCLIP dalam satu tempat.</div></div>
+      <div class="top-right"><span class="pill">● PREVIEW MODE</span><button class="button" id="refresh">↻ Refresh</button></div>
+    </header>
+    <section class="banner" role="status">
+      <div class="symbol">ⓘ</div><div><strong>Dashboard tahap awal — data simulasi</strong><p>Tampilan ini belum terhubung ke Bridge API atau Google Drive. Tidak ada job nyata yang dijalankan. Koneksi backend dan kontrol aman akan dibangun setelah UI dasar.</p></div>
+    </section>
+    <section class="grid" aria-label="Ringkasan pekerjaan">
+      <article class="card"><div class="metric-label">Total jobs</div><div class="metric">12</div><div class="metric-foot">Data contoh dashboard</div></article>
+      <article class="card"><div class="metric-label">Berhasil</div><div class="metric">8</div><div class="metric-foot">Status simulasi</div></article>
+      <article class="card"><div class="metric-label">Dalam antrean</div><div class="metric">2</div><div class="metric-foot">Status simulasi</div></article>
+      <article class="card"><div class="metric-label">Perlu perhatian</div><div class="metric">1</div><div class="metric-foot">Status simulasi</div></article>
+    </section>
+    <section class="section" id="jobs">
+      <div class="section-head"><h2>Recent jobs</h2><small>Contoh tampilan · bukan data live</small></div>
+      <div class="card table-wrap">
+        <table><thead><tr><th>JOB ID</th><th>SUMBER</th><th>STATUS</th><th>UPDATED</th></tr></thead>
+          <tbody>
+            <tr><td>ADV150-DEMO-01</td><td>sample_adv.mp4</td><td><span class="status ok">Succeeded</span></td><td>Hari ini</td></tr>
+            <tr><td>CLIP-DEMO-02</td><td>podcast_sample.mp4</td><td><span class="status wait">Queued</span></td><td>Hari ini</td></tr>
+            <tr><td>RESTORE-DEMO-03</td><td>restoration_sample.mp4</td><td><span class="status fail">Failed</span></td><td>Kemarin</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    <section class="section content-grid" id="pipeline">
+      <div><div class="section-head"><h2>Pipeline stages</h2><small>Rencana alur cloud</small></div>
+        <div class="card steps">
+          <div class="step"><span class="step-no">01</span><div><strong>Source validation</strong><small>Validasi file sumber dan ruang kerja</small></div></div><div class="step-line"></div>
+          <div class="step"><span class="step-no">02</span><div><strong>Whisper transcription</strong><small>Audio → transkrip dan timestamp</small></div></div><div class="step-line"></div>
+          <div class="step"><span class="step-no">03</span><div><strong>HARP story analysis</strong><small>Hook · Attention · Reveal · Payoff</small></div></div><div class="step-line"></div>
+          <div class="step"><span class="step-no">04</span><div><strong>AI verification</strong><small>Router, failover, dan fallback heuristik</small></div></div><div class="step-line"></div>
+          <div class="step"><span class="step-no">05</span><div><strong>Render & quality check</strong><small>Validasi MP4 sebelum hasil dipublikasikan</small></div></div>
+          <div class="step"><span class="step-no">06</span><div><strong>Output delivery</strong><small>Artifact dan Drive hanya dengan persetujuan</small></div></div>
+        </div>
+      </div>
+      <div id="system"><div class="section-head"><h2>Quick actions</h2><small>Belum aktif</small></div>
+        <div class="actions" style="grid-template-columns:1fr">
+          <article class="action"><span>＋</span><strong>New processing job</strong><p>Form job dan konfirmasi proses akan dihubungkan ke workflow.</p><button class="button" disabled>Coming next phase</button></article>
+          <article class="action"><span>▤</span><strong>Browse outputs</strong><p>Daftar hasil dan tautan unduhan dari storage.</p><button class="button" disabled>Coming next phase</button></article>
+          <article class="action"><span>⚙</span><strong>System health</strong><p>Status Bridge, queue, AI Router, dan runner.</p><button class="button" disabled>Coming next phase</button></article>
+        </div>
+      </div>
+    </section>
+    <footer>AUTOCLIP INFINITY · Cloud-first · Staging preview · No phone-side runtime required</footer>
+  </main>
+</div>
+<script>
+  document.getElementById("refresh").addEventListener("click", () => {
+    const button = document.getElementById("refresh");
+    button.textContent = "✓ Preview refreshed";
+    window.setTimeout(() => { button.textContent = "↻ Refresh"; }, 1200);
+  });
+</script>
+</body>
+</html>
