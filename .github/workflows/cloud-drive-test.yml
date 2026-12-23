@@ -39,7 +39,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          REMOTE="gdrive:/INPUT"
+          REMOTE="gdrive:INPUT"
 
           SOURCE_FILE="$(
             rclone lsf "$REMOTE" --files-only |
