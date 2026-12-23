@@ -92,6 +92,7 @@ def run_pipeline(
     max_clips: int = 5,
     min_confidence: int = 7,
     checkpoint_dir: Path | str | None = None,
+    checkpoint_restore_dir: Path | str | None = None,
     checkpoint_identity: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run full pipeline: analyze -> verify (optional) -> render.
@@ -161,11 +162,16 @@ def run_pipeline(
     if checkpoint_dir is not None and checkpoint_identity is not None:
         from scripts.pipeline.stage_checkpoint import load_harp_checkpoint
         harp_checkpoint_path = Path(checkpoint_dir) / "harp_analysis.json"
+        restore_harp_path = (
+            Path(checkpoint_restore_dir) / "harp_analysis.json"
+            if checkpoint_restore_dir is not None
+            else harp_checkpoint_path
+        )
         transcript_sha256 = hashlib.sha256(
             transcript_srt_path.read_bytes()
         ).hexdigest()
         cached_harp = load_harp_checkpoint(
-            harp_checkpoint_path,
+            restore_harp_path,
             task_id=checkpoint_identity["task_id"],
             job_id=job_id,
             source_sha256=checkpoint_identity["source_sha256"],
