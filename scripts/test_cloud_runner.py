@@ -219,7 +219,8 @@ class FailureReportRecoveryTests(unittest.TestCase):
 
         with patch("scripts.cloud_runner.api", side_effect=api_side_effect):
             with patch("scripts.cloud_runner.time.sleep"):
-                self.assertFalse(report_failure_with_retry(                    "task-1", "lease-token", "RuntimeError: simulated failure", retries=2
+                self.assertFalse(report_failure_with_retry(
+                    "task-1", "lease-token", "RuntimeError: simulated failure", retries=2
                 ))
 
 
@@ -439,6 +440,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
             "ai_verified": True,
             "files": [{"path": "clips/clip.mp4", "size": 4, "sha256": "b" * 64}],
         }
+
     def _run_result(self, value):
         return type("Result", (), {"stdout": value, "stderr": ""})()
 
@@ -657,7 +659,8 @@ class RemoteOutputCollisionTests(unittest.TestCase):
     def test_detects_existing_drive_output_job_id(self):
         from scripts.cloud_runner import remote_output_exists
         with patch("scripts.cloud_runner.subprocess.run") as run:
-            run.side_effect = [                type("Result", (), {"stdout": "INPUT/\nOUTPUT/\n"})(),
+            run.side_effect = [
+                type("Result", (), {"stdout": "INPUT/\nOUTPUT/\n"})(),
                 type("Result", (), {"stdout": "existing-job/\nother-job/\n"})(),
             ]
             self.assertTrue(remote_output_exists("existing-job"))
@@ -876,7 +879,8 @@ class CloudRunnerPayloadTests(unittest.TestCase):
             ("source video.mp4", "task-123", "id", 3),
         )
 
-    def test_rejects_path_traversal_and_urls(self):        for value in ("../secret.mp4", "..", "folder/video.mp4", r"..\\secret.mp4", "https://example/video.mp4"):
+    def test_rejects_path_traversal_and_urls(self):
+        for value in ("../secret.mp4", "..", "folder/video.mp4", r"..\\secret.mp4", "https://example/video.mp4"):
             with self.subTest(value=value):
                 with self.assertRaises(ValueError):
                     validate_task_payload({"id": "task-1", "payload": {"video": value}})
@@ -1095,7 +1099,8 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
             / ".github" / "workflows" / "cloud-agent-runner.yml"
         ).read_text(encoding="utf-8")
         install = workflow.index("name: Install rclone for cloud Drive preflight")
-        configure = workflow.index("name: Configure Google Drive for the cloud worker")        claim = workflow.index("name: Run one Bridge process task if explicitly enabled")
+        configure = workflow.index("name: Configure Google Drive for the cloud worker")
+        claim = workflow.index("name: Run one Bridge process task if explicitly enabled")
         self.assertLess(install, configure)
         self.assertLess(configure, claim)
         install_block = workflow[install:configure]
