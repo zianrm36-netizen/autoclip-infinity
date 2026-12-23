@@ -919,7 +919,29 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
     return False
 
 
-def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3) -> bool:
+def is_retryable_failure(exc: Exception) -> bool:
+    """Retry only failures that are plausibly transient; keep invalid input terminal."""
+    if isinstance(exc, (TimeoutError, ConnectionError, urllib.error.URLError, subprocess.TimeoutExpired)):
+        return True
+    if isinstance(exc, FileNotFoundError):
+        return False
+    if isinstance(exc, OSError):
+        return True
+    if isinstance(exc, subprocess.CalledProcessError):
+        detail = " ".join(
+            str(value or "") for value in (exc.stdout, exc.stderr, exc.output)
+        ).lower()
+        transient_markers = (
+            "timed out", "timeout", "temporarily unavailable",
+            "connection reset", "connection refused", "network is unreachable",
+            "name or service not known", "could not resolve host",
+            "failed to connect", "tls handshake",
+        )
+        return any(marker in detail for marker in transient_markers)
+    return False
+
+
+def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3, retryable: bool = False) -> bool:
     """Retry a failed-task report and reconcile lost acknowledgements via Bridge status."""
     if retries < 1:
         raise ValueError("retries must be at least 1")
@@ -928,14 +950,16 @@ def report_failure_with_retry(task_id: str, token: str, message: str, retries: i
         try:
             api("POST", f"/v1/agent/tasks/{task_id}/result", {
                 "status": "failed", "lease_token": token, "error": message,
+                "retryable": retryable,
             })
             return True
         except Exception as exc:
             # The Bridge may have committed the failure before its response was lost.
             try:
                 current = api("GET", f"/v1/tasks/{task_id}")
-                if current.get("task", {}).get("status") == "failed":
-                    print("Task failure confirmed by Bridge status after uncertain response.", flush=True)
+                accepted_statuses = {"failed", "queued"} if retryable else {"failed"}
+                if current.get("task", {}).get("status") in accepted_statuses:
+                    print("Task failure/retry disposition confirmed by Bridge status after uncertain response.", flush=True)
                     return True
             except Exception as status_exc:
                 print(
@@ -1141,7 +1165,8 @@ def main() -> int:
             print("Lease lost while handling failure; no result submitted.", file=sys.stderr)
             return 2
         message = f"{type(exc).__name__}: {exc}"[:300]
-        if not report_failure_with_retry(task_id, token, message):
+        retryable = is_retryable_failure(exc)
+        if not report_failure_with_retry(task_id, token, message, retryable=retryable):
             print(
                 "TASK FAILED LOCALLY, BUT BRIDGE FAILURE ACKNOWLEDGEMENT IS UNKNOWN; "
                 "leaving lease recovery to Bridge.",
