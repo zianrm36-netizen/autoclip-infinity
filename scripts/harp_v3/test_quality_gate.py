@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Tests for the HARP deterministic candidate quality gate."""
+import sys
 import unittest
+from pathlib import Path
+
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(THIS_DIR))
 
 from quality_gate import validate_candidates
 
@@ -62,6 +68,11 @@ class TestQualityGate(unittest.TestCase):
         )
         self.assertEqual(accepted, [])
         self.assertEqual(rejected[0]["reason"], "duration_exceeds_limit")
+
+    def test_handles_non_object_candidate(self):
+        accepted, rejected = validate_candidates([None, candidate()], 120)
+        self.assertEqual(accepted, [candidate()])
+        self.assertEqual(rejected[0]["reason"], "candidate_not_object")
 
     def test_rejects_invalid_source_duration(self):
         for duration in (0, -1, float("nan"), float("inf")):
