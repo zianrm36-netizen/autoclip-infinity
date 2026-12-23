@@ -922,9 +922,14 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
             Path(__file__).resolve().parents[1]
             / ".github" / "workflows" / "cloud-agent-runner.yml"
         ).read_text(encoding="utf-8")
+        install = workflow.index("name: Install rclone for cloud Drive preflight")
         configure = workflow.index("name: Configure Google Drive for the cloud worker")
         claim = workflow.index("name: Run one Bridge process task if explicitly enabled")
+        self.assertLess(install, configure)
         self.assertLess(configure, claim)
+        install_block = workflow[install:configure]
+        self.assertIn("apt-get install -y rclone", install_block)
+        self.assertIn("command -v rclone", install_block)
         configure_block = workflow[configure:claim]
         self.assertIn("secrets.RCLONE_CONFIG_CONTENT", configure_block)
         self.assertIn('if [[ -z "${RCLONE_CONFIG_CONTENT:-}" ]]', configure_block)
