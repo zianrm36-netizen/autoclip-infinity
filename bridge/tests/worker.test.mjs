@@ -466,4 +466,74 @@ test("agent poll rejects invalid action capability filters", async (t) => {
   assert.equal(count, 1);
 });
 
+test("agent poll can claim only the requested task ID", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const first = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "older-task.mp4" },
+    }),
+    env
+  );
+  const second = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "target-task.mp4" },
+    }),
+    env
+  );
+  const firstBody = await first.json();
+  const secondBody = await second.json();
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+
+  const response = await worker.fetch(
+    request("/v1/agent/poll", "POST", {
+      agent_id: "staging-e2e",
+      actions: ["process"],
+      task_id: secondBody.task.id,
+    }),
+    env
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.task.id, secondBody.task.id);
+  assert.equal(body.task.payload.video, "target-task.mp4");
+
+  const firstStatus = sqlite.prepare(
+    "SELECT status FROM tasks WHERE id = ?"
+  ).get(firstBody.task.id).status;
+  assert.equal(firstStatus, "queued");
+});
+
+test("agent poll rejects malformed targeted task IDs without claiming work", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "stay-queued.mp4" },
+    }),
+    env
+  );
+
+  const response = await worker.fetch(
+    request("/v1/agent/poll", "POST", {
+      agent_id: "staging-e2e",
+      actions: ["process"],
+      task_id: "not-a-uuid",
+    }),
+    env
+  );
+  const body = await response.json();
+  assert.equal(response.status, 400);
+  assert.equal(body.error, "invalid_agent_task_id");
+  assert.equal(sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM tasks WHERE status = 'queued'"
+  ).get().total, 1);
+});
+
 console.log("Bridge test harness: SQLite in-memory D1 adapter");
