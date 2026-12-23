@@ -89,7 +89,7 @@ jobs:
           } 2>&1 | tee cloud-runner-work/reports/drive-preflight.log
 
       - name: Run one Bridge process task if explicitly enabled
-        if: github.event_name == 'workflow_dispatch' && inputs.run_queue == true
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true
         env:
           BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
           BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
@@ -107,8 +107,8 @@ jobs:
           python scripts/cloud_runner.py
 
       - name: Report that queue polling was intentionally skipped
-        if: github.event_name != 'workflow_dispatch' || inputs.run_queue != true
-        run: echo "Queue polling skipped; explicit workflow_dispatch run_queue=true is required."
+        if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/cloud-agent-integration-staging' || inputs.run_queue != true
+        run: echo "Queue polling skipped; only a manual workflow_dispatch from cloud-agent-integration-staging with run_queue=true may claim a task."
 
       - name: Preserve runner logs and reports
         if: always()
