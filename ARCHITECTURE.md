@@ -24,7 +24,7 @@ Cloud-operated architecture (no Android/Termux runtime dependency):
 **Design principles:**
 1. **Cloud operation = default** — trigger and monitor the supported workflow from GitHub Actions; no Termux or Android background process is required
 2. **Cloud = all compute** — GitHub Actions runner executes all ffmpeg/python work
-3. **Drive = storage bridge** — INPUT (source videos) and OUTPUT (results) in `gdrive:AUTOCLIP_INFINITY/`
+3. **Drive = storage bridge** — INPUT (source videos) and OUTPUT (results) in `gdrive:/`
 4. **Free AI only** — 3 providers (Groq, Gemini, OpenRouter) with automatic failover
 5. **Graceful degradation** — every AI call has a heuristic fallback
 
@@ -48,7 +48,7 @@ Cloud-operated architecture (no Android/Termux runtime dependency):
 
 ## Output Structure
 
-    gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/
+    gdrive:/OUTPUT/{job_id}/PIPELINE/
     ├── transcript.srt              # Whisper output (subtitle file)
     ├── transcript.txt              # Plain text transcript
     ├── whisper_report.json         # Whisper metadata (language, segments)
@@ -201,7 +201,7 @@ ffmpeg clip cutting:
 **Optional local CLI config (only when choosing to use the CLI):**
 - `GITHUB_TOKEN` (required) — PAT with `workflow` scope
 - `GITHUB_REPO` — default `zianrm36-netizen/autoclip-infinity`
-- `DRIVE_REMOTE` — default `gdrive:AUTOCLIP_INFINITY`
+- `DRIVE_REMOTE` — default `gdrive:`
 
 ## Configuration Summary
 
@@ -212,7 +212,7 @@ ffmpeg clip cutting:
 | `OPENROUTER_API_KEY` | Local + Cloud | — | OpenRouter fallback 2 |
 | `GITHUB_TOKEN` | Optional local CLI | — | Trigger workflows from a computer |
 | `GITHUB_REPO` | Optional local CLI | `zianrm36-netizen/autoclip-infinity` | Repo target |
-| `DRIVE_REMOTE` | Optional local CLI | `gdrive:AUTOCLIP_INFINITY` | Drive remote |
+| `DRIVE_REMOTE` | Optional local CLI | `gdrive:` | Drive remote |
 | `AI_ROUTER_ORDER` | Router | `groq,gemini,openrouter` | Provider chain |
 | `AI_ROUTER_MAX_RETRIES` | Router | `1` | Retries per provider |
 | `AI_ROUTER_TIMEOUT_S` | Router | `20` | HTTP timeout |
