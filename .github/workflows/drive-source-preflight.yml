@@ -31,12 +31,13 @@ jobs:
           chmod 700 "$HOME/.config/rclone"
           printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
+          python scripts/verify_drive_root.py
 
       - name: Verify exact source filename (read-only)
         shell: bash
         run: |
           set -euo pipefail
-          REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
+          REMOTE="gdrive:/INPUT"
           TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
           MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
           if [[ -z "$MATCH" ]]; then
