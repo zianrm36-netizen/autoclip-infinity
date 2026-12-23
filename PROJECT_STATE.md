@@ -2,7 +2,7 @@
 
 **Status date:** 2026-12-23  
 **Latest integration verification (2026-12-23):**
-- Active staging head before this documentation sync: `dd434c9e67bb4d825763e7c6c40eaf0ba4102ab1` (staging safety guard refactor; CI status pending).
+- Latest staging safety code commit: `e44bd9681b32914244be133d2bd12551c6948f96` (unknown/missing task statuses now fail closed; Bridge CI run #170 pending at last check).
 - Bridge Tests on staging safety commit `dd434c9e67bb4d825763e7c6c40eaf0ba4102ab1`: PASS (run [#165](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51239063823)); includes the 12 staging D1 inventory/task-snapshot guard tests and all existing Bridge/Recovery/Agent suites.
 - Pipeline Tests on this head: PASS (run #9).
 - Cloud Runner validation and report-artifact fix were verified on commit `6114cf801a0b20163217e1a39435bd6f913886f7`; queue polling was skipped.
@@ -13,6 +13,7 @@
 - Earlier workflow/documentation-only commits had no matching CI run; the later staging safety changes were covered by Bridge Tests run #165.
 - Staging deploy now validates Cloudflare D1 inventory through a tested helper: unsuccessful/malformed responses, full 100-item pages, duplicate target names, and missing UUIDs fail closed. A genuinely absent database is the only case that permits creation.
 - Staging E2E queue preflight now uses the same tested safety module and rejects malformed snapshots, the 100-item cap, and queued/running work.
+- Queue snapshot validation now accepts only Worker-defined task statuses (`queued`, `running`, `succeeded`, `failed`); missing or unknown statuses fail closed. Added regression coverage for absent, null, and unknown statuses. CI run #169 for the intermediate helper commit was cancelled by the subsequent push; run #170 for the test commit was queued at last check.
 - Added 12 regression tests for D1 inventory and task snapshot guards. Local isolated test execution passed 12/12; GitHub Actions Bridge Tests run #165 passed, including the new safety guard suite. No deployment, migration, queue enqueue, or video processing was run.
 
 **Active branch:** `cloud-agent-integration-staging`  
