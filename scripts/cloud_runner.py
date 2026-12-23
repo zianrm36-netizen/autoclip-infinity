@@ -344,7 +344,7 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
 
     job_id = payload.get("job_id") or task.get("id")
     if (not isinstance(job_id, str) or job_id in {".", ".."}
-            or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", job_id)):
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id)):
         raise ValueError("Invalid job_id")
 
     language = payload.get("language", "id")
