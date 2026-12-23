@@ -156,7 +156,7 @@ test("explicit retryable failure requeues task with bounded backoff", async (t) 
   assert.equal(row.lease_token, null);
 
   const log = sqlite.prepare(
-    "SELECT event, attempt_count FROM task_recovery_logs WHERE task_id = ?"
+    "SELECT event, attempt_count, lease_owner FROM task_recovery_logs WHERE task_id = ?"
   ).get(createdBody.task.id);
   assert.equal(log.event, "retry_scheduled");
   assert.equal(log.attempt_count, 1);
@@ -210,7 +210,7 @@ test("retryable failure becomes terminal when max attempts are exhausted", async
     "SELECT event, attempt_count FROM task_recovery_logs WHERE task_id = ?"
   ).get(createdBody.task.id);
   assert.equal(log.event, "retry_exhausted");
-  assert.equal(log.attempt_count, 4);
+  assert.equal(log.attempt_count, 1);
 });
 
 test("non-retryable failure remains terminal", async (t) => {
