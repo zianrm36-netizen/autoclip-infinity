@@ -20,7 +20,7 @@ Upload a source video to Google Drive `INPUT`, then start the cloud workflow fro
 
 Pipeline stages (all in cloud):
 1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
-2. **Story Analyzer v3.2** — heuristic candidate detection (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
+2. **Story Analyzer v3.3** — heuristic candidate detection + deterministic quality gate (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
 3. **AI Verifier** — batch verify candidates via free AI providers with failover (Groq → Gemini → OpenRouter)
 4. **Renderer** — ffmpeg clip cuts (720x1280 vertical, H.264 + AAC)
 5. **Output** — uploads to Drive `OUTPUT/{job_id}/PIPELINE/`
@@ -93,7 +93,7 @@ The separate approvals are intentional: processing and writing to Drive are dist
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
     |   |-- autoclip_sync.sh     Optional local rclone sync helper (not required)
-    |   |-- harp_v3/             Story Analyzer v3.2 + tests + fixtures
+    |   |-- harp_v3/             Story Analyzer v3.3 + quality gate + tests + fixtures
     |   `-- pipeline/            Cloud pipeline modules (renderer, ai_verifier, full_pipeline)
     |-- legacy/engine/           Archived legacy ENGINE scripts (8 files + README)
     |-- docs/                    PROVIDER_INVENTORY.md, FAILOVER_DESIGN.md
@@ -112,7 +112,7 @@ The former `cloud-job.yml` placeholder, frozen duplicate `cloud-transcription.ym
 | Component | Location | Status |
 |---|---|---|
 | Whisper Large-v3-Turbo | .github/workflows/cloud-full-pipeline.yml | WORKING (integrated) |
-| Story Analyzer v3.2 (HARP) | scripts/harp_v3/story_analyzer.py | WORKING (26 tests) |
+| Story Analyzer v3.3 (HARP) | scripts/harp_v3/story_analyzer.py | WORKING (26 tests) |
 | AI Router (failover) | router/ | WORKING (43 tests) |
 | Cloud renderer (ffmpeg) | scripts/pipeline/renderer.py | WORKING (20 tests) |
 | AI verifier (batch) | scripts/pipeline/ai_verifier.py | WORKING (28 tests) |
@@ -128,7 +128,7 @@ The former `cloud-job.yml` placeholder, frozen duplicate `cloud-transcription.ym
     # Router (failover, circuit breaker, persistence, logging)
     python3 -m unittest discover -s router/tests -t . -b         # 43 tests
 
-    # Story Analyzer v3.2 (parse, scoring, sequences, fixtures)
+    # Story Analyzer v3.3 (parse, scoring, quality gate, sequences, fixtures)
     python3 -m unittest discover -s scripts/harp_v3 -t . -b       # 26 tests
 
     # Pipeline (renderer, ai_verifier, full_pipeline)
