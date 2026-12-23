@@ -786,6 +786,24 @@ class CloudRunnerPayloadTests(unittest.TestCase):
                         "payload": {"video": "source.mp4", "job_id": value},
                     })
 
+    def test_rejects_job_ids_with_unsafe_leading_characters(self):
+        for value in (".hidden", "_leading", "-leading"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "Invalid job_id"):
+                    validate_task_payload({
+                        "id": "task-1",
+                        "payload": {"video": "source.mp4", "job_id": value},
+                    })
+
+    def test_accepts_job_ids_starting_with_alphanumeric(self):
+        for value in ("A", "1", "a.b", "a_b", "a-b"):
+            with self.subTest(value=value):
+                result = validate_task_payload({
+                    "id": "task-1",
+                    "payload": {"video": "source.mp4", "job_id": value},
+                })
+                self.assertEqual(result[1], value)
+
     def test_rejects_unknown_fields_and_invalid_clip_count(self):
         cases = [
             {"video": "a.mp4", "unexpected": True},
