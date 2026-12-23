@@ -115,6 +115,34 @@ class TestBuildStoryReport(unittest.TestCase):
         self.assertEqual(report["category_summary"]["PAYOFF"], 0)
 
 
+class TestPipelineOptionValidation(unittest.TestCase):
+    def test_invalid_max_clips_rejected_before_output_creation(self):
+        for value in (0, -1, True, 1.5, "3"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "must-not-exist"
+                with self.assertRaisesRegex(ValueError, "max_clips"):
+                    FP.run_pipeline("video.mp4", "transcript.srt", out, max_clips=value)
+                self.assertFalse(out.exists())
+
+    def test_invalid_min_confidence_rejected_even_without_router(self):
+        for value in (-1, 11, 7.5, True, "7"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "must-not-exist"
+                with self.assertRaisesRegex(ValueError, "min_confidence"):
+                    FP.run_pipeline("video.mp4", "transcript.srt", out, min_confidence=value)
+                self.assertFalse(out.exists())
+
+    def test_valid_options_allow_no_router_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            report = FP.run_pipeline(
+                make_video(root), make_srt(root), root / "out",
+                max_clips=3, min_confidence=8,
+            )
+            self.assertEqual(report["status"], "completed")
+            self.assertEqual(report["min_confidence"], 8)
+
+
 class TestRunPipelineEarlyFailures(unittest.TestCase):
     def test_video_missing(self):
         with tempfile.TemporaryDirectory() as td:
