@@ -39,11 +39,17 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Initialize runner report directory
+        run: mkdir -p cloud-runner-work/reports
+
       - name: Validate Cloud Runner
+        shell: bash
         run: |
           set -euo pipefail
-          python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py
-          python -m unittest scripts.test_cloud_runner -v
+          {
+            python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py
+            python -m unittest scripts.test_cloud_runner -v
+          } 2>&1 | tee cloud-runner-work/reports/validation.log
           # Includes Drive completion-manifest reconciliation and remote SHA-256 integrity tests.
 
       - name: Configure Google Drive
@@ -68,15 +74,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
-          TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
-          MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
-          if [[ -z "$MATCH" ]]; then
-            echo "Approved ADV source is not present in Drive INPUT; refusing to continue."
-            exit 2
-          fi
-          rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("ADV_SOURCE_FOUND size_bytes=", x.get("Size", "unknown"))'
-          echo "Read-only source preflight passed; no Drive files were changed."
+          {
+            REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
+            TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
+            MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
+            if [[ -z "$MATCH" ]]; then
+              echo "Approved ADV source is not present in Drive INPUT; refusing to continue."
+              exit 2
+            fi
+            rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("ADV_SOURCE_FOUND size_bytes=", x.get("Size", "unknown"))'
+            echo "Read-only source preflight passed; no Drive files were changed."
+          } 2>&1 | tee cloud-runner-work/reports/drive-preflight.log
 
       - name: Run one Bridge process task if explicitly enabled
         if: github.event_name == 'workflow_dispatch' && inputs.run_queue == true
@@ -105,7 +113,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: autoclip-cloud-runner-${{ github.run_id }}
-          # Archive only final deliverables; source video and temporary audio stay out of artifacts.
-          path: cloud-runner-work/out/
-          if-no-files-found: ignore
+          # Archive validation and read-only preflight reports only; never duplicate rendered videos in Actions artifacts.
+          path: cloud-runner-work/reports/
+          if-no-files-found: warn
           retention-days: 3
