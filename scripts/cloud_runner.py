@@ -808,7 +808,7 @@ def sha256_remote_file(remote_path: str, heartbeat: Heartbeat | None = None) -> 
 def remote_output_exists(job_id: str, heartbeat: Heartbeat | None = None) -> bool:
     """Check for an existing job without treating a missing OUTPUT folder as an error."""
     root = run_capture(
-        ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY", "--dirs-only"],
+        ["rclone", "lsf", "gdrive:", "--dirs-only"],
         heartbeat=heartbeat,
     )
     root_dirs = {
@@ -819,7 +819,7 @@ def remote_output_exists(job_id: str, heartbeat: Heartbeat | None = None) -> boo
         return False
 
     result = run_capture(
-        ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT", "--dirs-only"],
+        ["rclone", "lsf", "gdrive:OUTPUT", "--dirs-only"],
         heartbeat=heartbeat,
     )
     existing = {
@@ -1145,7 +1145,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     srt_path = out_dir / "transcript.srt"
     txt_path = out_dir / "transcript.txt"
 
-    remote_source = f"gdrive:AUTOCLIP_INFINITY/INPUT/{video_name}"
+    remote_source = f"gdrive:INPUT/{video_name}"
     ensure_local_space_for_source(remote_source, heartbeat=heartbeat)
     heartbeat.check()
     run_command([
@@ -1154,7 +1154,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     ], heartbeat=heartbeat)
     heartbeat.check()
     source_sha256 = sha256_file(video_path, heartbeat)
-    remote_output = f"gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE"
+    remote_output = f"gdrive:OUTPUT/{job_id}/PIPELINE"
     if remote_output_exists(job_id, heartbeat):
         # Retry path: verify task identity, source identity, exact inventory and
         # SHA-256 of every remote file before reusing any prior result.

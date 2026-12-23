@@ -86,7 +86,7 @@
 - Repository: zianrm36-netizen/autoclip-infinity
 - Local (Termux): ~/autoclip-infinity
 - Branch: main (synced with origin/main)
-- Google Drive: gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT}
+- Google Drive: gdrive:/{INPUT,OUTPUT}
 - Sync script: scripts/autoclip_sync.sh
 
 ## Component Status

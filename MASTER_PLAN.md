@@ -10,7 +10,7 @@ Automated video clipping pipeline.
 - Heavy processing: cloud (GitHub Actions)
 - Control: GitHub Actions (cloud workflow UI)
 - AI: free providers only, automatic failover
-- Storage: Google Drive (gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT})
+- Storage: Google Drive (gdrive:/{INPUT,OUTPUT})
 - Strategy: FULL CLOUD pipeline. Phone-side Termux is not part of the supported operating model. Legacy local ENGINE migration notes below are historical.
 
 ## Rules (non-negotiable)
