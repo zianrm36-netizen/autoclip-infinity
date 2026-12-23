@@ -31,9 +31,14 @@ DEFAULT_JOB_ID = "PIPELINE-001"
 
 def validate_inputs(video_path: Path, srt_path: Path) -> tuple[bool, str]:
     """Validate required inputs exist."""
-    if not video_path.exists():
-        return False, f"video not found: {video_path}"
-    if not srt_path.exists():
+    if not video_path.is_file():
+        return False, f"video file not found: {video_path}"
+    try:
+        if video_path.stat().st_size <= 0:
+            return False, f"video file is empty: {video_path}"
+    except OSError as exc:
+        return False, f"cannot inspect video file: {type(exc).__name__}: {exc}"
+    if not srt_path.is_file():
         return False, f"transcript SRT not found: {srt_path}"
     return True, ""
 
