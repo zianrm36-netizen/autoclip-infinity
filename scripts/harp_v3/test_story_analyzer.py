@@ -170,6 +170,11 @@ class TestMainIntegration(unittest.TestCase):
             self.assertGreater(data["candidate_count"], 0)
             self.assertIn("story_sequences", data)
             self.assertIn("category_summary", data)
+            self.assertIn("quality_gate", data)
+            self.assertEqual(data["quality_gate"]["status"], "applied")
+            self.assertEqual(
+                data["quality_gate"]["accepted"], data["candidate_count"]
+            )
 
 
 REAL_TRANSCRIPT = Path.home() / "storage/shared/AUTOCLIP/ANALYSIS/transcript.srt"
