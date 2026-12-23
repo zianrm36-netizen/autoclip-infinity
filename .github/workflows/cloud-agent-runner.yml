@@ -35,7 +35,8 @@ concurrency:
 jobs:
   cloud-runner:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Budget covers the 60m transcription + 40m pipeline stage limits and setup/upload overhead.
+    timeout-minutes: 150
     steps:
       - name: Checkout staging runner code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
