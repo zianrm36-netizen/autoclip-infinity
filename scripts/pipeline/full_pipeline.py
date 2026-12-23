@@ -1,6 +1,7 @@
 """Full pipeline orchestrator — SRT -> Story Analyzer -> AI Verify -> Render."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import time
@@ -90,6 +91,8 @@ def run_pipeline(
     job_id: str = DEFAULT_JOB_ID,
     max_clips: int = 5,
     min_confidence: int = 7,
+    checkpoint_dir: Path | str | None = None,
+    checkpoint_identity: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run full pipeline: analyze -> verify (optional) -> render.
 
@@ -152,19 +155,58 @@ def run_pipeline(
 
     report["counts"]["segments"] = len(segments)
 
-    # 3. Story analyze
-    try:
-        candidates = analyze_segments(segments)
-        sequences = build_story_sequences(candidates)
-    except Exception as exc:
-        report["status"] = "failed"
-        report["errors"].append(f"story_analyze_error: {type(exc).__name__}: {exc}")
-        _write_report(output_dir, report, started_ts)
-        return report
+    # 3. Story analyze (reuse only an identity- and checksum-matched HARP cache).
+    cached_harp = None
+    harp_checkpoint_path = None
+    if checkpoint_dir is not None and checkpoint_identity is not None:
+        from scripts.pipeline.stage_checkpoint import load_harp_checkpoint
+        harp_checkpoint_path = Path(checkpoint_dir) / "harp_analysis.json"
+        transcript_sha256 = hashlib.sha256(
+            transcript_srt_path.read_bytes()
+        ).hexdigest()
+        cached_harp = load_harp_checkpoint(
+            harp_checkpoint_path,
+            task_id=checkpoint_identity["task_id"],
+            job_id=job_id,
+            source_sha256=checkpoint_identity["source_sha256"],
+            transcript_sha256=transcript_sha256,
+            analyzer_version=ANALYZER_VERSION,
+        )
 
-    story_report = build_story_report(
-        segments, candidates, sequences, transcript_srt_path.name
-    )
+    if cached_harp is not None:
+        candidates = cached_harp["candidates"]
+        sequences = cached_harp["sequences"]
+        story_report = cached_harp["story_report"]
+        report["harp_checkpoint_restored"] = True
+    else:
+        try:
+            candidates = analyze_segments(segments)
+            sequences = build_story_sequences(candidates)
+        except Exception as exc:
+            report["status"] = "failed"
+            report["errors"].append(f"story_analyze_error: {type(exc).__name__}: {exc}")
+            _write_report(output_dir, report, started_ts)
+            return report
+
+        story_report = build_story_report(
+            segments, candidates, sequences, transcript_srt_path.name
+        )
+        report["harp_checkpoint_restored"] = False
+        if harp_checkpoint_path is not None and checkpoint_identity is not None:
+            from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
+            save_harp_checkpoint(
+                harp_checkpoint_path,
+                {
+                    "candidates": candidates,
+                    "sequences": sequences,
+                    "story_report": story_report,
+                },
+                task_id=checkpoint_identity["task_id"],
+                job_id=job_id,
+                source_sha256=checkpoint_identity["source_sha256"],
+                transcript_sha256=transcript_sha256,
+                analyzer_version=ANALYZER_VERSION,
+            )
     story_path = output_dir / "story_candidates.json"
     story_path.write_text(
         json.dumps(story_report, indent=2, ensure_ascii=False), encoding="utf-8"
