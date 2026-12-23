@@ -242,6 +242,39 @@ test("task list exposes only safe task metadata", async (t) => {
 });
 
 
+test("task list limit is normalized to a safe integer", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  for (let index = 0; index < 4; index += 1) {
+    const response = await worker.fetch(
+      request("/v1/tasks", "POST", {
+        action: "submit",
+        payload: { item: index },
+      }),
+      env
+    );
+    assert.equal(response.status, 201);
+  }
+
+  for (const [query, expected] of [
+    ["1.9", 1],
+    ["0", 1],
+    ["-4.7", 1],
+    ["999.8", 4],
+    ["not-a-number", 4],
+    ["", 4],
+  ]) {
+    const response = await worker.fetch(
+      request(`/v1/tasks?limit=${encodeURIComponent(query)}`),
+      env
+    );
+    assert.equal(response.status, 200, `limit=${query}`);
+    const body = await response.json();
+    assert.equal(body.tasks.length, expected, `limit=${query}`);
+  }
+});
+
 test("oversized task request is rejected without inserting a task", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
