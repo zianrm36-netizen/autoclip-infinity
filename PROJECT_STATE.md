@@ -1,7 +1,8 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
 **Status date:** 2026-12-23  
-**Latest verified functional staging change:** `e39bd0a8bee5ddce36972eb2a230301029e5c981` (Cloud Runner, Pipeline, Bridge, Actionlint, and Zizmor checks passed)
+**Latest verified functional staging code:** `5259d4d9807056cfdb8693e5fa71fb0bdbcf7821` (Cloud Runner, Bridge Tests, Pipeline Tests, workflow syntax, and workflow security checks passed)  
+**Latest branch head:** `1f79e02130e1296394ca649510d50c1d07e29070` (documentation-only README refresh; no new CI checks were reported for this commit)
 
 ## Verified CI and workflow-audit status
 - AUTOCLIP Pipeline Tests run [#51252730647](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51252730647) on the latest validated code/workflow commit: **PASS**. This includes AI Router (43 tests), HARP Story Analyzer (26), pipeline/verifier/renderer (73), Termux CLI (36), and Cloud Runner/QC (43).
@@ -51,16 +52,15 @@
 - No production Worker, production D1, repository secrets, or account settings were changed.
 - No queue task was claimed, no new video was processed, and no Google Drive files were changed.
 - Google Drive INPUT and final OUTPUT must be preserved. No automatic cleanup of source or final deliverables.
-- Termux remains the fallback/control environment and must not be removed until cloud parity and recovery are proven.
+- Phone-side Termux is not part of the supported operating model and must never be required for normal use. Preserve optional CLI/legacy code only when useful, but do not depend on Android shell, local Python, local rclone, or a phone-side agent.
 - Staging deployment remains blocked on an explicit GitHub Actions workflow dispatch. The current GitHub connection can inspect runs and modify repository files but does not expose workflow dispatch. If login or interactive authorization is required, request it from the user; never request passwords or OTPs in chat.
 
 ## Next safe steps
 
-1. Wait for and verify all current CI runs on the exact staging head.
-2. Continue isolated tests for renderer, HARP, output integrity, and cloud retry/recovery without claiming a real task.
-3. Reconcile the staging setup documentation with the actual workflow variables and verify the Worker/D1 target guards.
-4. After the user completes any required GitHub/Cloudflare login or approval, run only the staging Worker + staging D1 deployment already approved.
-5. Verify staging health before any controlled staging E2E; do not run against production.
+1. Continue isolated tests for renderer, HARP, output integrity, cloud retry/recovery, and workflow contracts without claiming a real task.
+2. Keep normal operations on GitHub Actions + Google Drive; never require Termux or manual commands on the user's phone.
+3. Keep Bridge queue execution staging-only and disabled by default until the Worker/D1 deployment and staging health checks are explicitly approved and verified.
+4. Request explicit approval before any Worker/D1 deployment, migration, queue claim, real video processing, or Drive write; never run against production during staging validation.
 
 ---
 
