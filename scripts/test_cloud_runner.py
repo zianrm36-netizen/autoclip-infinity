@@ -916,22 +916,3 @@ class FullPipelineOutputGuardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-PIPELINE-001/\\nPIPELINE-001-extra/'; "
-            'grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null'
-        )
-        exact = subprocess.run(
-            ["bash", "-c", script],
-            env={**os.environ, "JOB_ID": "PIPELINE-001"},
-            check=False,
-        )
-        prefix = subprocess.run(
-            ["bash", "-c", script],
-            env={**os.environ, "JOB_ID": "PIPELINE-00"},
-            check=False,
-        )
-        self.assertEqual(exact.returncode, 0)
-        self.assertNotEqual(prefix.returncode, 0)
-
-
-if __name__ == "__main__":
-    unittest.main()
