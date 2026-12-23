@@ -96,6 +96,13 @@ class RetryableFailureClassificationTests(unittest.TestCase):
         self.assertFalse(is_retryable_failure(urllib.error.URLError(
             ssl.SSLError(1, "certificate verify failed")
         )))
+        import socket
+        self.assertTrue(is_retryable_failure(urllib.error.URLError(
+            socket.gaierror(socket.EAI_AGAIN, "temporary failure in name resolution")
+        )))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            socket.gaierror(socket.EAI_NONAME, "name or service not known")
+        )))
         self.assertTrue(is_retryable_failure(urllib.error.URLError(
             ConnectionResetError("connection reset")
         )))
