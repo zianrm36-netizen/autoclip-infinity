@@ -1,5 +1,8 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
+> **Operating-model clarification (2026-12-23):** The historical milestone notes below may mention Termux, Android paths, or local device setup. Those entries record past work only; they are not current instructions. Normal AUTOCLIP operation is cloud-only and must not depend on Termux or any process running on the user's phone. Optional CLI compatibility may remain for supported computers.
+
+
 **Status date:** 2026-12-23  
 **Latest verified functional staging code:** `5259d4d9807056cfdb8693e5fa71fb0bdbcf7821` (Cloud Runner, Bridge Tests, Pipeline Tests, workflow syntax, and workflow security checks passed)  
 **Latest branch head:** `1f79e02130e1296394ca649510d50c1d07e29070` (documentation-only README refresh; no new CI checks were reported for this commit)
