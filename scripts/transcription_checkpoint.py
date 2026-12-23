@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -27,7 +28,8 @@ def _sha256(path: Path) -> str:
 def _valid_identity(task_id: str, job_id: str, source_sha256: str, language: str) -> None:
     if not isinstance(task_id, str) or not task_id or len(task_id) > 128:
         raise ValueError("Invalid checkpoint task_id")
-    if not isinstance(job_id, str) or not job_id or len(job_id) > 100:
+    if (not isinstance(job_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id)):
         raise ValueError("Invalid checkpoint job_id")
     if (not isinstance(source_sha256, str) or len(source_sha256) != 64
             or any(ch not in "0123456789abcdef" for ch in source_sha256)):
