@@ -112,3 +112,5 @@ test("expired lease recovery rejects a late heartbeat and records one recovery t
     { event: "retry_scheduled", total: 1 },
   ]);
 });
+
+// Keep this regression covered by Bridge CI on the retry-recovery base branch.
