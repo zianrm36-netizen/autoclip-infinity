@@ -707,6 +707,45 @@ class LocalClipQualityTests(unittest.TestCase):
                 verify_local_clips(Path("."), value)
 
 
+class LocalSourceSpacePreflightTests(unittest.TestCase):
+    def test_checks_source_size_and_disk_reserve_before_download(self):
+        from scripts.cloud_runner import ensure_local_space_for_source
+
+        result = type("Result", (), {"stdout": json.dumps({"Size": 1234})})()
+        disk = type("Disk", (), {"free": 4096})()
+        with patch("scripts.cloud_runner.run_capture", return_value=result) as capture:
+            with patch("scripts.cloud_runner.shutil.disk_usage", return_value=disk):
+                self.assertEqual(
+                    ensure_local_space_for_source("gdrive:INPUT/source.mp4", min_free_bytes=1000),
+                    (4096, 1234),
+                )
+        capture.assert_called_once_with(
+            ["rclone", "lsjson", "--stat", "gdrive:INPUT/source.mp4"],
+            timeout=120,
+            heartbeat=None,
+        )
+
+    def test_refuses_download_when_disk_reserve_is_insufficient(self):
+        from scripts.cloud_runner import ensure_local_space_for_source
+
+        result = type("Result", (), {"stdout": json.dumps({"Size": 1234})})()
+        disk = type("Disk", (), {"free": 2233})()
+        with patch("scripts.cloud_runner.run_capture", return_value=result):
+            with patch("scripts.cloud_runner.shutil.disk_usage", return_value=disk):
+                with self.assertRaisesRegex(RuntimeError, "refusing download"):
+                    ensure_local_space_for_source("gdrive:INPUT/source.mp4", min_free_bytes=1000)
+
+    def test_fails_closed_when_remote_source_size_is_unavailable(self):
+        from scripts.cloud_runner import ensure_local_space_for_source
+
+        result = type("Result", (), {"stdout": json.dumps({"Name": "source.mp4"})})()
+        with patch("scripts.cloud_runner.run_capture", return_value=result):
+            with patch("scripts.cloud_runner.shutil.disk_usage") as disk:
+                with self.assertRaisesRegex(RuntimeError, "size unavailable"):
+                    ensure_local_space_for_source("gdrive:INPUT/source.mp4", min_free_bytes=0)
+        disk.assert_not_called()
+
+
 class PipelineUploadGuardTests(unittest.TestCase):
     def test_allows_only_successful_pipeline_states(self):
         self.assertEqual(
