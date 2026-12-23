@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import signal
@@ -403,6 +404,70 @@ def verify_drive_upload(local_path: Path, remote_path: str, expected_clip_count:
     return clips
 
 
+def verify_local_clips(
+    output_dir: Path, expected_clip_count: int,
+    heartbeat: Heartbeat | None = None,
+) -> list[str]:
+    """Reject empty, malformed, or non-video MP4 outputs before Drive upload."""
+    if (
+        isinstance(expected_clip_count, bool)
+        or not isinstance(expected_clip_count, int)
+        or expected_clip_count < 0
+    ):
+        raise ValueError("expected_clip_count must be a non-negative integer")
+
+    clips_dir = Path(output_dir) / "clips"
+    clips = sorted(clips_dir.glob("*.mp4")) if clips_dir.is_dir() else []
+    if len(clips) != expected_clip_count:
+        raise RuntimeError(
+            f"Local QC found {len(clips)} MP4 clips; expected {expected_clip_count}"
+        )
+
+    for clip in clips:
+        if not clip.is_file() or clip.stat().st_size <= 0:
+            raise RuntimeError(f"Local QC found an empty or missing clip: {clip.name}")
+
+        probe = run_capture(
+            [
+                "ffprobe", "-v", "error",
+                "-show_entries", "format=duration:stream=codec_type,width,height",
+                "-of", "json", str(clip),
+            ],
+            timeout=60,
+            heartbeat=heartbeat,
+        )
+        try:
+            metadata = json.loads(probe.stdout)
+        except (TypeError, json.JSONDecodeError):
+            raise RuntimeError(f"Local QC could not parse ffprobe output: {clip.name}") from None
+        if not isinstance(metadata, dict):
+            raise RuntimeError(f"Local QC received invalid ffprobe metadata: {clip.name}")
+
+        streams = metadata.get("streams")
+        video_streams = [
+            stream for stream in streams
+            if isinstance(stream, dict) and stream.get("codec_type") == "video"
+        ] if isinstance(streams, list) else []
+        if not video_streams:
+            raise RuntimeError(f"Local QC found no video stream: {clip.name}")
+        for stream in video_streams:
+            width, height = stream.get("width"), stream.get("height")
+            if (
+                isinstance(width, bool) or not isinstance(width, int) or width <= 0
+                or isinstance(height, bool) or not isinstance(height, int) or height <= 0
+            ):
+                raise RuntimeError(f"Local QC found invalid video dimensions: {clip.name}")
+
+        try:
+            duration = float((metadata.get("format") or {}).get("duration"))
+        except (AttributeError, TypeError, ValueError):
+            raise RuntimeError(f"Local QC found invalid duration: {clip.name}") from None
+        if not math.isfinite(duration) or duration <= 0:
+            raise RuntimeError(f"Local QC found invalid duration: {clip.name}")
+
+    return [clip.name for clip in clips]
+
+
 def ensure_drive_space(path: Path, min_free_bytes: int | None = None, heartbeat: Heartbeat | None = None) -> tuple[int, int]:
     """Fail closed unless Drive has room for the upload plus a safety reserve."""
     reserve = (
@@ -722,6 +787,9 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     # may consume Drive storage.
     status = require_successful_pipeline(report)
     heartbeat.check()
+    expected_clips = int(report.get("counts", {}).get("clips_rendered", 0))
+    verified_local_clips = verify_local_clips(out_dir, expected_clips, heartbeat)
+    heartbeat.check()
 
     # Recheck the destination immediately before upload. The initial check
     # avoids wasted compute; this second check narrows the external-writer race.
@@ -738,8 +806,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         heartbeat,
     )
     heartbeat.check()
-    expected_clips = int(report.get("counts", {}).get("clips_rendered", 0))
-    verified_clips = verify_drive_upload(out_dir, remote_output, expected_clips, heartbeat)
+    verified_clips = verify_drive_upload(out_dir, remote_output, len(verified_local_clips), heartbeat)
     heartbeat.check()
     manifest = build_success_manifest(
         str(task.get("id")), job_id, source_sha256, report, out_dir, heartbeat,
