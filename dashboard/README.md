@@ -1,26 +1,48 @@
 # AUTOCLIP INFINITY Web Dashboard
 
-Responsive, dependency-free first UI foundation for the cloud-operated AUTOCLIP INFINITY project.
+Responsive, dependency-free dashboard for the cloud-operated AUTOCLIP INFINITY project.
 
 ## Current state
 
-- Static mobile-first dashboard shell.
-- Overview cards, recent-job table, pipeline stage view, and disabled quick-action placeholders.
-- Explicit preview-mode banner: all displayed job counts and rows are mock data.
-- No API calls, authentication, secrets, Drive access, queue operations, or workflow dispatch.
-- No Termux or phone-side process is required to view this static UI.
+- Mobile-first overview with queue metrics and recent task rows.
+- Preview mode uses clearly labeled sample data.
+- Read-only live integration calls the same-origin `GET /v1/dashboard/summary` endpoint.
+- Live requests use same-origin browser credentials, disable caching, and do not send Bridge shared secrets.
+- The UI renders API values as text and displays retry attempt counts.
+- If the Bridge or Cloudflare Access session is unavailable, the dashboard restores all preview metrics and sample rows.
+- No job submission, queue mutation, Drive access, deletion, overwrite, or workflow dispatch is exposed by the dashboard.
+- No Termux or phone-side process is required.
+
+## API dependency
+
+The live summary endpoint is provided by the Cloudflare Access-protected Bridge API in PR #30. It returns aggregate counts and safe task metadata only. The Bridge also exposes read-only task history and detail endpoints; the current dashboard consumes the summary endpoint and shows the recent tasks included in that response.
+
+The dashboard must be served from the same origin as the protected Bridge route, or through a reviewed same-origin reverse proxy. The staging route/hosting configuration is not yet deployed or verified. Until then, the dashboard intentionally remains in preview mode.
+
+Required Cloudflare Access configuration is server-side only:
+
+- `CF_ACCESS_TEAM_DOMAIN`
+- `CF_ACCESS_AUD`
+- `CF_ACCESS_ALLOWED_EMAILS`
+
+Never put Bridge shared secrets or Cloudflare credentials in browser code, localStorage, or this repository.
+
+## Validation
+
+- Dashboard contract tests: `node --test dashboard/tests/*.test.mjs`.
+- Bridge Access tests cover JWT validation, summary aggregation, safe task history/detail metadata, and fail-closed behavior.
+- CI status is recorded on the corresponding pull requests; do not infer a pass from local/static inspection.
 
 ## Next integration phases
 
-1. Add a same-origin dashboard delivery path on the staging Bridge/Pages host.
-2. Define read-only authenticated endpoints for queue summaries, task detail, diagnostics, and service health. Never expose lease tokens or internal secrets to the browser.
-3. Add a secure session/authentication design. Do not persist the Bridge shared secret in localStorage or commit it to the repository.
-4. Connect read-only live data and show explicit stale/offline states.
-5. Add job submission only after a separate confirmation flow, server-side validation, idempotency, and explicit user approval.
-6. Add output browsing/download links without enabling delete or overwrite.
-7. Add responsive tests, accessibility checks, and workflow/security validation.
-8. Deploy staging only after explicit approval; production deployment requires separate approval.
+1. Merge the cloud/Bridge dependency chain in its reviewed order.
+2. Configure and verify the isolated staging Bridge, D1 migrations, and Cloudflare Access through explicitly approved deployment/configuration steps.
+3. Configure and verify same-origin staging delivery for the dashboard and Bridge API.
+4. Run browser-based staging E2E tests for authenticated live summary, expired/missing Access session, and preview fallback.
+5. Add output browsing/download links without enabling delete or overwrite.
+6. Add job submission only after separate confirmation, server-side validation, idempotency, and explicit user approval.
+7. Deploy production only after separate explicit approval.
 
 ## Preview
 
-Open `index.html` in a browser or serve the `dashboard/` directory with any static file server. The preview is not a live control panel yet.
+Open `index.html` in a browser or serve the `dashboard/` directory with a static file server. Without a working same-origin Bridge route and Cloudflare Access session, the UI shows sample data and clearly labels it as preview.
