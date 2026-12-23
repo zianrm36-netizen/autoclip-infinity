@@ -19,6 +19,7 @@ on:
       - ".github/workflows/bridge-tests.yml"
   pull_request:
     branches:
+      - cloud-agent-integration-staging
       - main
       - recovery-engine-staging
     paths:
