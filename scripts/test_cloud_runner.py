@@ -756,10 +756,17 @@ class LocalSourceSpacePreflightTests(unittest.TestCase):
 
 class PipelineUploadGuardTests(unittest.TestCase):
     def test_allows_only_successful_pipeline_states(self):
-        self.assertEqual(
-            require_successful_pipeline({"status": "completed"}),
+        for status in (
             "completed",
-        )
+            "completed_partial",
+            "completed_no_candidates",
+            "completed_no_verified_candidates",
+        ):
+            with self.subTest(status=status):
+                self.assertEqual(
+                    require_successful_pipeline({"status": status}),
+                    status,
+                )
 
     def test_blocks_failed_or_incomplete_pipeline_uploads(self):
         for status in ("failed", "failed_render", "in_progress", None):
