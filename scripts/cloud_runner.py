@@ -485,6 +485,18 @@ def sha256_remote_file(remote_path: str, heartbeat: Heartbeat | None = None) -> 
 
 
 def remote_output_exists(job_id: str, heartbeat: Heartbeat | None = None) -> bool:
+    """Check for an existing job without treating a missing OUTPUT folder as an error."""
+    root = run_capture(
+        ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY", "--dirs-only"],
+        heartbeat=heartbeat,
+    )
+    root_dirs = {
+        entry.strip().rstrip("/")
+        for entry in root.stdout.splitlines() if entry.strip()
+    }
+    if "OUTPUT" not in root_dirs:
+        return False
+
     result = run_capture(
         ["rclone", "lsf", "gdrive:AUTOCLIP_INFINITY/OUTPUT", "--dirs-only"],
         heartbeat=heartbeat,
