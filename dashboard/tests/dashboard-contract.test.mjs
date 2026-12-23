@@ -42,6 +42,10 @@ test("dashboard only reads the same-origin authenticated summary endpoint", () =
   assert.ok(!html.includes(".put("));
 });
 
+test("dashboard lays out all five summary metrics in one desktop row", () => {
+  assert.ok(html.includes("grid-template-columns:repeat(5,minmax(0,1fr))"));
+});
+
 test("dashboard displays running count and labels API action accurately", () => {
   assert.ok(html.includes('id="metric-running"'));
   assert.ok(html.includes('<th>AKSI</th>'));
