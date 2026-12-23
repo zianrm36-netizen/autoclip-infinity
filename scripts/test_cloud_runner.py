@@ -358,6 +358,11 @@ class DriveUploadVerificationTests(unittest.TestCase):
             ]
             clips = verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 3)
         self.assertEqual(clips, ["clip_01.mp4", "clip_02.mp4", "clip_03.mp4"])
+        check_args = run.call_args_list[0].args[0]
+        self.assertEqual(check_args[:3], ["rclone", "check", "/tmp/output"])
+        self.assertIn("--one-way", check_args)
+        self.assertIn("--download", check_args)
+        self.assertNotIn("--size-only", check_args)
         self.assertEqual(run.call_count, 2)
 
     def test_accepts_successful_pipeline_output_with_zero_clips(self):
