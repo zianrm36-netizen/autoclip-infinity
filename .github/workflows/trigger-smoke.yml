@@ -1,0 +1,21 @@
+name: AUTOCLIP Trigger Smoke Test
+
+on:
+  push:
+    branches:
+      - cloud-agent-integration-staging
+    paths:
+      - ".github/workflows/trigger-smoke.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trigger-smoke:
+    name: Verify automatic workflow trigger
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm runner started
+        run: echo "AUTOCLIP workflow trigger is operational"
