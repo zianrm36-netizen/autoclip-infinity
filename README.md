@@ -12,7 +12,7 @@ Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI on
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
 **Runbook:** [RUNBOOK.md](RUNBOOK.md)
 
-The original v1.0 pipeline test count is historical until the current staging CI completes. The dedicated Pipeline Tests workflow has been added; its PR run on the current head passed, while the push run and Bridge Tests PR run were still in progress at the last status check.
+The original v1.0 pipeline test count is historical. Current staging PR checks passed on head `704a79aae65d7f26726c38e9cdb8e547d56093d4`: Pipeline Tests and Bridge Tests. Workflow Quality & Security (Actionlint + Zizmor) also passed on functional workflow change `df9741612ffefd7be7b18b8a791f07b487660f57`. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
 
 ## What It Does
 
