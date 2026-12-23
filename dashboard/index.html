@@ -90,6 +90,22 @@
 <script>
   const byId = (id) => document.getElementById(id);
   const previewRows = byId("recent-jobs").innerHTML;
+  const previewMetrics = {
+    total: byId("metric-total").textContent,
+    succeeded: byId("metric-succeeded").textContent,
+    queued: byId("metric-queued").textContent,
+    running: byId("metric-running").textContent,
+    failed: byId("metric-failed").textContent
+  };
+
+  function resetPreview() {
+    byId("metric-total").textContent = previewMetrics.total;
+    byId("metric-succeeded").textContent = previewMetrics.succeeded;
+    byId("metric-queued").textContent = previewMetrics.queued;
+    byId("metric-running").textContent = previewMetrics.running;
+    byId("metric-failed").textContent = previewMetrics.failed;
+    byId("recent-jobs").innerHTML = previewRows;
+  }
 
   function setMode(mode, message) {
     const live = mode === "live";
@@ -168,7 +184,7 @@
       const data = await response.json();
       renderLive(data);
     } catch (error) {
-      byId("recent-jobs").innerHTML = previewRows;
+      resetPreview();
       setMode("preview", "Data live belum tersedia: " + (error?.message || "koneksi gagal") + ". Yang tampil adalah data simulasi, bukan status job sebenarnya.");
     } finally {
       button.disabled = false;
