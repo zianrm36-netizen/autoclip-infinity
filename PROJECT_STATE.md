@@ -2,6 +2,15 @@
 
 > **Operating-model clarification (2026-12-23):** The historical milestone notes below may mention Termux, Android paths, or local device setup. Those entries record past work only; they are not current instructions. Normal AUTOCLIP operation is cloud-only and must not depend on Termux or any process running on the user's phone. Optional CLI compatibility may remain for supported computers.
 
+## Unified integration candidate — 2026-12-23
+
+- Draft PR [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34) consolidates the cloud-only pipeline hardening, HARP v3.3 quality gate, source-media preflight, Bridge retry/lease safeguards, and read-only dashboard/API.
+- Latest tested code head: `243099a2d8675a32478d72a028ca18d29c273de8`.
+- CI on that head: [Pipeline Tests #51378080311](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51378080311) **PASS**; [Bridge Tests #51378080114](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51378080114) **PASS**; [Dashboard Contract #51378080024](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51378080024) **PASS**; [Workflow Security/Syntax #51378080150](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51378080150) **PASS**.
+- Dashboard browser E2E source exists but is not run in CI yet; the workflow runs dependency-free contract tests until Playwright is pinned in a lockfile.
+- The D1 uniqueness migration is prepared in the branch but has **not** been applied. Cloudflare Access values, same-origin staging routing, staging deployment, browser live-session E2E, and authorized real-media E2E remain unverified.
+- PR #34 remains Draft / open / unmerged. No production deployment, secrets/permission change, queue claim, Google Drive access/write, or real video processing was performed.
+
 
 **Status date:** 2026-12-23  
 **Latest verified functional staging code:** `5259d4d9807056cfdb8693e5fa71fb0bdbcf7821` (Cloud Runner, Bridge Tests, Pipeline Tests, workflow syntax, and workflow security checks passed)  
