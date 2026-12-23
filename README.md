@@ -28,7 +28,7 @@ Pipeline stages (all in cloud):
 ## Quick Start (Termux)
 
     # 1. Submit a video (upload + trigger cloud workflow)
-    python3 scripts/autoclip_cli.py submit ~/storage/shared/AUTOCLIP/INPUT/video.mov
+    python3 scripts/autoclip_cli.py submit ~/storage/shared/AUTOCLIP/INPUT/video.mov --confirm-source-upload --confirm-processing --confirm-drive-upload
 
     # 2. Check status (local record + recent GitHub runs)
     python3 scripts/autoclip_cli.py status
