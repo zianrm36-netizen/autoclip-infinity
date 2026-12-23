@@ -336,7 +336,8 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
         raise ValueError("video must be a plain filename in Google Drive INPUT")
 
     job_id = payload.get("job_id") or task.get("id")
-    if not isinstance(job_id, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", job_id):
+    if (not isinstance(job_id, str) or job_id in {".", ".."}
+            or not re.fullmatch(r"[A-Za-z0-9._-]{1,100}", job_id)):
         raise ValueError("Invalid job_id")
 
     language = payload.get("language", "id")
