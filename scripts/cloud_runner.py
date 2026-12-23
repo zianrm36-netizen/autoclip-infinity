@@ -151,39 +151,51 @@ def run_command_with_heartbeat(
     limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
     heartbeat.check()
     print(f"+ (timeout={limit}s, lease-aware)", " ".join(args), flush=True)
-    process = subprocess.Popen(args, start_new_session=True)
-    deadline = time.monotonic() + limit
-    try:
-        while True:
-            heartbeat.check()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(
-                    f"Command exceeded its {limit}s timeout: {args[0]}"
-                )
-            try:
-                return_code = process.wait(timeout=min(1.0, remaining))
-                if return_code:
-                    raise subprocess.CalledProcessError(return_code, args)
+    # Keep stdout attached to the runner log, but capture stderr in a temporary
+    # file so large subprocess output cannot deadlock a pipe or consume RAM.
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stderr_capture:
+        process = subprocess.Popen(
+            args, start_new_session=True, stderr=stderr_capture
+        )
+        deadline = time.monotonic() + limit
+        try:
+            while True:
                 heartbeat.check()
-                return
-            except subprocess.TimeoutExpired:
-                continue
-    except BaseException:
-        if process.poll() is None:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"Command exceeded its {limit}s timeout: {args[0]}"
+                    )
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    return_code = process.wait(timeout=min(1.0, remaining))
+                    stderr_capture.flush()
+                    stderr_capture.seek(0)
+                    stderr_text = stderr_capture.read()
+                    if return_code:
+                        raise subprocess.CalledProcessError(
+                            return_code, args, stderr=stderr_text
+                        )
+                    if stderr_text:
+                        print(stderr_text, file=sys.stderr, end="", flush=True)
+                    heartbeat.check()
+                    return
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
-                process.wait()
-        raise
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+            raise
 
 
 def run_capture(
