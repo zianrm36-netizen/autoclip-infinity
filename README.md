@@ -90,7 +90,7 @@ The separate approvals are intentional: processing and writing to Drive are dist
     |   |-- adapters/            Groq, Gemini, OpenRouter + MockAdapter + registry
     |   `-- tests/               43 tests
     |-- scripts/
-    |   |-- autoclip_cli.py      Termux CLI (submit/status/fetch/list)
+    |   |-- autoclip_cli.py      Optional local CLI (not needed for cloud operation)
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
     |   |-- autoclip_sync.sh     rclone INPUT/OUTPUT sync
