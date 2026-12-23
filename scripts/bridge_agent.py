@@ -15,7 +15,21 @@ import uuid
 import urllib.error
 import urllib.request
 
-BASE_URL = "https://autoclip-bridge.zianrm36.workers.dev"
+DEFAULT_BASE_URL = "https://autoclip-bridge.zianrm36.workers.dev"
+ALLOWED_BASE_URLS = {
+    DEFAULT_BASE_URL,
+    "https://autoclip-bridge-staging.zianrm36.workers.dev",
+}
+BASE_URL = os.environ.get("BRIDGE_BASE_URL", DEFAULT_BASE_URL).strip().rstrip("/")
+
+
+def bridge_base_url():
+    """Allow only the known production or isolated staging Bridge endpoints."""
+    if BASE_URL not in ALLOWED_BASE_URLS:
+        raise FatalAgentError(
+            "BRIDGE_BASE_URL must match an approved AUTOCLIP Bridge endpoint"
+        )
+    return BASE_URL
 SECRET_FILE = pathlib.Path.home() / ".bridge_shared_secret"
 AGENT_ID_FILE = pathlib.Path.home() / ".autoclip_agent_id"
 LOG_DIR = pathlib.Path.home() / ".autoclip_agent_logs"
@@ -92,7 +106,7 @@ def request(method, path, body=None):
 
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(
-        BASE_URL + path,
+        bridge_base_url() + path,
         data=data,
         headers={
             "Authorization": "Bearer " + secret,
