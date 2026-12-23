@@ -419,7 +419,7 @@ class LocalClipQualityTests(unittest.TestCase):
             "format": {"duration": duration},
             "streams": streams if streams is not None else [
                 {"codec_type": "video", "width": 720, "height": 1280},
-                {"codec_type": "audio"},
+                {"codec_type": "audio", "sample_rate": "44100", "channels": 2},
             ],
         })
 
@@ -461,8 +461,16 @@ class LocalClipQualityTests(unittest.TestCase):
             (self._valid_probe(streams=[{"codec_type": "video", "width": 720, "height": 1280}]), "no audio stream"),
             (self._valid_probe(streams=[
                 {"codec_type": "video", "width": 0, "height": 1280},
-                {"codec_type": "audio"},
+                {"codec_type": "audio", "sample_rate": "44100", "channels": 2},
             ]), "dimensions"),
+            (self._valid_probe(streams=[
+                {"codec_type": "video", "width": 720, "height": 1280},
+                {"codec_type": "audio", "sample_rate": "bad", "channels": 2},
+            ]), "invalid audio metadata"),
+            (self._valid_probe(streams=[
+                {"codec_type": "video", "width": 720, "height": 1280},
+                {"codec_type": "audio", "sample_rate": "4000", "channels": 2},
+            ]), "implausible audio format"),
             (self._valid_probe(duration="0"), "duration"),
             (self._valid_probe(duration="nan"), "duration"),
         ]
