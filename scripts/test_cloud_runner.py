@@ -153,6 +153,37 @@ class HeartbeatTests(unittest.TestCase):
 
         self.assertEqual(len(calls), 2)
 
+    def test_does_not_retry_failed_inflight_heartbeat_during_close(self):
+        import time
+
+        request_started = threading.Event()
+        release_request = threading.Event()
+        calls = []
+
+        def failing_inflight_request(*args, **kwargs):
+            calls.append(1)
+            request_started.set()
+            release_request.wait(1)
+            raise RuntimeError("connection closed during shutdown")
+
+        with patch("scripts.cloud_runner.api", side_effect=failing_inflight_request):
+            with patch("scripts.cloud_runner.HEARTBEAT_SECONDS", 0.01):
+                with patch("scripts.cloud_runner.HEARTBEAT_RETRIES", 3):
+                    heartbeat = Heartbeat("task-1", "lease-token")
+                    heartbeat.start()
+                    self.assertTrue(request_started.wait(1))
+                    closer = threading.Thread(target=heartbeat.close)
+                    closer.start()
+                    deadline = time.monotonic() + 1
+                    while not heartbeat.stop_event.is_set() and time.monotonic() < deadline:
+                        time.sleep(0.001)
+                    release_request.set()
+                    closer.join(1)
+                    self.assertFalse(closer.is_alive())
+
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(heartbeat.lost_event.is_set())
+
     def test_marks_lease_lost_after_all_heartbeat_retries_fail(self):
         calls = []
         exhausted = threading.Event()
