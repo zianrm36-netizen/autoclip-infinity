@@ -21,6 +21,10 @@ class D1InventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             select_d1_database_id({"success": True, "result": {}})
 
+    def test_malformed_inventory_entry_rejected(self):
+        with self.assertRaisesRegex(ValueError, "malformed database entries"):
+            select_d1_database_id({"success": True, "result": [None]})
+
     def test_full_page_rejected(self):
         payload = {"success": True, "result": [{"name": "other"}] * 100}
         with self.assertRaisesRegex(ValueError, "page cap"):
