@@ -450,6 +450,12 @@ def verify_local_clips(
         ] if isinstance(streams, list) else []
         if not video_streams:
             raise RuntimeError(f"Local QC found no video stream: {clip.name}")
+        audio_streams = [
+            stream for stream in streams
+            if isinstance(stream, dict) and stream.get("codec_type") == "audio"
+        ] if isinstance(streams, list) else []
+        if not audio_streams:
+            raise RuntimeError(f"Local QC found no audio stream: {clip.name}")
         for stream in video_streams:
             width, height = stream.get("width"), stream.get("height")
             if (
