@@ -302,6 +302,21 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
                             "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
                         )
 
+    def test_unreadable_manifest_fails_closed_with_manual_reconciliation_guidance(self):
+        from scripts.cloud_runner import reconcile_existing_output
+
+        with patch("scripts.cloud_runner.subprocess.run") as run:
+            run.side_effect = subprocess.CalledProcessError(
+                1, ["rclone", "cat"], stderr="object not found",
+            )
+            with self.assertRaisesRegex(
+                RuntimeError, "no readable success manifest.*manual reconciliation",
+            ):
+                reconcile_existing_output(
+                    "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
+                )
+            run.assert_called_once()
+
     def test_rejects_missing_or_extra_remote_files(self):
         from scripts.cloud_runner import reconcile_existing_output
 
