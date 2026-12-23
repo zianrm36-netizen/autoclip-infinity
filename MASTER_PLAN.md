@@ -1,19 +1,21 @@
 # AUTOCLIP INFINITY — MASTER PLAN
 
+> **Current operating rule (2026-12-23): cloud-only.** This file preserves the original v3 roadmap as historical project history. Its older Termux-control milestones, local setup steps, and device commands are superseded. Normal operation must use GitHub Actions + Google Drive and must not require Termux, Android shell, local Python/rclone, or a phone-side agent. Optional CLI code may remain for supported computers only.
+
 **Version:** v3 (approved 2026-12-20) — full cloud strategy
 **Status:** ACTIVE
 
 ## Overview
 Automated video clipping pipeline.
 - Heavy processing: cloud (GitHub Actions)
-- Control: Termux (CLI)
+- Control: GitHub Actions (cloud workflow UI)
 - AI: free providers only, automatic failover
 - Storage: Google Drive (gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT})
-- Strategy: FULL CLOUD pipeline. Termux = control only. Legacy local ENGINE/ migrated to cloud (M5) then deleted locally AFTER cloud parity proven (M5.8->M5.9)
+- Strategy: FULL CLOUD pipeline. Phone-side Termux is not part of the supported operating model. Legacy local ENGINE migration notes below are historical.
 
 ## Rules (non-negotiable)
 1. No rebuild of working components (Whisper cloud, HARP parser)
-2. Heavy processing = cloud, Termux = control only
+2. Heavy processing and normal operation = cloud; no phone-side Termux dependency
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
 5. No delete / commit / secret changes without explicit approval
