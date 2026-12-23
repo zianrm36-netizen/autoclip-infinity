@@ -21,7 +21,95 @@ from scripts.cloud_runner import (
     validate_task_payload,
     verify_drive_upload,
     verify_local_clips,
+    probe_source_media,
 )
+
+
+
+class RetryableFailureClassificationTests(unittest.TestCase):
+    def test_network_timeout_and_transient_process_errors_are_retryable(self):
+        import subprocess
+        import urllib.error
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertTrue(is_retryable_failure(TimeoutError("network timeout")))
+        self.assertTrue(is_retryable_failure(ConnectionError("connection reset")))
+        self.assertTrue(is_retryable_failure(urllib.error.URLError("temporary DNS failure")))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError("certificate verify failed")))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError("unknown url type: ftp")))
+        import ssl
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            ssl.SSLCertVerificationError(1, "certificate verify failed")
+        )))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            ssl.SSLError(1, "certificate verify failed")
+        )))
+        import socket
+        self.assertTrue(is_retryable_failure(urllib.error.URLError(
+            socket.gaierror(socket.EAI_AGAIN, "temporary failure in name resolution")
+        )))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            socket.gaierror(socket.EAI_NONAME, "name or service not known")
+        )))
+        self.assertTrue(is_retryable_failure(urllib.error.URLError(
+            ConnectionResetError("connection reset")
+        )))
+        self.assertTrue(is_retryable_failure(subprocess.TimeoutExpired(["ffmpeg"], 10)))
+        transient = subprocess.CalledProcessError(
+            1, ["rclone"], stderr="Failed to connect: connection reset"
+        )
+        self.assertTrue(is_retryable_failure(transient))
+        self.assertTrue(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone"], stderr="temporary failure in name resolution"
+        )))
+        for permanent_detail in (
+            "lookup storage.example: no such host",
+            "lookup storage.example: name or service not known",
+            "tls: failed to verify certificate: x509: certificate signed by unknown authority",
+        ):
+            self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+                1, ["rclone"], stderr=permanent_detail
+            )))
+        rclone_failure = subprocess.CalledProcessError(1, ["rclone", "copy"])
+        self.assertFalse(is_retryable_failure(rclone_failure))
+        self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone", "copy"], stderr="Failed to copy: quota exceeded"
+        )))
+        self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone", "copy"], stderr="401 Unauthorized"
+        )))
+
+    def test_lease_aware_command_captures_stderr_for_classification(self):
+        import sys
+        from scripts.cloud_runner import run_command_with_heartbeat, is_retryable_failure
+
+        class HealthyHeartbeat:
+            def check(self):
+                return None
+
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            run_command_with_heartbeat(
+                [sys.executable, "-c", "import sys; print('quota exceeded', file=sys.stderr); sys.exit(3)"],
+                HealthyHeartbeat(),
+                timeout=5,
+            )
+        self.assertIn("quota exceeded", raised.exception.stderr)
+        self.assertFalse(is_retryable_failure(raised.exception))
+
+    def test_local_resource_and_permission_errors_are_not_retryable(self):
+        import errno
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertFalse(is_retryable_failure(OSError(errno.ENOSPC, "disk full")))
+        self.assertFalse(is_retryable_failure(PermissionError(errno.EACCES, "permission denied")))
+        self.assertTrue(is_retryable_failure(OSError(errno.ECONNRESET, "connection reset")))
+
+    def test_permanent_input_and_unknown_errors_are_not_retryable(self):
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertFalse(is_retryable_failure(ValueError("invalid clip settings")))
+        self.assertFalse(is_retryable_failure(FileNotFoundError("missing ffmpeg")))
+        self.assertFalse(is_retryable_failure(RuntimeError("corrupt media output")))
 
 
 
@@ -851,6 +939,20 @@ class CloudRunnerPayloadTests(unittest.TestCase):
 
 
 
+class RouterIntegrationTests(unittest.TestCase):
+    def test_build_router_uses_repository_provider_adapters_when_key_exists(self):
+        with patch.dict(os.environ, {"GROQ_API_KEY": "test-key"}, clear=True):
+            router = build_router()
+        self.assertEqual(set(router.adapters), {"groq"})
+        self.assertIn("groq", router.states)
+
+    def test_build_router_includes_only_configured_provider_keys(self):
+        with patch.dict(os.environ, {"GROQ_API_KEY": "groq-test-key", "OPENROUTER_API_KEY": "openrouter-test-key"}, clear=True):
+            router = build_router()
+        self.assertEqual(list(router.adapters), ["groq", "openrouter"])
+        self.assertEqual(set(router.states), {"groq", "openrouter"})
+
+
 class LeaseCoverageTests(unittest.TestCase):
     def test_source_file_hash_checks_task_lease(self):
         import tempfile
@@ -880,6 +982,83 @@ class LeaseCoverageTests(unittest.TestCase):
             self.assertIs(capture.call_args.kwargs["heartbeat"], heartbeat)
 
 
+
+
+class SourceMediaPreflightTests(unittest.TestCase):
+    def _run_probe(self, payload):
+        completed = subprocess.CompletedProcess(
+            args=["ffprobe"], returncode=0,
+            stdout=json.dumps(payload), stderr="",
+        )
+        return patch("scripts.cloud_runner.run_capture", return_value=completed)
+
+    def _valid_metadata(self):
+        return {
+            "format": {"duration": "12.5"},
+            "streams": [
+                {
+                    "codec_type": "video", "codec_name": "h264",
+                    "width": 1920, "height": 1080, "duration": "12.5",
+                },
+                {
+                    "codec_type": "audio", "codec_name": "aac",
+                    "duration": "12.5",
+                },
+            ],
+        }
+
+    def test_valid_source_returns_normalized_metadata(self):
+        with self._run_probe(self._valid_metadata()) as probe:
+            result = probe_source_media(Path("source.mp4"))
+        self.assertEqual(result["status"], "valid")
+        self.assertEqual(result["duration_seconds"], 12.5)
+        self.assertEqual((result["width"], result["height"]), (1920, 1080))
+        self.assertEqual(result["video_codec"], "h264")
+        self.assertEqual(result["audio_codec"], "aac")
+        self.assertEqual(probe.call_args.kwargs["timeout"], 60)
+
+    def test_rejects_source_without_video_stream(self):
+        payload = self._valid_metadata()
+        payload["streams"] = [payload["streams"][1]]
+        with self._run_probe(payload):
+            with self.assertRaisesRegex(RuntimeError, "no video stream"):
+                probe_source_media(Path("source.mp4"))
+
+    def test_rejects_source_without_audio_for_transcription(self):
+        payload = self._valid_metadata()
+        payload["streams"] = [payload["streams"][0]]
+        with self._run_probe(payload):
+            with self.assertRaisesRegex(RuntimeError, "no audio stream"):
+                probe_source_media(Path("source.mp4"))
+
+    def test_rejects_invalid_video_dimensions(self):
+        payload = self._valid_metadata()
+        payload["streams"][0]["width"] = 0
+        with self._run_probe(payload):
+            with self.assertRaisesRegex(RuntimeError, "invalid video dimensions"):
+                probe_source_media(Path("source.mp4"))
+
+    def test_rejects_invalid_duration(self):
+        payload = self._valid_metadata()
+        payload["format"]["duration"] = "NaN"
+        with self._run_probe(payload):
+            with self.assertRaisesRegex(RuntimeError, "invalid media duration"):
+                probe_source_media(Path("source.mp4"))
+
+    def test_uses_stream_duration_when_format_duration_is_missing(self):
+        payload = self._valid_metadata()
+        payload["format"] = {}
+        with self._run_probe(payload):
+            result = probe_source_media(Path("source.mp4"))
+        self.assertEqual(result["duration_seconds"], 12.5)
+
+    def test_rejects_malformed_ffprobe_json(self):
+        completed = subprocess.CompletedProcess(
+            args=["ffprobe"], returncode=0, stdout="{broken", stderr="",
+        )
+        with patch("scripts.cloud_runner.run_capture", return_value=completed):
+            with self.assertRaisesRegex(RuntimeError, "invalid JSON"):
+                probe_source_media(Path("source.mp4"))
 
 
 class SubtitleRuntimeTests(unittest.TestCase):
@@ -1176,7 +1355,16 @@ class HarpStageCheckpointTests(unittest.TestCase):
             old_checkpoint = root / "old-checkpoint" / "job-1"
             new_checkpoint = root / "new-checkpoint" / "job-1"
             category = next(iter(pipeline.HARP_RULES))
-            candidate = {"category": category, "start": 0, "end": 2, "text": "Halo dunia"}
+            candidate = {
+                "category": category,
+                "start_seconds": 0,
+                "end_seconds": 2,
+                "duration_seconds": 2,
+                "rule_score": 80,
+                "average_score": 80,
+                "confidence": "heuristic",
+                "evidence": "Halo dunia",
+            }
             sequence = {"title": "opening", "candidate_count": 1}
             with patch.object(pipeline, "parse_srt", return_value=[{"start": 0, "end": 2, "text": "Halo dunia"}]):
                 with patch.object(pipeline, "analyze_segments", return_value=[candidate]) as analyze:
@@ -1194,7 +1382,7 @@ class HarpStageCheckpointTests(unittest.TestCase):
 
             with patch.object(pipeline, "parse_srt", return_value=[{"start": 0, "end": 2, "text": "Halo dunia"}]):
                 with patch.object(pipeline, "analyze_segments", side_effect=AssertionError("HARP should be restored")):
-                    with patch.object(pipeline, "build_story_sequences", side_effect=AssertionError("HARP should be restored")):
+                    with patch.object(pipeline, "build_story_sequences", return_value=[sequence]):
                         with patch.object(pipeline, "render_all", return_value=[{"ok": True, "file": "clip_01.mp4"}]):
                             second = pipeline.run_pipeline(
                                 video, transcript, root / "second-output",

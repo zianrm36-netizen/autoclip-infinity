@@ -141,6 +141,41 @@ class TestBuildSequences(unittest.TestCase):
         self.assertGreater(len(seqs), 0)
         self.assertTrue(seqs[0]["sequence_complete"])
 
+    def test_prefers_complete_path_over_greedy_high_score_reveal(self):
+        hook = self._mk("HOOK", 0)
+        attention = self._mk("ATTENTION", 10)
+        greedy_reveal = self._mk("REVEAL", 100)
+        greedy_reveal["rule_score"] = 100
+        viable_reveal = self._mk("REVEAL", 600)
+        viable_reveal["rule_score"] = 45
+        payoff = self._mk("PAYOFF", 1190)
+        payoff["rule_score"] = 50
+
+        seqs = sa.build_story_sequences([
+            hook, attention, greedy_reveal, viable_reveal, payoff
+        ])
+
+        self.assertEqual(len(seqs), 1)
+        self.assertTrue(seqs[0]["sequence_complete"])
+        self.assertEqual(
+            seqs[0]["stages"]["REVEAL"]["start_seconds"], 600
+        )
+        self.assertEqual(
+            seqs[0]["stages"]["PAYOFF"]["start_seconds"], 1190
+        )
+        self.assertIn("sequence_score", seqs[0])
+
+    def test_sequence_order_is_chronological(self):
+        cands = [
+            self._mk("HOOK", 0),
+            self._mk("ATTENTION", 10),
+            self._mk("REVEAL", 50),
+            self._mk("PAYOFF", 100),
+        ]
+        seq = sa.build_story_sequences(cands)[0]
+        starts = [item["start_seconds"] for item in seq["stages"].values()]
+        self.assertEqual(starts, sorted(starts))
+
 
 class TestMainIntegration(unittest.TestCase):
     def test_main_produces_valid_report(self):
@@ -165,11 +200,13 @@ class TestMainIntegration(unittest.TestCase):
                 sys.argv = old_argv
             self.assertTrue(out.exists())
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.2")
+            self.assertEqual(data["analyzer_version"], "3.3")
             self.assertEqual(data["segment_count"], 4)
             self.assertGreater(data["candidate_count"], 0)
             self.assertIn("story_sequences", data)
             self.assertIn("category_summary", data)
+            self.assertEqual(data["quality_gate"]["status"], "applied")
+            self.assertEqual(data["quality_gate"]["accepted"], data["candidate_count"])
 
 
 REAL_TRANSCRIPT = Path.home() / "storage/shared/AUTOCLIP/ANALYSIS/transcript.srt"
@@ -177,7 +214,7 @@ REAL_TRANSCRIPT = Path.home() / "storage/shared/AUTOCLIP/ANALYSIS/transcript.srt
 
 @unittest.skipUnless(REAL_TRANSCRIPT.exists(), "real transcript not available")
 class TestRealTranscript(unittest.TestCase):
-    def test_v32_analyzer_produces_all_categories(self):
+    def test_v33_analyzer_produces_all_categories(self):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "out.json"
             old_argv = sys.argv
@@ -187,7 +224,7 @@ class TestRealTranscript(unittest.TestCase):
             finally:
                 sys.argv = old_argv
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.2")
+            self.assertEqual(data["analyzer_version"], "3.3")
             self.assertGreaterEqual(data["candidate_count"], 15)
             for cat in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF", "CTA"):
                 self.assertGreaterEqual(

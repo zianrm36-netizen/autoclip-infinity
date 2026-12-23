@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixture-based tests for story_analyzer v3.2 (M4.4) — anti over-fit verification."""
+"""Fixture-based tests for story_analyzer v3.3 (M4.4) — anti over-fit verification."""
 from __future__ import annotations
 
 import json
@@ -36,7 +36,7 @@ class TestCookingTutorialFixture(unittest.TestCase):
         cls.data = run_analyzer(FIXTURES / "cooking_tutorial.srt")
 
     def test_version(self):
-        self.assertEqual(self.data["analyzer_version"], "3.2")
+        self.assertEqual(self.data["analyzer_version"], "3.3")
 
     def test_all_categories_populated(self):
         for cat in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF", "CTA"):
@@ -59,7 +59,7 @@ class TestTechReviewMixedFixture(unittest.TestCase):
         cls.data = run_analyzer(FIXTURES / "tech_review_mixed.srt")
 
     def test_version(self):
-        self.assertEqual(self.data["analyzer_version"], "3.2")
+        self.assertEqual(self.data["analyzer_version"], "3.3")
 
     def test_core_categories_present(self):
         for cat in ("HOOK", "REVEAL", "PAYOFF", "CTA"):
@@ -80,7 +80,7 @@ class TestShortVlogFixture(unittest.TestCase):
         cls.data = run_analyzer(FIXTURES / "short_vlog.srt")
 
     def test_version(self):
-        self.assertEqual(self.data["analyzer_version"], "3.2")
+        self.assertEqual(self.data["analyzer_version"], "3.3")
 
     def test_minimal_detection(self):
         self.assertGreaterEqual(self.data["candidate_count"], 2)

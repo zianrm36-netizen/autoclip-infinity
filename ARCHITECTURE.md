@@ -128,12 +128,13 @@ Loaded on router init (`state_path` param). Corrupt file → graceful empty stat
 
 ## Pipeline Modules
 
-### Story Analyzer v3.2 (`scripts/harp_v3/`)
+### Story Analyzer v3.3 (`scripts/harp_v3/`)
 
 Heuristic candidate detection from SRT (no AI at this stage):
 
     SRT → parse_srt() → segments
         → analyze_segments() → candidates (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
+        → quality_gate.validate_candidates() → accepted + rejected candidates
         → build_story_sequences() → sequences (HOOK → ATTENTION → REVEAL → PAYOFF chain)
 
 **Scoring:**
@@ -141,6 +142,8 @@ Heuristic candidate detection from SRT (no AI at this stage):
 - `keyword` match: 10-15 pts per keyword
 - `MIN_SCORE = 20` — candidate qualifies if ≥20
 - Merge close segments (gap ≤4s, max duration 30s)
+- Deterministic quality gate: finite/in-bounds timestamps, ≤90s candidate duration, score 0–100, non-empty transcript evidence, same-category near-duplicate suppression; cross-category overlap is preserved.
+- Checkpoint-restored candidates are revalidated before AI verification/rendering.
 
 **HARP_RULES** — 5 categories, hybrid phrases (v3.1 specific + v3.0 generic):
 - HOOK, ATTENTION, REVEAL, PAYOFF, CTA

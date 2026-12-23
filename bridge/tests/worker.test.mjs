@@ -116,6 +116,212 @@ test("protected routes reject invalid credentials", async (t) => {
   assert.equal(response.status, 401);
 });
 
+test("explicit retryable failure requeues task with bounded backoff", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const created = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "transient-network-error.mp4" },
+    }), env
+  );
+  const createdBody = await created.json();
+  const claimedResponse = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "retry-test", actions: ["process"] }), env
+  );
+  const claimed = await claimedResponse.json();
+
+  const failed = await worker.fetch(
+    request(`/v1/agent/tasks/${createdBody.task.id}/result`, "POST", {
+      status: "failed",
+      retryable: true,
+      error: "temporary provider timeout",
+      lease_token: claimed.task.lease_token,
+    }), env
+  );
+  const body = await failed.json();
+  assert.equal(failed.status, 200);
+  assert.equal(body.task.status, "queued");
+  assert.equal(body.retry_scheduled, true);
+  assert.equal(typeof body.task.next_retry_at, "string");
+
+  const row = sqlite.prepare(
+    "SELECT status, attempt_count, max_attempts, next_retry_at, lease_token FROM tasks WHERE id = ?"
+  ).get(createdBody.task.id);
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempt_count, 1);
+  assert.equal(row.max_attempts, 3);
+  assert.ok(Date.parse(row.next_retry_at) > Date.now());
+  assert.equal(row.lease_token, null);
+
+  const log = sqlite.prepare(
+    "SELECT event, attempt_count, lease_owner FROM task_recovery_logs WHERE task_id = ?"
+  ).get(createdBody.task.id);
+  assert.equal(log.event, "retry_scheduled");
+  assert.equal(log.attempt_count, 1);
+  assert.equal(log.lease_owner, "retry-test");
+
+  const duplicateReport = await worker.fetch(
+    request(`/v1/agent/tasks/${createdBody.task.id}/result`, "POST", {
+      status: "failed",
+      retryable: true,
+      error: "duplicate stale report",
+      lease_token: claimed.task.lease_token,
+    }), env
+  );
+  assert.equal(duplicateReport.status, 409);
+  assert.equal(sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM task_recovery_logs WHERE task_id = ?"
+  ).get(createdBody.task.id).total, 1);
+});
+
+test("retryable task cannot be reclaimed before backoff and can be reclaimed after", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const created = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "backoff-enforcement.mp4" },
+    }), env
+  );
+  const createdBody = await created.json();
+  const firstClaimResponse = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "first-runner", actions: ["process"] }), env
+  );
+  const firstClaim = await firstClaimResponse.json();
+
+  const failed = await worker.fetch(
+    request(`/v1/agent/tasks/${createdBody.task.id}/result`, "POST", {
+      status: "failed",
+      retryable: true,
+      error: "temporary network timeout",
+      lease_token: firstClaim.task.lease_token,
+    }), env
+  );
+  assert.equal(failed.status, 200);
+
+  const earlyPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "early-runner", actions: ["process"] }), env
+  );
+  assert.equal((await earlyPoll.json()).task, null);
+
+  sqlite.prepare("UPDATE tasks SET next_retry_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1000).toISOString(), createdBody.task.id);
+
+  const retryPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "retry-runner", actions: ["process"] }), env
+  );
+  const retryClaim = await retryPoll.json();
+  assert.equal(retryPoll.status, 200);
+  assert.equal(retryClaim.task.id, createdBody.task.id);
+  assert.equal(retryClaim.task.status, "running");
+  assert.equal(retryClaim.task.attempt_count, 2);
+  assert.notEqual(retryClaim.task.lease_token, firstClaim.task.lease_token);
+});
+
+test("retryable failure becomes terminal when max attempts are exhausted", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const created = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "repeated-transient-error.mp4" },
+    }), env
+  );
+  const createdBody = await created.json();
+  sqlite.prepare("UPDATE tasks SET max_attempts = 1 WHERE id = ?").run(createdBody.task.id);
+  const claimedResponse = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "retry-test", actions: ["process"] }), env
+  );
+  const claimed = await claimedResponse.json();
+
+  const failed = await worker.fetch(
+    request(`/v1/agent/tasks/${createdBody.task.id}/result`, "POST", {
+      status: "failed",
+      retryable: true,
+      error: "temporary provider timeout",
+      lease_token: claimed.task.lease_token,
+    }), env
+  );
+  const body = await failed.json();
+  assert.equal(failed.status, 200);
+  assert.equal(body.task.status, "failed");
+  assert.equal(body.retry_scheduled, undefined);
+
+  const log = sqlite.prepare(
+    "SELECT event, attempt_count FROM task_recovery_logs WHERE task_id = ?"
+  ).get(createdBody.task.id);
+  assert.equal(log.event, "retry_exhausted");
+  assert.equal(log.attempt_count, 1);
+});
+
+test("non-retryable failure remains terminal", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const created = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "invalid-media.mp4" },
+    }), env
+  );
+  const createdBody = await created.json();
+  const claimedResponse = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "retry-test", actions: ["process"] }), env
+  );
+  const claimed = await claimedResponse.json();
+
+  const failed = await worker.fetch(
+    request(`/v1/agent/tasks/${createdBody.task.id}/result`, "POST", {
+      status: "failed",
+      retryable: false,
+      error: "invalid media input",
+      lease_token: claimed.task.lease_token,
+    }), env
+  );
+  const body = await failed.json();
+  assert.equal(failed.status, 200);
+  assert.equal(body.task.status, "failed");
+  assert.equal(sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM task_recovery_logs WHERE task_id = ?"
+  ).get(createdBody.task.id).total, 0);
+});
+
+test("failure result rejects a non-boolean retryable flag", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const created = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "retry-flag-validation.mp4" },
+    }), env
+  );
+  const createdBody = await created.json();
+  const claimedResponse = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "retry-test", actions: ["process"] }), env
+  );
+  const claimed = await claimedResponse.json();
+
+  const failed = await worker.fetch(
+    request(`/v1/agent/tasks/${createdBody.task.id}/result`, "POST", {
+      status: "failed",
+      retryable: "yes",
+      error: "invalid retry flag",
+      lease_token: claimed.task.lease_token,
+    }), env
+  );
+  const body = await failed.json();
+  assert.equal(failed.status, 400);
+  assert.equal(body.error, "invalid_retryable_flag");
+  assert.equal(sqlite.prepare(
+    "SELECT status FROM tasks WHERE id = ?"
+  ).get(createdBody.task.id).status, "running");
+});
+
 test("task can be created, claimed once, and completed", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());

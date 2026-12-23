@@ -3,16 +3,15 @@
 Automated video clipping pipeline — cloud-operated, no Termux-on-phone dependency, free-AI only.
 
 **Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
-**Current integration status (2026-12-23):** staging-only; **NOT production-ready**. Bridge/Cloud Runner integration remains in Draft PR #18 and has not been merged or deployed.
-**Current staging branch:** `cloud-agent-integration-staging`
-**Latest verified staging code:** `5259d4d9807056cfdb8693e5fa71fb0bdbcf7821` (Cloud Runner, Bridge Tests, Pipeline Tests, workflow syntax, and workflow security checks passed)
-**Pull request:** [#18 — Draft / Open / Not merged](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18)
+**Current integration status (2026-12-23):** unified cloud-only candidate in Draft PR #34; **NOT production-ready**. Combined Pipeline, Bridge, Dashboard, and Workflow Security validation is pending on the latest integration head. Staging Access routing and D1 migration remain unconfigured/unapplied.
+**Integration branch:** `integration-system-consolidation` (based on `cloud-agent-integration-staging`)
+**Pull request:** [#34 — Draft / Open / Not merged](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34)
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
 **Runbook:** [RUNBOOK.md](RUNBOOK.md)
 
-The original v1.0 pipeline test count is historical. On the current PR head `5259d4d9807056cfdb8693e5fa71fb0bdbcf7821`, Cloud Runner, Bridge Tests, Pipeline Tests, workflow syntax validation, and workflow security audit all passed. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
+Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on PR #34 as the integration gate. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
 
 ## What It Does
 
@@ -20,7 +19,7 @@ Upload a source video to Google Drive `INPUT`, then start the cloud workflow fro
 
 Pipeline stages (all in cloud):
 1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
-2. **Story Analyzer v3.2** — heuristic candidate detection (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
+2. **Story Analyzer v3.3 + Quality Gate** — heuristic candidate detection (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
 3. **AI Verifier** — batch verify candidates via free AI providers with failover (Groq → Gemini → OpenRouter)
 4. **Renderer** — ffmpeg clip cuts (720x1280 vertical, H.264 + AAC)
 5. **Output** — uploads to Drive `OUTPUT/{job_id}/PIPELINE/`

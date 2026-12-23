@@ -35,7 +35,8 @@ concurrency:
 jobs:
   cloud-runner:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # Budget covers the 60m transcription + 40m pipeline stage limits and setup/upload overhead.
+    timeout-minutes: 150
     steps:
       - name: Checkout staging runner code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -72,8 +73,23 @@ jobs:
             echo "checkpoint_run_id must contain only digits."
             exit 1
           fi
-          gh run view "$CHECKPOINT_RUN_ID" --json databaseId >/dev/null
-          echo "Prior run ID validated; downloading is restricted to this repository's artifact in that run."
+          if [[ "$CHECKPOINT_RUN_ID" == "$GITHUB_RUN_ID" ]]; then
+            echo "A checkpoint cannot be restored from the current run."
+            exit 1
+          fi
+          RUN_METADATA="$(gh run view "$CHECKPOINT_RUN_ID" --json workflowName,status,conclusion,headBranch,event)"
+          echo "$RUN_METADATA" | jq -e '
+            .workflowName == "AUTOCLIP Cloud Runner" and
+            .status == "completed" and
+            .headBranch == "cloud-agent-integration-staging" and
+            .event == "workflow_dispatch" and
+            (.conclusion == "success" or .conclusion == "failure" or
+             .conclusion == "cancelled" or .conclusion == "timed_out")
+          ' >/dev/null || {
+            echo "Checkpoint source must be a completed AUTOCLIP Cloud Runner workflow_dispatch on cloud-agent-integration-staging."
+            exit 1
+          }
+          echo "Checkpoint source run verified: trusted workflow, staging branch, manual dispatch, completed run."
 
       - name: Download prior transcription checkpoint
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true && inputs.checkpoint_run_id != ''

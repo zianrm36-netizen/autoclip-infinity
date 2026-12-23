@@ -12,12 +12,17 @@ on:
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
       - "scripts/test_cloud_runner.py"
+      - "scripts/transcription_checkpoint.py"
+      - "scripts/test_transcription_checkpoint.py"
+      - "scripts/transcription_checkpoint.py"
+      - "scripts/test_transcription_checkpoint.py"
       - "scripts/autoclip_cli.py"
       - "scripts/test_autoclip_cli.py"
       - "requirements.txt"
       - ".github/workflows/pipeline-tests.yml"
   pull_request:
     branches:
+      - cloud-agent-integration-staging
       - main
       - recovery-engine-staging
     paths:

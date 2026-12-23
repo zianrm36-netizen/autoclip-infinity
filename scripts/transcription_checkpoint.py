@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -27,7 +28,8 @@ def _sha256(path: Path) -> str:
 def _valid_identity(task_id: str, job_id: str, source_sha256: str, language: str) -> None:
     if not isinstance(task_id, str) or not task_id or len(task_id) > 128:
         raise ValueError("Invalid checkpoint task_id")
-    if not isinstance(job_id, str) or not job_id or len(job_id) > 100:
+    if (not isinstance(job_id, str)
+            or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id)):
         raise ValueError("Invalid checkpoint job_id")
     if (not isinstance(source_sha256, str) or len(source_sha256) != 64
             or any(ch not in "0123456789abcdef" for ch in source_sha256)):
@@ -48,17 +50,32 @@ def write_transcription_checkpoint(
     """Atomically publish a completed transcription checkpoint for artifact upload."""
     _valid_identity(task_id, job_id, source_sha256, language)
     srt_path, txt_path = Path(srt_path), Path(txt_path)
-    if not srt_path.is_file() or not txt_path.is_file():
-        raise ValueError("Transcription checkpoint requires both SRT and TXT files")
+    if (srt_path.is_symlink() or txt_path.is_symlink()
+            or not srt_path.is_file() or not txt_path.is_file()):
+        raise ValueError("Transcription checkpoint requires regular, non-symlink SRT and TXT files")
     if srt_path.stat().st_size <= 0 or txt_path.stat().st_size <= 0:
         raise ValueError("Transcription checkpoint files must be non-empty")
 
     root = Path(checkpoint_root)
+    if root.is_symlink():
+        raise ValueError("Checkpoint root must not be a symlink")
     root.mkdir(parents=True, exist_ok=True)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Checkpoint root must be a regular directory")
     target = root / job_id
-    target.mkdir(parents=True, exist_ok=True)
+    if target.is_symlink():
+        raise ValueError("Checkpoint target must not be a symlink")
+    if target.exists():
+        if not target.is_dir() or any(target.iterdir()):
+            raise FileExistsError(f"Checkpoint already exists for job {job_id}")
+        target.rmdir()
+
+    # Build a complete directory away from the published path, then expose it
+    # with one same-filesystem rename so interrupted writes cannot leave a
+    # partially populated checkpoint that blocks later retries.
     with tempfile.TemporaryDirectory(prefix=".checkpoint-", dir=root) as temporary:
-        staging = Path(temporary)
+        staging = Path(temporary) / "published"
+        staging.mkdir()
         shutil.copyfile(srt_path, staging / "transcript.srt")
         shutil.copyfile(txt_path, staging / "transcript.txt")
         metadata = {
@@ -83,11 +100,7 @@ def write_transcription_checkpoint(
             json.dumps(metadata, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
-        # Never overwrite a checkpoint directory from another attempt.
-        if target.exists() and any(target.iterdir()):
-            raise FileExistsError(f"Checkpoint already exists for job {job_id}")
-        for name in ("transcript.srt", "transcript.txt", "checkpoint.json"):
-            os.replace(staging / name, target / name)
+        os.replace(staging, target)
     return target
 
 
@@ -102,9 +115,15 @@ def restore_transcription_checkpoint(
 ) -> bool:
     """Restore only a fully matching checkpoint; invalid artifacts are ignored."""
     _valid_identity(task_id, job_id, source_sha256, language)
-    source = Path(checkpoint_root) / job_id
+    root = Path(checkpoint_root)
     try:
-        metadata = json.loads((source / "checkpoint.json").read_text(encoding="utf-8"))
+        if root.is_symlink() or not root.is_dir():
+            return False
+        source = root / job_id
+        metadata_path = source / "checkpoint.json"
+        if source.is_symlink() or not source.is_dir() or metadata_path.is_symlink():
+            return False
+        metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
         if not isinstance(metadata, dict):
             return False
         if (
@@ -122,7 +141,7 @@ def restore_transcription_checkpoint(
         for name in ("transcript.srt", "transcript.txt"):
             path = source / name
             entry = entries[name]
-            if not isinstance(entry, dict) or not path.is_file():
+            if not isinstance(entry, dict) or path.is_symlink() or not path.is_file():
                 return False
             if (isinstance(entry.get("size"), bool)
                     or not isinstance(entry.get("size"), int)
@@ -134,14 +153,28 @@ def restore_transcription_checkpoint(
         target_srt, target_txt = Path(srt_path), Path(txt_path)
         target_srt.parent.mkdir(parents=True, exist_ok=True)
         target_txt.parent.mkdir(parents=True, exist_ok=True)
-        # Copy to sibling temporary files then atomically replace destinations.
+        # Use unpredictable, exclusively-created sibling files. A predictable
+        # temporary name could be pre-planted as a symlink and redirect writes.
         for source_path, target_path in (
             (source / "transcript.srt", target_srt),
             (source / "transcript.txt", target_txt),
         ):
-            temporary = target_path.with_name(target_path.name + ".checkpoint-tmp")
-            shutil.copyfile(source_path, temporary)
-            os.replace(temporary, target_path)
+            fd, temporary_name = tempfile.mkstemp(
+                prefix=f".{target_path.name}.checkpoint-",
+                dir=target_path.parent,
+            )
+            temporary = Path(temporary_name)
+            try:
+                with os.fdopen(fd, "wb") as destination, source_path.open("rb") as origin:
+                    shutil.copyfileobj(origin, destination)
+                    destination.flush()
+                    os.fsync(destination.fileno())
+                os.replace(temporary, target_path)
+            finally:
+                try:
+                    temporary.unlink()
+                except FileNotFoundError:
+                    pass
         return True
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return False

@@ -2,6 +2,7 @@
 """One-task Cloud Runner for AUTOCLIP INFINITY Bridge."""
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import importlib.util
@@ -10,6 +11,7 @@ import os
 import re
 import signal
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -149,39 +151,51 @@ def run_command_with_heartbeat(
     limit = COMMAND_TIMEOUT_SECONDS if timeout is None else timeout
     heartbeat.check()
     print(f"+ (timeout={limit}s, lease-aware)", " ".join(args), flush=True)
-    process = subprocess.Popen(args, start_new_session=True)
-    deadline = time.monotonic() + limit
-    try:
-        while True:
-            heartbeat.check()
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError(
-                    f"Command exceeded its {limit}s timeout: {args[0]}"
-                )
-            try:
-                return_code = process.wait(timeout=min(1.0, remaining))
-                if return_code:
-                    raise subprocess.CalledProcessError(return_code, args)
+    # Keep stdout attached to the runner log, but capture stderr in a temporary
+    # file so large subprocess output cannot deadlock a pipe or consume RAM.
+    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as stderr_capture:
+        process = subprocess.Popen(
+            args, start_new_session=True, stderr=stderr_capture
+        )
+        deadline = time.monotonic() + limit
+        try:
+            while True:
                 heartbeat.check()
-                return
-            except subprocess.TimeoutExpired:
-                continue
-    except BaseException:
-        if process.poll() is None:
-            try:
-                os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError(
+                        f"Command exceeded its {limit}s timeout: {args[0]}"
+                    )
                 try:
-                    os.killpg(process.pid, signal.SIGKILL)
+                    return_code = process.wait(timeout=min(1.0, remaining))
+                    stderr_capture.flush()
+                    stderr_capture.seek(0)
+                    stderr_text = stderr_capture.read()
+                    if return_code:
+                        raise subprocess.CalledProcessError(
+                            return_code, args, stderr=stderr_text
+                        )
+                    if stderr_text:
+                        print(stderr_text, file=sys.stderr, end="", flush=True)
+                    heartbeat.check()
+                    return
+                except subprocess.TimeoutExpired:
+                    continue
+        except BaseException:
+            if process.poll() is None:
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
-                process.wait()
-        raise
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    process.wait()
+            raise
 
 
 def run_capture(
@@ -314,13 +328,12 @@ def build_router():
     try:
         from router.adapters import build_router as make_router
     except ModuleNotFoundError as exc:
-        # The staging pipeline currently ships ai_verifier.py but not the
-        # optional router package. Do not fail the entire media job merely
-        # because provider credentials exist; full_pipeline has a safe
-        # heuristic verification path when router=None.
-        if exc.name == "router" or (exc.name or "").startswith("router."):
+        # Heuristic verification is an intentional fallback only when the
+        # repository's optional router package is unavailable. Missing
+        # nested dependencies must surface instead of silently disabling AI.
+        if exc.name == "router":
             print(
-                "AI router package is not installed; continuing with "
+                "AI Router package is unavailable; continuing with "
                 "heuristic verification (no AI provider call).",
                 file=sys.stderr,
                 flush=True,
@@ -358,6 +371,83 @@ def validate_task_payload(task: dict) -> tuple[str, str, str, int]:
     if set(payload) - {"video", "job_id", "language", "max_clips"}:
         raise ValueError("Unsupported process parameter")
     return video_name, job_id, language, max_clips
+
+
+def probe_source_media(video_path: Path, heartbeat: Heartbeat | None = None) -> dict:
+    """Fail fast on corrupt or unusable source media before Whisper/FFmpeg work."""
+    result = run_capture(
+        [
+            "ffprobe", "-v", "error",
+            "-show_entries",
+            "format=duration:stream=codec_type,codec_name,width,height,duration",
+            "-of", "json", str(video_path),
+        ],
+        timeout=60,
+        heartbeat=heartbeat,
+    )
+    try:
+        metadata = json.loads(result.stdout)
+    except (json.JSONDecodeError, TypeError):
+        raise RuntimeError("Source media preflight: ffprobe returned invalid JSON") from None
+    if not isinstance(metadata, dict):
+        raise RuntimeError("Source media preflight: ffprobe metadata must be an object")
+
+    streams = metadata.get("streams")
+    if not isinstance(streams, list):
+        raise RuntimeError("Source media preflight: stream metadata is missing")
+    video_streams = [
+        stream for stream in streams
+        if isinstance(stream, dict) and stream.get("codec_type") == "video"
+    ]
+    audio_streams = [
+        stream for stream in streams
+        if isinstance(stream, dict) and stream.get("codec_type") == "audio"
+    ]
+    if not video_streams:
+        raise RuntimeError("Source media preflight: source has no video stream")
+    if not audio_streams:
+        raise RuntimeError(
+            "Source media preflight: source has no audio stream for transcription"
+        )
+
+    video = video_streams[0]
+    width = video.get("width")
+    height = video.get("height")
+    if (
+        isinstance(width, bool) or not isinstance(width, int) or width <= 0
+        or isinstance(height, bool) or not isinstance(height, int) or height <= 0
+    ):
+        raise RuntimeError("Source media preflight: invalid video dimensions")
+
+    format_data = metadata.get("format")
+    if not isinstance(format_data, dict):
+        format_data = {}
+    raw_duration = format_data.get("duration")
+    if raw_duration in (None, "", "N/A"):
+        durations = []
+        for stream in video_streams + audio_streams:
+            try:
+                value = float(stream.get("duration"))
+            except (TypeError, ValueError, OverflowError):
+                continue
+            if math.isfinite(value) and value > 0:
+                durations.append(value)
+        raw_duration = max(durations) if durations else None
+    try:
+        duration = float(raw_duration)
+    except (TypeError, ValueError, OverflowError):
+        raise RuntimeError("Source media preflight: invalid media duration") from None
+    if not math.isfinite(duration) or duration <= 0:
+        raise RuntimeError("Source media preflight: invalid media duration")
+
+    return {
+        "status": "valid",
+        "duration_seconds": round(duration, 3),
+        "width": width,
+        "height": height,
+        "video_codec": str(video.get("codec_name") or "unknown"),
+        "audio_codec": str(audio_streams[0].get("codec_name") or "unknown"),
+    }
 
 
 def verify_subtitle_runtime(heartbeat: Heartbeat | None = None):
@@ -919,7 +1009,85 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
     return False
 
 
-def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3) -> bool:
+def is_retryable_failure(exc: Exception) -> bool:
+    """Retry only errors with concrete evidence of a transient condition."""
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        if isinstance(reason, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
+            return True
+        if isinstance(reason, OSError):
+            if isinstance(reason, socket.gaierror) and reason.errno == socket.EAI_AGAIN:
+                return True
+            transient_url_errnos = {
+                errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
+                errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+                errno.ENETDOWN,
+            }
+            return reason.errno in transient_url_errnos
+        reason_text = str(reason).lower()
+        permanent_url_markers = (
+            "certificate verify failed", "certificate verification failed",
+            "self signed certificate", "unknown certificate authority",
+            "x509: certificate signed by unknown authority",
+            "name or service not known", "no such host",
+        )
+        if any(marker in reason_text for marker in permanent_url_markers):
+            return False
+        transient_url_markers = (
+            "temporary dns failure", "temporary failure in name resolution",
+            "timed out", "timeout", "connection reset", "connection refused",
+            "network is unreachable", "temporarily unavailable", "try again",
+        )
+        return any(marker in reason_text for marker in transient_url_markers)
+    if isinstance(exc, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
+        return True
+    if isinstance(exc, FileNotFoundError):
+        return False
+    if isinstance(exc, RuntimeError):
+        # api() converts HTTPError responses into RuntimeError. Retry only
+        # status codes that indicate throttling or a transient server failure.
+        match = re.search(r"\bBridge HTTP (\d{3})\b", str(exc))
+        if match:
+            status = int(match.group(1))
+            return status in {408, 425, 429} or 500 <= status <= 599
+        return False
+    if isinstance(exc, OSError):
+        transient_errnos = {
+            errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
+            errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+            errno.ENETDOWN,
+        }
+        return exc.errno in transient_errnos
+    if isinstance(exc, subprocess.CalledProcessError):
+        detail = " ".join(
+            str(value or "") for value in (exc.stdout, exc.stderr, exc.output)
+        ).lower()
+        permanent_markers = (
+            "unauthorized", "authentication failed", "invalid_grant",
+            "permission denied", "insufficient storage", "quota exceeded",
+            "no space left on device", "not found", "doesn't exist",
+            "invalid configuration", "failed to create file system",
+            "certificate verify failed", "certificate verification failed",
+            "self signed certificate", "unknown certificate authority",
+            "x509: certificate signed by unknown authority",
+            "name or service not known", "no such host",
+        )
+        if any(marker in detail for marker in permanent_markers):
+            return False
+        transient_markers = (
+            "timed out", "timeout", "temporarily unavailable",
+            "connection reset", "connection refused", "network is unreachable",
+            "could not resolve host", "failed to connect", "tls handshake",
+            "try again", "temporary failure in name resolution",
+            "temporary dns failure",
+        )
+        if any(marker in detail for marker in transient_markers):
+            return True
+        return False
+    return False
+
+
+def report_failure_with_retry(task_id: str, token: str, message: str, retries: int = 3, retryable: bool = False, attempt_count: int | None = None) -> bool:
     """Retry a failed-task report and reconcile lost acknowledgements via Bridge status."""
     if retries < 1:
         raise ValueError("retries must be at least 1")
@@ -928,14 +1096,23 @@ def report_failure_with_retry(task_id: str, token: str, message: str, retries: i
         try:
             api("POST", f"/v1/agent/tasks/{task_id}/result", {
                 "status": "failed", "lease_token": token, "error": message,
+                "retryable": retryable,
             })
             return True
         except Exception as exc:
             # The Bridge may have committed the failure before its response was lost.
             try:
                 current = api("GET", f"/v1/tasks/{task_id}")
-                if current.get("task", {}).get("status") == "failed":
-                    print("Task failure confirmed by Bridge status after uncertain response.", flush=True)
+                current_task = current.get("task", {})
+                accepted_statuses = {"failed", "queued"} if retryable else {"failed"}
+                reclaimed = (
+                    retryable
+                    and current_task.get("status") == "running"
+                    and isinstance(attempt_count, int)
+                    and current_task.get("attempt_count", 0) > attempt_count
+                )
+                if current_task.get("status") in accepted_statuses or reclaimed:
+                    print("Task failure/retry disposition confirmed by Bridge status after uncertain response.", flush=True)
                     return True
             except Exception as status_exc:
                 print(
@@ -984,6 +1161,10 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         return reconcile_existing_output(
             str(task.get("id")), job_id, source_sha256, remote_output, heartbeat,
         )
+
+    source_media = probe_source_media(video_path, heartbeat)
+    print("Source media preflight:", json.dumps(source_media), flush=True)
+
     from scripts.transcription_checkpoint import (
         restore_transcription_checkpoint, write_transcription_checkpoint,
     )
@@ -1016,6 +1197,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
             language, srt_path, txt_path,
         )
         whisper_report["restored_from_checkpoint"] = False
+    whisper_report["source_media"] = source_media
     (out_dir / "whisper_report.json").write_text(
         json.dumps(whisper_report, indent=2), encoding="utf-8"
     )
@@ -1141,7 +1323,11 @@ def main() -> int:
             print("Lease lost while handling failure; no result submitted.", file=sys.stderr)
             return 2
         message = f"{type(exc).__name__}: {exc}"[:300]
-        if not report_failure_with_retry(task_id, token, message):
+        retryable = is_retryable_failure(exc)
+        if not report_failure_with_retry(
+            task_id, token, message, retryable=retryable,
+            attempt_count=task.get("attempt_count"),
+        ):
             print(
                 "TASK FAILED LOCALLY, BUT BRIDGE FAILURE ACKNOWLEDGEMENT IS UNKNOWN; "
                 "leaving lease recovery to Bridge.",
