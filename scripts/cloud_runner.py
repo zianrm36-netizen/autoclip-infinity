@@ -30,6 +30,7 @@ WORK = ROOT / "cloud-runner-work"
 INPUT = WORK / "input"
 OUTPUT = WORK / "out"
 CHECKPOINTS = Path(os.environ.get("CLOUD_CHECKPOINT_DIR", str(WORK / "checkpoints")))
+CHECKPOINT_RESTORE = Path(os.environ.get("CLOUD_CHECKPOINT_RESTORE_DIR", str(WORK / "checkpoint-restore")))
 HEARTBEAT_SECONDS = 60
 HEARTBEAT_RETRIES = 3
 HEARTBEAT_RETRY_DELAY_SECONDS = 5
@@ -985,7 +986,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
         restore_transcription_checkpoint, write_transcription_checkpoint,
     )
     checkpoint_restored = restore_transcription_checkpoint(
-        CHECKPOINTS, str(task.get("id")), job_id, source_sha256, language,
+        CHECKPOINT_RESTORE, str(task.get("id")), job_id, source_sha256, language,
         srt_path, txt_path,
     )
     if checkpoint_restored:
