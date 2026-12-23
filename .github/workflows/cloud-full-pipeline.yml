@@ -233,6 +233,17 @@ jobs:
           print("Counts:", report["counts"])
           print("AI verified:", report.get("ai_verified"))
           print("Fallback reason:", report.get("fallback_reason"))
+
+          successful_states = {
+              "completed",
+              "completed_partial",
+              "completed_no_candidates",
+              "completed_no_verified_candidates",
+          }
+          if report.get("status") not in successful_states:
+              raise SystemExit(
+                  f"Pipeline did not reach a successful terminal state: {report.get('status')!r}; refusing Drive upload."
+              )
           PY
 
       - name: Save cloud artifacts before optional Drive upload
