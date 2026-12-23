@@ -50,12 +50,13 @@
       <article class="card"><div class="metric-label">Total jobs</div><div class="metric" id="metric-total">12</div><div class="metric-foot">Data contoh dashboard</div></article>
       <article class="card"><div class="metric-label">Berhasil</div><div class="metric" id="metric-succeeded">8</div><div class="metric-foot">Status simulasi</div></article>
       <article class="card"><div class="metric-label">Dalam antrean</div><div class="metric" id="metric-queued">2</div><div class="metric-foot">Status simulasi</div></article>
+      <article class="card"><div class="metric-label">Sedang berjalan</div><div class="metric" id="metric-running">1</div><div class="metric-foot">Status simulasi</div></article>
       <article class="card"><div class="metric-label">Perlu perhatian</div><div class="metric" id="metric-failed">1</div><div class="metric-foot">Status simulasi</div></article>
     </section>
     <section class="section" id="jobs">
       <div class="section-head"><h2>Recent jobs</h2><small>Contoh tampilan · bukan data live</small></div>
       <div class="card table-wrap">
-        <table><thead><tr><th>JOB ID</th><th>SUMBER</th><th>STATUS</th><th>UPDATED</th></tr></thead>
+        <table><thead><tr><th>JOB ID</th><th>AKSI</th><th>STATUS</th><th>UPDATED</th></tr></thead>
           <tbody id="recent-jobs">
             <tr><td>ADV150-DEMO-01</td><td>sample_adv.mp4</td><td><span class="status ok">Succeeded</span></td><td>Hari ini</td></tr>
             <tr><td>CLIP-DEMO-02</td><td>podcast_sample.mp4</td><td><span class="status wait">Queued</span></td><td>Hari ini</td></tr>
@@ -111,6 +112,7 @@
     byId("metric-total").textContent = String(summary.total);
     byId("metric-succeeded").textContent = String(summary.succeeded);
     byId("metric-queued").textContent = String(summary.queued);
+    byId("metric-running").textContent = String(summary.running);
     byId("metric-failed").textContent = String(summary.failed);
     const rows = Array.isArray(data.recent_tasks) ? data.recent_tasks : [];
     const body = byId("recent-jobs");
