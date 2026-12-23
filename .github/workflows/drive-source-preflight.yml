@@ -27,7 +27,7 @@ jobs:
 
       - name: Configure Google Drive
         env:
-          RCLONE_CONFIG_CONTENT: \${{ secrets.RCLONE_CONFIG_CONTENT }}
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
         shell: bash
         run: |
           set -euo pipefail
