@@ -255,12 +255,46 @@ jobs:
               check=True, capture_output=True, text=True, timeout=120,
           )
           remote_entries = json.loads(listing.stdout)
-          actual = {
-              item.get("Path"): item.get("Size")
-              for item in remote_entries
-              if item.get("Path") != "AUTOCLIP_SUCCESS_MANIFEST.json"
-          }
-          expected = {item.get("path"): item.get("size") for item in files}
+          if not isinstance(remote_entries, list):
+              raise SystemExit("Remote output inventory is not a list.")
+
+          # Validate the manifest inventory before building dictionaries: a
+          # comprehension would silently hide duplicate paths and malformed entries.
+          expected = {}
+          for entry in files:
+              if not isinstance(entry, dict):
+                  raise SystemExit("Malformed entry in remote success manifest.")
+              rel = entry.get("path")
+              size = entry.get("size")
+              digest = entry.get("sha256")
+              if (not isinstance(rel, str) or not rel or rel.startswith("/")
+                      or "\\" in rel
+                      or any(part in ("", ".", "..") for part in rel.split("/"))
+                      or rel == "AUTOCLIP_SUCCESS_MANIFEST.json"):
+                  raise SystemExit("Unsafe path in remote success manifest.")
+              if (rel in expected or isinstance(size, bool)
+                      or not isinstance(size, int) or size < 0
+                      or not isinstance(digest, str)
+                      or not re.fullmatch(r"[0-9a-f]{64}", digest)):
+                  raise SystemExit("Duplicate path or invalid file metadata in remote success manifest.")
+              expected[rel] = size
+
+          actual = {}
+          for item in remote_entries:
+              if not isinstance(item, dict):
+                  raise SystemExit("Malformed entry in remote Drive inventory.")
+              rel = item.get("Path")
+              size = item.get("Size")
+              if rel == "AUTOCLIP_SUCCESS_MANIFEST.json":
+                  continue
+              if (not isinstance(rel, str) or not rel or rel.startswith("/")
+                      or "\\" in rel
+                      or any(part in ("", ".", "..") for part in rel.split("/"))
+                      or rel in actual or isinstance(size, bool)
+                      or not isinstance(size, int) or size < 0):
+                  raise SystemExit("Duplicate or invalid path/size in remote Drive inventory.")
+              actual[rel] = size
+
           if actual != expected:
               raise SystemExit("Remote output inventory differs from the success manifest.")
 
