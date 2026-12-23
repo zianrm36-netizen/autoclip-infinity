@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import importlib.util
 import math
 import os
 import re
 import signal
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -377,21 +379,42 @@ def verify_subtitle_runtime(heartbeat: Heartbeat | None = None):
 
 
 def prepare_runtime(heartbeat: Heartbeat):
-    """Install processing dependencies and verify subtitle support after a task is claimed."""
-    run_command(["sudo", "apt-get", "update"], heartbeat=heartbeat)
-    heartbeat.check()
-    run_command([
-        "sudo", "apt-get", "install", "-y",
-        "ffmpeg", "rclone", "fonts-dejavu-core", "fontconfig",
-    ], heartbeat=heartbeat)
-    heartbeat.check()
+    """Install only missing cloud dependencies, then verify the media runtime."""
+    required_commands = {
+        "ffmpeg": "ffmpeg",
+        "ffprobe": "ffmpeg",
+        "rclone": "rclone",
+        "fc-match": "fontconfig",
+    }
+    missing_packages = sorted({
+        package for command, package in required_commands.items()
+        if shutil.which(command) is None
+    })
+    if missing_packages:
+        run_command(["sudo", "apt-get", "update"], heartbeat=heartbeat)
+        heartbeat.check()
+        run_command(
+            ["sudo", "apt-get", "install", "-y", *missing_packages,
+             "fonts-dejavu-core"],
+            heartbeat=heartbeat,
+        )
+        heartbeat.check()
+
     subtitle_runtime = verify_subtitle_runtime(heartbeat)
     print("Subtitle runtime verified:", json.dumps(subtitle_runtime), flush=True)
-    run_command([
-        sys.executable, "-m", "pip", "install", "--upgrade",
-        "-r", "requirements-cloud.txt",
-    ], heartbeat=heartbeat)
-    heartbeat.check()
+
+    missing_python = [
+        module for module in ("faster_whisper", "av")
+        if importlib.util.find_spec(module) is None
+    ]
+    if missing_python:
+        run_command([
+            sys.executable, "-m", "pip", "install",
+            "-r", "requirements-cloud.txt",
+        ], heartbeat=heartbeat)
+        heartbeat.check()
+    else:
+        print("Cloud Python dependencies already available; skipping pip install.", flush=True)
 
 
 def require_successful_pipeline(report: dict) -> str:
