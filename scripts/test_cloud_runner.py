@@ -1021,5 +1021,95 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
         self.assertIn("inputs.run_queue == true", condition)
 
 
+
+
+
+class TranscriptionCheckpointTests(unittest.TestCase):
+    def test_round_trip_restores_only_matching_transcript(self):
+        from scripts.transcription_checkpoint import (
+            restore_transcription_checkpoint, write_transcription_checkpoint,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            srt, txt = root / "source.srt", root / "source.txt"
+            srt.write_text("1\\n00:00:00,000 --> 00:00:01,000\\nHalo\\n", encoding="utf-8")
+            txt.write_text("Halo\\n", encoding="utf-8")
+            checkpoint_root = root / "checkpoints"
+            write_transcription_checkpoint(
+                checkpoint_root, "task-123", "job-123", "a" * 64, "id", srt, txt
+            )
+            restored_srt, restored_txt = root / "restored" / "transcript.srt", root / "restored" / "transcript.txt"
+            self.assertTrue(restore_transcription_checkpoint(
+                checkpoint_root, "task-123", "job-123", "a" * 64, "id",
+                restored_srt, restored_txt,
+            ))
+            self.assertEqual(restored_srt.read_text(encoding="utf-8"), srt.read_text(encoding="utf-8"))
+            self.assertEqual(restored_txt.read_text(encoding="utf-8"), txt.read_text(encoding="utf-8"))
+
+    def test_rejects_wrong_source_or_task_identity(self):
+        from scripts.transcription_checkpoint import (
+            restore_transcription_checkpoint, write_transcription_checkpoint,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            srt, txt = root / "source.srt", root / "source.txt"
+            srt.write_text("subtitle", encoding="utf-8")
+            txt.write_text("text", encoding="utf-8")
+            checkpoint_root = root / "checkpoints"
+            write_transcription_checkpoint(checkpoint_root, "task-1", "job-1", "b" * 64, "id", srt, txt)
+            self.assertFalse(restore_transcription_checkpoint(
+                checkpoint_root, "task-2", "job-1", "b" * 64, "id",
+                root / "out.srt", root / "out.txt",
+            ))
+            self.assertFalse(restore_transcription_checkpoint(
+                checkpoint_root, "task-1", "job-1", "c" * 64, "id",
+                root / "out.srt", root / "out.txt",
+            ))
+
+    def test_rejects_tampered_transcript(self):
+        from scripts.transcription_checkpoint import (
+            restore_transcription_checkpoint, write_transcription_checkpoint,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            srt, txt = root / "source.srt", root / "source.txt"
+            srt.write_text("subtitle", encoding="utf-8")
+            txt.write_text("text", encoding="utf-8")
+            checkpoint_root = root / "checkpoints"
+            checkpoint = write_transcription_checkpoint(
+                checkpoint_root, "task-1", "job-1", "d" * 64, "id", srt, txt
+            )
+            (checkpoint / "transcript.srt").write_text("tampered", encoding="utf-8")
+            self.assertFalse(restore_transcription_checkpoint(
+                checkpoint_root, "task-1", "job-1", "d" * 64, "id",
+                root / "out.srt", root / "out.txt",
+            ))
+
+    def test_refuses_to_overwrite_existing_checkpoint(self):
+        from scripts.transcription_checkpoint import write_transcription_checkpoint
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            srt, txt = root / "source.srt", root / "source.txt"
+            srt.write_text("subtitle", encoding="utf-8")
+            txt.write_text("text", encoding="utf-8")
+            checkpoint_root = root / "checkpoints"
+            write_transcription_checkpoint(checkpoint_root, "task-1", "job-1", "e" * 64, "id", srt, txt)
+            with self.assertRaises(FileExistsError):
+                write_transcription_checkpoint(checkpoint_root, "task-1", "job-1", "e" * 64, "id", srt, txt)
+
+
+class CheckpointWorkflowContractTests(unittest.TestCase):
+    def test_checkpoint_artifact_access_is_scoped_to_staging_runner(self):
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github" / "workflows" / "cloud-agent-runner.yml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("actions: read", workflow)
+        self.assertIn("checkpoint_run_id", workflow)
+        self.assertIn("actions/download-artifact@", workflow)
+        self.assertIn("CLOUD_CHECKPOINT_DIR", workflow)
+        self.assertIn("autoclip-transcription-checkpoints-${{ github.run_id }}", workflow)
+        self.assertIn("retention-days: 3", workflow)
+
 if __name__ == "__main__":
     unittest.main()
