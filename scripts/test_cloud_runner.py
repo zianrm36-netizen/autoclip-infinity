@@ -1355,7 +1355,16 @@ class HarpStageCheckpointTests(unittest.TestCase):
             old_checkpoint = root / "old-checkpoint" / "job-1"
             new_checkpoint = root / "new-checkpoint" / "job-1"
             category = next(iter(pipeline.HARP_RULES))
-            candidate = {"category": category, "start": 0, "end": 2, "text": "Halo dunia"}
+            candidate = {
+                "category": category,
+                "start_seconds": 0,
+                "end_seconds": 2,
+                "duration_seconds": 2,
+                "rule_score": 80,
+                "average_score": 80,
+                "confidence": "heuristic",
+                "evidence": "Halo dunia",
+            }
             sequence = {"title": "opening", "candidate_count": 1}
             with patch.object(pipeline, "parse_srt", return_value=[{"start": 0, "end": 2, "text": "Halo dunia"}]):
                 with patch.object(pipeline, "analyze_segments", return_value=[candidate]) as analyze:
