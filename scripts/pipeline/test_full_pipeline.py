@@ -249,6 +249,38 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertTrue((out / "verified_candidates.json").exists())
             self.assertTrue((out / "pipeline_report.json").exists())
 
+    def test_checkpoint_reuse_is_safe_and_revalidates_candidates(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            video = make_video(root)
+            srt = make_srt(root)
+            output = root / "out"
+            checkpoint_dir = root / "checkpoints"
+            identity = {
+                "task_id": "TASK-CHECKPOINT-001",
+                "source_sha256": "a" * 64,
+            }
+            with patch.object(FP, "render_all", return_value=_fake_render([True])):
+                first = FP.run_pipeline(
+                    video, srt, output,
+                    checkpoint_dir=checkpoint_dir,
+                    checkpoint_identity=identity,
+                )
+                second = FP.run_pipeline(
+                    video, srt, output,
+                    checkpoint_dir=checkpoint_dir,
+                    checkpoint_identity=identity,
+                )
+
+            self.assertEqual(first["status"], "completed")
+            self.assertFalse(first["harp_checkpoint_restored"])
+            self.assertEqual(second["status"], "completed")
+            self.assertTrue(second["harp_checkpoint_restored"])
+            self.assertEqual(
+                second["counts"]["candidates"],
+                json.loads((output / "story_candidates.json").read_text())["quality_gate"]["accepted"],
+            )
+
     def test_no_router_provided(self):
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
