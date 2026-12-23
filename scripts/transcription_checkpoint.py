@@ -57,7 +57,11 @@ def write_transcription_checkpoint(
         raise ValueError("Transcription checkpoint files must be non-empty")
 
     root = Path(checkpoint_root)
+    if root.is_symlink():
+        raise ValueError("Checkpoint root must not be a symlink")
     root.mkdir(parents=True, exist_ok=True)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Checkpoint root must be a regular directory")
     target = root / job_id
     if target.is_symlink():
         raise ValueError("Checkpoint target must not be a symlink")
@@ -111,8 +115,11 @@ def restore_transcription_checkpoint(
 ) -> bool:
     """Restore only a fully matching checkpoint; invalid artifacts are ignored."""
     _valid_identity(task_id, job_id, source_sha256, language)
-    source = Path(checkpoint_root) / job_id
+    root = Path(checkpoint_root)
     try:
+        if root.is_symlink() or not root.is_dir():
+            return False
+        source = root / job_id
         metadata_path = source / "checkpoint.json"
         if source.is_symlink() or not source.is_dir() or metadata_path.is_symlink():
             return False
