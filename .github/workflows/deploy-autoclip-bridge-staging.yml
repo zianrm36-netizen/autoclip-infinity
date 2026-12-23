@@ -19,8 +19,8 @@ jobs:
     steps:
       - name: Checkout staging branch
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-          with:
-            persist-credentials: false
+        with:
+          persist-credentials: false
 
       - name: Verify latest staging CI
         env:
