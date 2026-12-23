@@ -861,6 +861,37 @@ class SubtitleRuntimeTests(unittest.TestCase):
         self.assertEqual(capture.call_count, 2)
 
 
+class PrepareRuntimeOptimizationTests(unittest.TestCase):
+    def test_skips_package_managers_when_cloud_runtime_is_ready(self):
+        from scripts.cloud_runner import prepare_runtime
+
+        with patch("scripts.cloud_runner.shutil.which", return_value="/usr/bin/tool"):
+            with patch("scripts.cloud_runner.importlib.util.find_spec", return_value=object()):
+                with patch("scripts.cloud_runner.verify_subtitle_runtime", return_value={"subtitle_filter": "available"}):
+                    with patch("scripts.cloud_runner.run_command") as command:
+                        prepare_runtime(object())
+        command.assert_not_called()
+
+    def test_installs_only_missing_command_dependencies(self):
+        from scripts.cloud_runner import prepare_runtime
+
+        def which(command):
+            return None if command == "ffprobe" else f"/usr/bin/{command}"
+
+        with patch("scripts.cloud_runner.shutil.which", side_effect=which):
+            with patch("scripts.cloud_runner.importlib.util.find_spec", return_value=object()):
+                with patch("scripts.cloud_runner.verify_subtitle_runtime", return_value={"subtitle_filter": "available"}):
+                    with patch("scripts.cloud_runner.run_command") as command:
+                        prepare_runtime(object())
+        calls = [call.args[0] for call in command.call_args_list]
+        self.assertEqual(calls[0], ["sudo", "apt-get", "update"])
+        self.assertEqual(
+            calls[1],
+            ["sudo", "apt-get", "install", "-y", "ffmpeg", "fonts-dejavu-core"],
+        )
+        self.assertEqual(len(calls), 2)
+
+
 class ExpectedTaskIdTests(unittest.TestCase):
     def test_absent_expected_task_id_keeps_fifo_queue_mode(self):
         from scripts.cloud_runner import expected_task_id_from_env
