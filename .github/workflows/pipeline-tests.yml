@@ -12,6 +12,8 @@ on:
       - "scripts/pipeline/**"
       - "scripts/autoclip_cli.py"
       - "scripts/test_autoclip_cli.py"
+      - "scripts/cloud_runner.py"
+      - "scripts/test_cloud_runner.py"
       - "requirements.txt"
       - ".github/workflows/pipeline-tests.yml"
   pull_request:
@@ -71,3 +73,6 @@ jobs:
 
       - name: Test Termux control CLI
         run: python -m unittest scripts.test_autoclip_cli -v
+
+      - name: Test cloud runner and rendered-output QC
+        run: python -m unittest scripts.test_cloud_runner -v
