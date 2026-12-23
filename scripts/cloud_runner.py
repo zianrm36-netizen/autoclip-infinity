@@ -719,14 +719,24 @@ def reconcile_existing_output(
         remote_entries = json.loads(listing.stdout)
     except json.JSONDecodeError:
         raise RuntimeError("Could not parse Drive OUTPUT file inventory; refusing reuse") from None
+    if not isinstance(remote_entries, list):
+        raise RuntimeError("Drive OUTPUT file inventory is not a list; refusing reuse")
     actual = {}
     for item in remote_entries:
+        if not isinstance(item, dict):
+            raise RuntimeError("Malformed remote Drive output inventory entry")
         path = item.get("Path")
+        size = item.get("Size")
+        if (not isinstance(path, str) or not path or path.startswith("/")
+                or "\\" in path
+                or any(part in ("", ".", "..") for part in path.split("/"))
+                or isinstance(size, bool) or not isinstance(size, int) or size < 0):
+            raise RuntimeError("Invalid or unsafe remote Drive output inventory entry")
         if path == SUCCESS_MANIFEST_NAME:
             continue
-        if not isinstance(path, str) or path in actual:
+        if path in actual:
             raise RuntimeError("Invalid or duplicate remote Drive output path")
-        actual[path] = item.get("Size")
+        actual[path] = size
     if actual != {path: size for path, (size, _digest) in expected_by_path.items()}:
         raise RuntimeError("Drive OUTPUT file inventory differs from success manifest; refusing reuse")
 
