@@ -533,3 +533,13 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Restored CI coverage for the optional CLI after confirming that “no Termux on the phone” does not mean deleting or disabling useful optional tooling. The CLI test suite remains triggered when its code changes.
 - The cloud queue runner remains a separate staging integration; it is not yet deployed or production-ready. No queue task was claimed, no real video was processed, and no Google Drive files were changed during this documentation/CI work.
 - CI for commit `bc0ede611d7df9175402c9bc16379b7bf46e6da9` was still in progress at the time of this note; do not mark it passed until the final run conclusion is successful.
+
+
+## Cloud runner validation update (2026-12-23)
+
+- Fixed the Cloud Runner workflow bootstrap order: install `rclone` on the ephemeral GitHub-hosted runner before validating the `gdrive:` remote configuration, and do both before the optional queue-claim step.
+- Added workflow-contract tests proving the rclone install precedes Drive configuration, and Drive configuration precedes any task claim; the task claim remains manual, staging-only, and gated by `run_queue=true`.
+- Corrected a test assertion to match the actual fail-closed shell guard.
+- GitHub Actions run `51301263523` (AUTOCLIP Cloud Runner) completed successfully. Its validation step passed. Queue polling, Drive setup, and real processing were intentionally skipped because this was a push validation run, not an approved manual queue run.
+- GitHub Actions run `51301263519` (AUTOCLIP Pipeline Tests) was still in progress at the time of this update; do not mark it passed until its final conclusion is successful.
+- No task was claimed, no real video was processed, no Drive files were read or changed, and no deployment or merge occurred.
