@@ -92,6 +92,8 @@ class RetryableFailureClassificationTests(unittest.TestCase):
             1, ["rclone"], stderr="Failed to connect: connection reset"
         )
         self.assertTrue(is_retryable_failure(transient))
+        rclone_failure = subprocess.CalledProcessError(1, ["rclone", "copy"])
+        self.assertTrue(is_retryable_failure(rclone_failure))
 
     def test_permanent_input_and_unknown_errors_are_not_retryable(self):
         from scripts.cloud_runner import is_retryable_failure
