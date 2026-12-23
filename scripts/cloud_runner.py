@@ -928,6 +928,13 @@ def is_retryable_failure(exc: Exception) -> bool:
     if isinstance(exc, OSError):
         return True
     if isinstance(exc, subprocess.CalledProcessError):
+        command = exc.cmd
+        if isinstance(command, (list, tuple)) and command:
+            # Lease-aware rclone commands currently do not buffer stderr; treat
+            # their non-zero exits as bounded transient candidates. The Bridge
+            # max_attempts limit still prevents an unbounded retry loop.
+            if Path(str(command[0])).name == "rclone":
+                return True
         detail = " ".join(
             str(value or "") for value in (exc.stdout, exc.stderr, exc.output)
         ).lower()
