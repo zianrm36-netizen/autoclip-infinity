@@ -15,10 +15,6 @@ on:
         required: true
         type: boolean
         default: false
-  schedule:
-    # Daily read-only validation/preflight at 09:00 WIB (02:00 UTC).
-    # Push events still validate code changes; queue claiming remains manual-only.
-    - cron: "0 2 * * *"
 
 permissions:
   contents: read
@@ -55,40 +51,6 @@ jobs:
           } 2>&1 | tee cloud-runner-work/reports/validation.log
           # Includes Drive completion-manifest reconciliation and remote SHA-256 integrity tests.
 
-      - name: Configure Google Drive
-        env:
-          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
-        run: |
-          set -euo pipefail
-          test -n "$RCLONE_CONFIG_CONTENT"
-          mkdir -p "$HOME/.config/rclone"
-          chmod 700 "$HOME/.config/rclone"
-          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
-          chmod 600 "$HOME/.config/rclone/rclone.conf"
-
-      - name: Install rclone for read-only Drive preflight
-        run: |
-          set -euo pipefail
-          sudo -v
-          curl -fsSL https://rclone.org/install.sh | sudo bash
-          rclone version
-
-      - name: Read-only preflight for approved ADV source
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
-            TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
-            MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
-            if [[ -z "$MATCH" ]]; then
-              echo "Approved ADV source is not present in Drive INPUT; refusing to continue."
-              exit 2
-            fi
-            rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("ADV_SOURCE_FOUND size_bytes=", x.get("Size", "unknown"))'
-            echo "Read-only source preflight passed; no Drive files were changed."
-          } 2>&1 | tee cloud-runner-work/reports/drive-preflight.log
-
       - name: Run one Bridge process task if explicitly enabled
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.run_queue == true
         env:
@@ -111,7 +73,7 @@ jobs:
         if: github.event_name != 'workflow_dispatch' || github.ref != 'refs/heads/cloud-agent-integration-staging' || inputs.run_queue != true
         run: echo "Queue polling skipped; only a manual workflow_dispatch from cloud-agent-integration-staging with run_queue=true may claim a task."
 
-      - name: Preserve runner logs and reports
+      - name: Preserve validation logs and reports
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
