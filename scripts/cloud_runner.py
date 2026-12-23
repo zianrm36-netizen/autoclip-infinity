@@ -592,6 +592,44 @@ def verify_local_clips(
     return [clip.name for clip in clips]
 
 
+def ensure_local_space_for_source(
+    remote_path: str,
+    min_free_bytes: int | None = None,
+    heartbeat: Heartbeat | None = None,
+) -> tuple[int, int]:
+    """Check remote source size and local free space before downloading from Drive."""
+    reserve = (
+        min_free_bytes if min_free_bytes is not None
+        else int(os.environ.get("CLOUD_MIN_FREE_BYTES", str(2 * 1024 ** 3)))
+    )
+    if isinstance(reserve, bool) or not isinstance(reserve, int) or reserve < 0:
+        raise ValueError("CLOUD_MIN_FREE_BYTES must be a non-negative integer")
+    result = run_capture(
+        ["rclone", "lsjson", "--stat", remote_path],
+        timeout=120,
+        heartbeat=heartbeat,
+    )
+    try:
+        source_size = json.loads(result.stdout).get("Size")
+    except (json.JSONDecodeError, AttributeError):
+        raise RuntimeError("Could not read source video size from Drive; refusing download") from None
+    if isinstance(source_size, bool) or not isinstance(source_size, int) or source_size < 0:
+        raise RuntimeError("Source video size unavailable; refusing download")
+    free = shutil.disk_usage(WORK).free
+    required = source_size + reserve
+    print(
+        f"Local capacity check: free={free} source={source_size} "
+        f"reserve={reserve} required={required}",
+        flush=True,
+    )
+    if free < required:
+        raise RuntimeError(
+            f"Insufficient local cloud-runner disk space: free={free}, "
+            f"source={source_size}, safety_reserve={reserve}; refusing download"
+        )
+    return free, source_size
+
+
 def ensure_drive_space(path: Path, min_free_bytes: int | None = None, heartbeat: Heartbeat | None = None) -> tuple[int, int]:
     """Fail closed unless Drive has room for the upload plus a safety reserve."""
     reserve = (
@@ -926,9 +964,12 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     srt_path = out_dir / "transcript.srt"
     txt_path = out_dir / "transcript.txt"
 
+    remote_source = f"gdrive:AUTOCLIP_INFINITY/INPUT/{video_name}"
+    ensure_local_space_for_source(remote_source, heartbeat=heartbeat)
+    heartbeat.check()
     run_command([
         "rclone", "copyto",
-        f"gdrive:AUTOCLIP_INFINITY/INPUT/{video_name}", str(video_path),
+        remote_source, str(video_path),
     ], heartbeat=heartbeat)
     heartbeat.check()
     source_sha256 = sha256_file(video_path, heartbeat)
