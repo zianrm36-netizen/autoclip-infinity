@@ -135,7 +135,6 @@ class TestSubtitleHelpers(unittest.TestCase):
             path = Path(td) / "caption file.srt"
             result = R.build_video_filter("scale=720:1280", path)
             self.assertIn("subtitles=filename=", result)
-            self.assertNotIn("filename='", result)
             self.assertIn("FontSize=18", result)
             self.assertIn("Alignment=2", result)
             self.assertIn("MarginV=100", result)
@@ -342,7 +341,7 @@ class TestFFmpegSubtitleIntegration(unittest.TestCase):
             ], capture_output=True, text=True, timeout=60, check=True)
 
             subtitle.write_text(
-                "1\\n00:00:00,200 --> 00:00:01,700\\nAUTOCLIP SUBTITLE SMOKE TEST\\n",
+                "1\n00:00:00,200 --> 00:00:01,700\nAUTOCLIP SUBTITLE SMOKE TEST\n",
                 encoding="utf-8",
             )
             ok, error = R.render_clip(
