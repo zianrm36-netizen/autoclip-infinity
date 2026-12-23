@@ -219,6 +219,36 @@ class TestRenderClip(unittest.TestCase):
                 self.assertTrue(out.parent.exists())
 
 
+class TestRenderAllSubtitles(unittest.TestCase):
+    def test_render_all_passes_clip_relative_srt_and_cleans_temp_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            output = Path(td) / "clips"
+            candidates = [mk_cand("HOOK", 10, 13)]
+            segments = [
+                {"start": 9, "end": 11, "text": "opening words"},
+                {"start": 11.5, "end": 14, "text": "main point"},
+            ]
+            seen = {}
+
+            def fake_render(video, start, end, out, video_filter, subtitle_path):
+                self.assertIsNotNone(subtitle_path)
+                self.assertTrue(subtitle_path.exists())
+                seen["srt"] = subtitle_path.read_text(encoding="utf-8")
+                seen["path"] = subtitle_path
+                return True, ""
+
+            with patch.object(R, "render_clip", side_effect=fake_render):
+                results = R.render_all(
+                    Path("source.mp4"), candidates, output,
+                    subtitle_segments=segments,
+                )
+            self.assertTrue(results[0]["ok"])
+            self.assertIn("00:00:00,000 --> 00:00:01,000", seen["srt"])
+            self.assertIn("00:00:01,500 --> 00:00:03,000", seen["srt"])
+            self.assertFalse(seen["path"].exists())
+            self.assertEqual(list(output.glob("*.srt")), [])
+
+
 class TestRenderAll(unittest.TestCase):
     def test_empty_candidates(self):
         with tempfile.TemporaryDirectory() as td:
