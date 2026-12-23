@@ -192,6 +192,7 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertEqual(report["counts"]["clips_failed"], 0)
             self.assertTrue(report["ai_verified"])
             self.assertEqual(report["ai_provider_used"], "groq")
+            self.assertEqual(FP.render_all.call_args.kwargs["subtitle_segments"], FP.parse_srt(srt))
             self.assertTrue((out / "story_candidates.json").exists())
             self.assertTrue((out / "verified_candidates.json").exists())
             self.assertTrue((out / "pipeline_report.json").exists())
