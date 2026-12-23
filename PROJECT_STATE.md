@@ -4,15 +4,14 @@
 
 ## Latest verified staging state — 2026-12-24
 
-- PR [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34) is **merged**. Merge commit: `15523d472cc38e60d3c897e4e8ff5fe4193005aa`.
-- Current staging branch head at this update: `01427b37fdf2b2ab63134071240ae0f73ef0aefe`.
-- Integrated staging code includes HARP v3.3 deterministic quality gate, FFprobe source-media preflight before transcription, checkpoint validation, Bridge retry/lease safeguards, and read-only dashboard/API work.
-- Drive inventory workflow run [#51423048260](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423048260) **PASS**. It successfully authenticated to the dedicated Drive root and found `tikmate.app_7713142697971797268.mp4` (14,459,004 bytes) in INPUT. This was read-only; no source or output file was changed.
-- Workflow Quality and Security Audit run [#51423048201](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423048201) **PASS** on the same staging head.
-- Pipeline and Bridge suites were not triggered by the latest inventory-only change because their path filters did not match. A small path-filter correction is being prepared in a separate PR; do not infer a fresh full-suite pass from the two checks above.
-- Generic staging E2E is manual-dispatch only and requires both `confirm_processing=true` and `confirm_drive_upload=true`. The user approved processing the named MP4 and uploading its results to the dedicated Drive OUTPUT, but no workflow has been dispatched yet.
-- No video has been processed, no output has been uploaded, no staging Worker deployment or D1 migration has been performed, and no production deployment is authorized.
-- Keep Drive access limited to the dedicated account's `AUTOCLIP_INFINITY` root. Preserve INPUT and existing final OUTPUT. No Termux or Android runtime is required.
+- PR [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34) merged with integration hardening. PR [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43) merged with CI path-filter corrections and status documentation. Current staging head: `67701e2d46c79c27c67c0829349cbbd040b19427`.
+- PR #43 validation: Pipeline Tests [run #51424614906](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51424614906) **PASS**; Workflow Quality/Security [run #51424614957](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51424614957) **PASS**, including Zizmor and Actionlint.
+- Staging branch validation before PR #43: Pipeline Tests [run #51423064446](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423064446) **PASS**; Bridge Tests [run #51423064658](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423064658) **PASS**; Workflow Quality/Security [run #51423064468](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423064468) **PASS**.
+- Drive inventory workflow [run #51423048260](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423048260) **PASS**. It authenticated to the dedicated Drive root and found `tikmate.app_7713142697971797268.mp4` (14,459,004 bytes) in INPUT. This check was read-only; no source or output file was changed.
+- Current staging code includes HARP v3.3 deterministic quality gate, FFprobe source-media preflight, transcription checkpoint validation, Bridge retry/lease safeguards, read-only dashboard/API, generic consent-gated E2E, and corrected CI path filters.
+- Generic staging E2E is manual-dispatch only and requires `confirm_processing=true` and `confirm_drive_upload=true`. The user approved processing the named MP4 and uploading its results to the dedicated Drive OUTPUT, but the workflow has not yet been dispatched and no clips have been generated.
+- Staging Worker deployment, Cloudflare Access routing, and remote D1 migration remain unverified. No production deployment is authorized.
+- Keep Drive access limited to the dedicated account's `AUTOCLIP_INFINITY` root. Preserve INPUT and existing final OUTPUT. Do not introduce Termux or Android runtime dependencies.
 
 > The dated status snapshots and milestone history below are historical records. This latest section supersedes older statements about PR #34 being open or unmerged.
 
