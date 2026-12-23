@@ -219,6 +219,34 @@ class TestRenderClip(unittest.TestCase):
             self.assertIn("no video stream", err)
             self.assertFalse(out.exists())
 
+    def test_ffprobe_timeout_does_not_publish_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "probe-timeout.mp4"
+            def fake_run(cmd, **kwargs):
+                if cmd[0] == "ffmpeg":
+                    Path(cmd[-1]).write_bytes(b"fake-mp4")
+                    return MagicMock(returncode=0, stderr="")
+                raise subprocess.TimeoutExpired("ffprobe", 30)
+            with patch.object(R.subprocess, "run", side_effect=fake_run):
+                ok, err = R.render_clip(Path("v.mp4"), 0, 2, out)
+            self.assertFalse(ok)
+            self.assertIn("ffprobe validation timeout", err)
+            self.assertFalse(out.exists())
+
+    def test_ffprobe_nonzero_exit_does_not_publish_output(self):
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "probe-failed.mp4"
+            def fake_run(cmd, **kwargs):
+                if cmd[0] == "ffmpeg":
+                    Path(cmd[-1]).write_bytes(b"fake-mp4")
+                    return MagicMock(returncode=0, stderr="")
+                return MagicMock(returncode=1, stderr="corrupt container")
+            with patch.object(R.subprocess, "run", side_effect=fake_run):
+                ok, err = R.render_clip(Path("v.mp4"), 0, 2, out)
+            self.assertFalse(ok)
+            self.assertIn("corrupt container", err)
+            self.assertFalse(out.exists())
+
     def test_ffprobe_missing_does_not_publish_output(self):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "no-probe.mp4"
