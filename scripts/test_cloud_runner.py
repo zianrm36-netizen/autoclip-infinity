@@ -897,7 +897,7 @@ class FullPipelineOutputGuardTests(unittest.TestCase):
 
     def test_exact_output_directory_match_does_not_match_prefix(self):
         script = (
-            "OUTPUT_DIRS=
+            "OUTPUT_DIRS='PIPELINE-001/'; "
             'grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null'
         )
         exact = subprocess.run(
