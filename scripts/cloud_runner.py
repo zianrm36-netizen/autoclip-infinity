@@ -677,7 +677,15 @@ def reconcile_existing_output(
 ) -> dict:
     """Accept an existing output only when its completion manifest and every byte match."""
     marker = f"{remote_output}/{SUCCESS_MANIFEST_NAME}"
-    raw = run_capture(["rclone", "cat", marker], heartbeat=heartbeat).stdout
+    try:
+        raw = run_capture(["rclone", "cat", marker], heartbeat=heartbeat).stdout
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.output or "").strip().replace("\\n", " ")[:180]
+        suffix = f" Drive response: {detail}" if detail else ""
+        raise RuntimeError(
+            "Existing Drive OUTPUT has no readable success manifest; refusing reuse "
+            "or overwrite. Preserve the folder for manual reconciliation." + suffix
+        ) from None
     try:
         manifest = json.loads(raw)
     except json.JSONDecodeError:
