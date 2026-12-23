@@ -307,6 +307,25 @@ class TestRenderAll(unittest.TestCase):
             results = R.render_all(Path("v.mp4"), [], Path(td))
             self.assertEqual(results, [])
 
+    def test_untrusted_category_cannot_escape_output_directory(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            output = root / "clips"
+            candidate = mk_cand("../../outside/name", 12, 15)
+            with patch.object(R, "render_clip", return_value=(True, "")):
+                results = R.render_all(Path("v.mp4"), [candidate], output)
+            self.assertEqual(len(results), 1)
+            filename = results[0]["filename"]
+            self.assertNotIn("/", filename)
+            self.assertNotIn("\\\\", filename)
+            self.assertTrue(Path(results[0]["output_path"]).parent == output)
+            self.assertFalse((root / "outside").exists())
+
+    def test_category_is_bounded_and_has_safe_fallback(self):
+        self.assertEqual(R._safe_category("../../"), "MISC")
+        self.assertEqual(R._safe_category("A" * 100), "A" * 40)
+        self.assertEqual(R._safe_category("HOOK / PAYOFF"), "HOOK_PAYOFF")
+
     def test_single_success(self):
         with tempfile.TemporaryDirectory() as td:
             cands = [mk_cand("HOOK", 12.5, 15.0, score=40)]
