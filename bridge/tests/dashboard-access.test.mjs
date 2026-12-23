@@ -135,3 +135,48 @@ test("dashboard API fails closed until Access configuration is provided", async 
   assert.equal(body.error, "dashboard_auth_not_configured");
   assert.ok(sqlite);
 });
+
+
+test("Access-protected task history and detail expose retry metadata only", async (t) => {
+  const { sqlite, pair, env } = await setup(t);
+  const now = "2026-12-23T00:00:00.000Z";
+  sqlite.prepare(`
+    INSERT INTO tasks
+      (id, action, payload_json, status, result_json, error_text, created_at, updated_at,
+       attempt_count, max_attempts, lease_token, lease_owner)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    "history-task-01", "process", JSON.stringify({ video: "private-video.mp4" }),
+    "failed", JSON.stringify({ private: "result" }), "private error", now, now,
+    2, 3, "private-lease", "private-runner"
+  );
+
+  const jwt = await token(pair, env);
+  const listResponse = await worker.fetch(request("/v1/dashboard/tasks?limit=10", jwt), env);
+  const list = await listResponse.json();
+  assert.equal(listResponse.status, 200);
+  assert.equal(list.tasks.length, 1);
+  assert.deepEqual(list.tasks[0], {
+    id: "history-task-01", action: "process", status: "failed",
+    created_at: now, updated_at: now, attempt_count: 2, max_attempts: 3,
+  });
+
+  const detailResponse = await worker.fetch(request("/v1/dashboard/tasks/history-task-01", jwt), env);
+  const detail = await detailResponse.json();
+  assert.equal(detailResponse.status, 200);
+  assert.deepEqual(detail.task, list.tasks[0]);
+
+  const serialized = JSON.stringify({ list, detail });
+  for (const secret of ["private-video.mp4", "private-lease", "private-runner", "private error", "private"]) {
+    assert.equal(serialized.includes(secret), false, `must not expose ${secret}`);
+  }
+});
+
+test("Access-protected task detail rejects malformed and unknown identifiers", async (t) => {
+  const { pair, env } = await setup(t);
+  const jwt = await token(pair, env);
+  const malformed = await worker.fetch(request("/v1/dashboard/tasks/a%2Fb", jwt), env);
+  assert.equal(malformed.status, 400);
+  const missing = await worker.fetch(request("/v1/dashboard/tasks/not-found", jwt), env);
+  assert.equal(missing.status, 404);
+});
