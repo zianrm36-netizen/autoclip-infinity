@@ -9,6 +9,7 @@ on:
       - "scripts/test_staged_upload_simulator.py"
       - ".github/workflows/staged-upload-simulation.yml"
 
+ # Isolated test workflow: no Drive, Bridge, or production credentials.
 permissions:
   contents: read
 
