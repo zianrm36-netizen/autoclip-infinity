@@ -41,7 +41,7 @@ def write_clip_srt(
         try:
             cue_start = float(segment["start"])
             cue_end = float(segment["end"])
-            text = str(segment["text"]).replace("\\r", " ").replace("\\n", " ").strip()
+            text = str(segment["text"]).replace("\r", " ").replace("\n", " ").strip()
         except (KeyError, TypeError, ValueError, OverflowError):
             continue
         if not math.isfinite(cue_start) or not math.isfinite(cue_end) or cue_end <= cue_start or not text:
@@ -57,22 +57,22 @@ def write_clip_srt(
     blocks = []
     for index, (cue_start, cue_end, text) in enumerate(sorted(cues), 1):
         blocks.append(
-            f"{index}\\n{format_srt_timestamp(cue_start)} --> "
-            f"{format_srt_timestamp(cue_end)}\\n{text}"
+            f"{index}\n{format_srt_timestamp(cue_start)} --> "
+            f"{format_srt_timestamp(cue_end)}\n{text}"
         )
-    path.write_text("\\n\\n".join(blocks) + "\\n", encoding="utf-8")
+    path.write_text("\n\n".join(blocks) + "\n", encoding="utf-8")
     return True
 
 
 def _escape_filter_path(path: Path) -> str:
     """Escape a path for FFmpeg's subtitles filter option parser."""
     value = str(path.resolve())
-    return (value.replace("\\\\", "\\\\\\\\")
-                 .replace(":", "\\\\:")
-                 .replace("'", "\\\\'")
-                 .replace(",", "\\\\,")
-                 .replace("[", "\\\\[")
-                 .replace("]", "\\\\]"))
+    return (value.replace("\\", "\\\\")
+                 .replace(":", "\\:")
+                 .replace("'", "\\'")
+                 .replace(",", "\\,")
+                 .replace("[", "\\[")
+                 .replace("]", "\\]"))
 
 
 def build_video_filter(video_filter: str, subtitle_path: Path | None = None) -> str:
