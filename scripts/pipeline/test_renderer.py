@@ -103,6 +103,50 @@ class TestDefaultVideoFilter(unittest.TestCase):
         cmd = R.build_ffmpeg_command(Path("video.mp4"), 0, 2, Path("out.mp4"))
         self.assertEqual(cmd[cmd.index("-vf") + 1], R.DEFAULT_VIDEO_FILTER)
 
+class TestSubtitleHelpers(unittest.TestCase):
+    def test_clip_srt_is_trimmed_and_shifted_to_zero(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "clip.srt"
+            segments = [
+                {"start": 9.0, "end": 12.0, "text": "starts before clip"},
+                {"start": 12.5, "end": 14.0, "text": "inside clip"},
+                {"start": 20.0, "end": 21.0, "text": "outside clip"},
+            ]
+            self.assertTrue(R.write_clip_srt(segments, 10.0, 15.0, path))
+            content = path.read_text(encoding="utf-8")
+            self.assertIn("00:00:00,000 --> 00:00:02,000", content)
+            self.assertIn("00:00:02,500 --> 00:00:04,000", content)
+            self.assertIn("starts before clip", content)
+            self.assertNotIn("outside clip", content)
+
+    def test_no_overlapping_subtitles_returns_false(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "empty.srt"
+            self.assertFalse(R.write_clip_srt(
+                [{"start": 20, "end": 22, "text": "later"}], 0, 10, path
+            ))
+            self.assertFalse(path.exists())
+
+    def test_subtitle_filter_is_optional_and_uses_mobile_style(self):
+        plain = R.build_video_filter("scale=720:1280")
+        self.assertEqual(plain, "scale=720:1280")
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "caption file.srt"
+            result = R.build_video_filter("scale=720:1280", path)
+            self.assertIn("subtitles=filename=", result)
+            self.assertIn("FontSize=18", result)
+            self.assertIn("Alignment=2", result)
+            self.assertIn("MarginV=100", result)
+
+    def test_command_includes_subtitle_filter_when_path_provided(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "clip.srt"
+            cmd = R.build_ffmpeg_command(
+                Path("video.mp4"), 0, 2, Path("out.mp4"), subtitle_path=path
+            )
+            self.assertIn("subtitles=filename=", cmd[cmd.index("-vf") + 1])
+
+
 class TestBuildCommand(unittest.TestCase):
     def test_structure(self):
         cmd = R.build_ffmpeg_command(Path("video.mp4"), 10.5, 13.0, Path("out.mp4"))
