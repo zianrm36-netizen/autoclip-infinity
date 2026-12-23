@@ -180,3 +180,29 @@ test("Access-protected task detail rejects malformed and unknown identifiers", a
   const missing = await worker.fetch(request("/v1/dashboard/tasks/not-found", jwt), env);
   assert.equal(missing.status, 404);
 });
+
+
+test("dashboard API remains read-only for POST, PUT, and DELETE", async (t) => {
+  const { sqlite, pair, env } = await setup(t);
+  const jwt = await token(pair, env);
+  const before = sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count;
+
+  for (const method of ["POST", "PUT", "DELETE"]) {
+    const response = await worker.fetch(new Request("https://bridge.test/v1/dashboard/summary", {
+      method,
+      headers: { "Cf-Access-Jwt-Assertion": jwt, "content-type": "application/json" },
+      body: method === "DELETE" ? undefined : JSON.stringify({ action: "process", payload: { video: "must-not-run.mp4" } }),
+    }), env);
+    assert.equal(response.status, 404, `${method} must not be supported by dashboard API`);
+  }
+
+  const after = sqlite.prepare("SELECT COUNT(*) AS count FROM tasks").get().count;
+  assert.equal(after, before, "read-only dashboard requests must not mutate task data");
+});
+
+test("dashboard API rejects a correctly signed token from the wrong issuer", async (t) => {
+  const { pair, env } = await setup(t);
+  const jwt = await token(pair, env, { iss: "https://attacker.cloudflareaccess.com" });
+  const response = await worker.fetch(request("/v1/dashboard/summary", jwt), env);
+  assert.equal(response.status, 401);
+});
