@@ -8,6 +8,9 @@
 - Cloud Runner validation and report-artifact fix were verified on commit `6114cf801a0b20163217e1a39435bd6f913886f7`; queue polling was skipped.
 - Staging Worker/D1 deployment and live runtime checks remain unverified; no video task was claimed and no Drive files were changed.
 - PR #18 remains Draft / Open / Not merged. Production readiness is not claimed.
+- Staging E2E queue preflight now fails closed if the task-list endpoint returns its full 100-item cap, because older queued/running tasks could otherwise be hidden; no E2E task was enqueued.
+- Corrected staging setup instructions: Worker URL is hardcoded in both runner/E2E workflows, not read from a separate Actions variable.
+- These two latest changes are workflow/documentation changes; no matching CI run was triggered or claimed.
 
 **Active branch:** `cloud-agent-integration-staging`  
 **Last CI-validated integration commit:** `8d8c519a1550d5b283757dfcd5874eabe5967d56` (Bridge + Pipeline CI PASS; documentation-only commits may follow)  
