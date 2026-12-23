@@ -862,7 +862,7 @@ class PrepareRuntimeOptimizationTests(unittest.TestCase):
             with patch("scripts.cloud_runner.importlib.util.find_spec", return_value=object()):
                 with patch("scripts.cloud_runner.verify_subtitle_runtime", return_value={"subtitle_filter": "available"}):
                     with patch("scripts.cloud_runner.run_command") as command:
-                        prepare_runtime(object())
+                        prepare_runtime(Heartbeat("test-task", "test-token"))
         calls = [call.args[0] for call in command.call_args_list]
         self.assertEqual(calls[0], ["sudo", "apt-get", "update"])
         self.assertEqual(
