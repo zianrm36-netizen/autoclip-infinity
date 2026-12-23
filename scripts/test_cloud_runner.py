@@ -394,37 +394,80 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
 
 
 class DriveUploadVerificationTests(unittest.TestCase):
-    def test_verifies_remote_files_and_expected_mp4_count(self):
-        with patch("scripts.cloud_runner.run_capture") as run:
-            run.side_effect = [
-                type("Result", (), {"stdout": "", "stderr": ""})(),
-                type("Result", (), {"stdout": "clip_01.mp4\nclip_02.mp4\nclip_03.mp4\n", "stderr": ""})(),
+    @staticmethod
+    def _result(stdout=""):
+        return type("Result", (), {"stdout": stdout, "stderr": ""})()
+
+    def test_verifies_remote_files_exact_inventory_and_expected_mp4_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clips_dir = Path(tmp) / "clips"
+            clips_dir.mkdir()
+            for name in ("clip_01.mp4", "clip_02.mp4", "clip_03.mp4"):
+                (clips_dir / name).write_bytes(b"video")
+            inventory = [
+                {"Path": f"clips/{name}", "Size": 5}
+                for name in ("clip_01.mp4", "clip_02.mp4", "clip_03.mp4")
             ]
-            clips = verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 3)
+            with patch("scripts.cloud_runner.run_capture") as run:
+                run.side_effect = [
+                    self._result(),
+                    self._result(json.dumps(inventory)),
+                ]
+                clips = verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 3)
         self.assertEqual(clips, ["clip_01.mp4", "clip_02.mp4", "clip_03.mp4"])
         check_args = run.call_args_list[0].args[0]
-        self.assertEqual(check_args[:3], ["rclone", "check", "/tmp/output"])
+        self.assertEqual(check_args[:3], ["rclone", "check", tmp])
         self.assertIn("--one-way", check_args)
         self.assertIn("--download", check_args)
         self.assertNotIn("--size-only", check_args)
-        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[1].args[0][:3], [
+            "rclone", "lsjson", "gdrive:OUTPUT/job"
+        ])
 
     def test_accepts_successful_pipeline_output_with_zero_clips(self):
-        with patch("scripts.cloud_runner.run_capture") as run:
-            run.return_value = type("Result", (), {"stdout": "", "stderr": ""})()
-            clips = verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("scripts.cloud_runner.run_capture") as run:
+                run.side_effect = [self._result(), self._result("[]")]
+                clips = verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 0)
         self.assertEqual(clips, [])
-        run.assert_called_once()
+        self.assertEqual(run.call_count, 2)
 
     def test_fails_when_remote_clip_count_does_not_match(self):
-        with patch("scripts.cloud_runner.run_capture") as run:
-            run.side_effect = [
-                type("Result", (), {"stdout": "", "stderr": ""})(),
-                type("Result", (), {"stdout": "clip_01.mp4\n", "stderr": ""})(),
-            ]
-            with self.assertRaisesRegex(RuntimeError, "expected 3"):
-                verify_drive_upload(Path("/tmp/output"), "gdrive:OUTPUT/job", 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            clips_dir = Path(tmp) / "clips"
+            clips_dir.mkdir()
+            (clips_dir / "clip_01.mp4").write_bytes(b"video")
+            inventory = [{"Path": "clips/clip_01.mp4", "Size": 5}]
+            with patch("scripts.cloud_runner.run_capture") as run:
+                run.side_effect = [self._result(), self._result(json.dumps(inventory))]
+                with self.assertRaisesRegex(RuntimeError, "expected 3"):
+                    verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 3)
 
+    def test_rejects_unexpected_remote_files_before_success_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clips_dir = Path(tmp) / "clips"
+            clips_dir.mkdir()
+            (clips_dir / "clip_01.mp4").write_bytes(b"video")
+            inventory = [
+                {"Path": "clips/clip_01.mp4", "Size": 5},
+                {"Path": "unexpected.bin", "Size": 7},
+            ]
+            with patch("scripts.cloud_runner.run_capture") as run:
+                run.side_effect = [self._result(), self._result(json.dumps(inventory))]
+                with self.assertRaisesRegex(RuntimeError, "inventory differs"):
+                    verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 1)
+
+    def test_rejects_duplicate_or_unsafe_remote_inventory_paths(self):
+        cases = [
+            ([{"Path": "../escape", "Size": 1}], "Unsafe or invalid"),
+            ([{"Path": "duplicate", "Size": 1}, {"Path": "duplicate", "Size": 1}], "Duplicate path"),
+        ]
+        for inventory, message in cases:
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as tmp:
+                with patch("scripts.cloud_runner.run_capture") as run:
+                    run.side_effect = [self._result(), self._result(json.dumps(inventory))]
+                    with self.assertRaisesRegex(RuntimeError, message):
+                        verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 0)
 
 
 class RemoteOutputCollisionTests(unittest.TestCase):
