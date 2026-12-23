@@ -9,6 +9,7 @@ on:
       - ".github/actionlint.yaml"
   pull_request:
     branches:
+      - bridge-retryable-failure-recovery
       - recovery-engine-staging
       - cloud-agent-integration-staging
     paths:
