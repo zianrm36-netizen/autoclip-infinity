@@ -373,7 +373,7 @@ def require_successful_pipeline(report: dict) -> str:
 def verify_drive_upload(local_path: Path, remote_path: str, expected_clip_count: int, heartbeat: Heartbeat | None = None) -> list[str]:
     """Verify uploaded files match local output and every rendered MP4 exists remotely."""
     run_capture(
-        ["rclone", "check", str(local_path), remote_path, "--one-way", "--size-only"],
+        ["rclone", "check", str(local_path), remote_path, "--one-way", "--download"],
         heartbeat=heartbeat,
     )
     if expected_clip_count == 0:
