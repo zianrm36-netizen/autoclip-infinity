@@ -2,6 +2,13 @@
 
 > **Operating-model clarification (2026-12-23):** The historical milestone notes below may mention Termux, Android paths, or local device setup. Those entries record past work only; they are not current instructions. Normal AUTOCLIP operation is cloud-only and must not depend on Termux or any process running on the user's phone. Optional CLI compatibility may remain for supported computers.
 
+## Open-source fusion hardening (2026-12-23)
+- Draft PR #32 adds HARP v3.3 deterministic candidate quality validation and re-validates checkpoint-restored candidates. It also fixes immutable checkpoint self-restore/write handling. Functional-code CI passed on commit `894419ed20a36ab50e638b994e95239590df5f4d`: [Pipeline Tests](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51372377564) and [Workflow Quality/Security](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51372377508). Subsequent commits only update README/architecture wording.
+- Separate Draft PR #33 adds FFprobe source-media preflight before transcription, with tests for missing streams, invalid dimensions/duration, and malformed probe output. CI passed on `082bda37d6f49eab168c2bfef854ed61780d21b0`: [Pipeline Tests](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51372630744) and [Workflow Quality/Security](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51372630753).
+- These PRs are independent, open, Draft, and unmerged. No deployment, live queue claim, Google Drive write, or real-video processing occurred.
+- Public patterns were selectively adapted from media-pipeline projects for FFprobe validation, quality gates, recovery, and operational testing. No second queue/orchestrator or third-party source files were imported.
+- Production remains blocked on the existing integration/deployment track: Bridge/Cloud Runner and dashboard PR stacks are not merged; staging authentication/Access and production routing are not deployed/verified; no authorized real-media end-to-end staging run has been performed; monitoring/alerting and backup/recovery handoff still need final verification.
+
 
 **Status date:** 2026-12-23  
 **Latest verified functional staging code:** `5259d4d9807056cfdb8693e5fa71fb0bdbcf7821` (Cloud Runner, Bridge Tests, Pipeline Tests, workflow syntax, and workflow security checks passed)  
