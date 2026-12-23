@@ -78,7 +78,6 @@ The separate approvals are intentional: processing and writing to Drive are dist
     |   |-- ffmpeg-test.yml               FFmpeg sanity
     |   |-- pipeline-tests.yml            Core pipeline and CLI tests
     |   |-- bridge-tests.yml              Bridge/recovery tests
-    |   |-- cloud-agent-runner.yml         Staging queue runner (manual opt-in)
     |   `-- workflow-quality-security.yml  Actionlint + Zizmor audit
     |-- router/                  AI Router package (failover, circuit breaker)
     |   |-- core.py              AIClipRouter + route_call + backoff
