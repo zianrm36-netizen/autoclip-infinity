@@ -332,8 +332,8 @@ class TestCmdSubmit(unittest.TestCase):
                         self.assertEqual(job["status"], "triggered")
                         self.assertEqual(job["video"], "v.mp4")
                         sent_inputs = trigger.call_args.args[-1]
-                        self.assertIs(sent_inputs["confirm_processing"], True)
-                        self.assertIs(sent_inputs["confirm_drive_upload"], True)
+                        self.assertEqual(sent_inputs["confirm_processing"], "true")
+                        self.assertEqual(sent_inputs["confirm_drive_upload"], "true")
 
     def test_upload_fail(self):
         with tempfile.TemporaryDirectory() as td:
