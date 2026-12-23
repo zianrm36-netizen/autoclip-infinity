@@ -22,8 +22,6 @@ on:
       - "router/**"
       - "scripts/harp_v3/**"
       - "scripts/pipeline/**"
-      - "scripts/autoclip_cli.py"
-      - "scripts/test_autoclip_cli.py"
       - "requirements.txt"
       - ".github/workflows/pipeline-tests.yml"
 
