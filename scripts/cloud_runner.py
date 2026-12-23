@@ -884,11 +884,29 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     }
 
 
+def expected_task_id_from_env() -> str | None:
+    """Return a validated task ID when a workflow requires an exact claim."""
+    value = os.environ.get("CLOUD_AGENT_TASK_ID", "").strip()
+    if not value:
+        return None
+    if not re.fullmatch(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+        value,
+        re.IGNORECASE,
+    ):
+        raise ValueError("CLOUD_AGENT_TASK_ID must be a Bridge UUID")
+    return value
+
+
 def main() -> int:
-    response = api("POST", "/v1/agent/poll", {
+    expected_task_id = expected_task_id_from_env()
+    poll_payload = {
         "agent_id": AGENT_ID,
         "actions": ["process"],
-    })
+    }
+    if expected_task_id:
+        poll_payload["task_id"] = expected_task_id
+    response = api("POST", "/v1/agent/poll", poll_payload)
     task = response.get("task")
     if not task:
         print("Queue empty; no process task claimed.")
@@ -897,6 +915,8 @@ def main() -> int:
     task_id, token = task.get("id"), task.get("lease_token")
     if not isinstance(task_id, str) or not isinstance(token, str):
         raise RuntimeError("Bridge claim omitted task ID or lease token")
+    if expected_task_id and task_id != expected_task_id:
+        raise RuntimeError("Bridge returned a task different from the requested task ID")
 
     print("Claimed process task:", task_id)
     heartbeat = Heartbeat(task_id, token)
