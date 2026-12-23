@@ -281,8 +281,6 @@ jobs:
               "ai_verified": manifest.get("ai_verified"),
           }, indent=2))
           PY
-        env:
-          TASK_ID: ${{ steps.enqueue.outputs.task_id }}
 
       - name: Preserve final output artifact
         if: always()
