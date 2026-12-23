@@ -185,14 +185,14 @@ class TestRunPipelineFlow(unittest.TestCase):
             srt = make_srt(td_p)
             out = td_p / "out"
             with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
-                 patch.object(FP, "render_all", return_value=_fake_render([True, True])):
+                 patch.object(FP, "render_all", return_value=_fake_render([True, True])) as render_mock:
                 report = FP.run_pipeline(video, srt, out, router=object(), job_id="TEST-001")
             self.assertEqual(report["status"], "completed")
             self.assertEqual(report["counts"]["clips_rendered"], 2)
             self.assertEqual(report["counts"]["clips_failed"], 0)
             self.assertTrue(report["ai_verified"])
             self.assertEqual(report["ai_provider_used"], "groq")
-            self.assertEqual(FP.render_all.call_args.kwargs["subtitle_segments"], FP.parse_srt(srt))
+            self.assertEqual(render_mock.call_args.kwargs["subtitle_segments"], FP.parse_srt(srt))
             self.assertTrue((out / "story_candidates.json").exists())
             self.assertTrue((out / "verified_candidates.json").exists())
             self.assertTrue((out / "pipeline_report.json").exists())
