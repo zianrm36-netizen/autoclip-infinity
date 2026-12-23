@@ -1,7 +1,7 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
 **Status date:** 2026-12-23  
-**Latest functional staging change (CI verified):** `df9741612ffefd7be7b18b8a791f07b487660f57`
+**Latest verified functional staging change:** `cb5dabe4514c7c3a564b2b973e5fd39ee4b4ae09` (all five required CI checks passed)
 
 ## Verified CI and workflow-audit status
 - AUTOCLIP Pipeline Tests run [#51252730647](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51252730647) on the latest validated code/workflow commit: **PASS**. This includes AI Router (43 tests), HARP Story Analyzer (26), pipeline/verifier/renderer (73), Termux CLI (36), and Cloud Runner/QC (43).
@@ -13,7 +13,11 @@
 - PR [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) remains Draft / Open / Not merged.
 - No Worker/D1 deployment, migration, queue enqueue, real video processing, or Google Drive changes were performed during this work.
 - The full-pipeline workflow now requires explicit `confirm_processing=true`; Google Drive output writes separately require `confirm_drive_upload=true`. It validates the exact source filename and job ID, refuses existing OUTPUT job directories, preserves an Actions artifact before optional Drive upload, checks Drive free space with a 256 MiB reserve, and rejects unsuccessful pipeline terminal states before upload. Workflow Quality & Security (Actionlint + Zizmor) passed on this functional change in run [#51294216707](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51294216707).
-- Removed `.github/workflows/cloud-job.yml`, a placeholder that only generated a synthetic success JSON and never processed a real task. README workflow inventory and CLI/runner roles were refreshed; the CLI default remains `cloud-full-pipeline.yml`.
+- Removed `.github/workflows/cloud-job.yml`, a placeholder that only generated synthetic success. The CLI default remains `cloud-full-pipeline.yml`.
+- Latest CI on `cb5dabe4514c7c3a564b2b973e5fd39ee4b4ae09`: Cloud Runner [#51295396473](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51295396473), Pipeline Tests [#51295398083](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51295398083), Bridge Tests [#51295401755](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51295401755), and Workflow Quality & Security [#51295401808](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51295401808) all **PASS**.
+- Hardened the full-pipeline OUTPUT collision check and serialized manual full-pipeline runs (`cancel-in-progress: false`); regression tests cover exact folder matching and run serialization.
+- Removed five unused/obsolete items after dependency review: `cloud-clip-engine.yml` (legacy three-test-clip path), `cloud-transcription.yml` (frozen duplicate of full pipeline), `cloud-test.yml` plus `provider_scanner.py` (endpoint-only pings, not actual compute-provider health), and `trigger-smoke.yml` (no-op trigger echo). Active pipeline, Bridge, test, security, diagnostic, and guarded deployment workflows were retained.
+- Updated README workflow inventory to 14 workflows. No GitHub account-level App installation or permission was changed.
 - The staging D1 deployment workflow now inspects the remote schema before migrations and validates it again afterward. No remote D1 query, migration, or deployment was executed as part of this code change.
 - Latest PR head `704a79aae65d7f26726c38e9cdb8e547d56093d4` passed Pipeline Tests in run [#51294340842](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51294340842) and Bridge Tests in run [#51294340904](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51294340904). CodeRabbit was skipped because the PR base is not the repository default branch; no independent CodeRabbit review is available.
 - Production readiness is NOT CLAIMED.
@@ -74,16 +78,16 @@
 ## Component Status
 | Component | Location | Status | Notes |
 |---|---|---|---|
-| Cloud Whisper L-v3-Turbo | .github/workflows/cloud-transcription.yml | WORKING | FROZEN |
+| Cloud Whisper L-v3-Turbo | .github/workflows/cloud-full-pipeline.yml | WORKING | Integrated into canonical pipeline |
 | HARP parser | scripts/harp/analyzer.py | WORKING | FROZEN, UNTRACKED |
 | Story Analyzer v3.1 | scripts/harp_v3/story_analyzer.py | NEEDS FIX | UNTRACKED, backup exists |
 | SRT parser | scripts/harp_v3/srt_parser.py | PRESENT | UNTRACKED |
 | AI Router | infinity_core.py (stub) | NOT BUILT | skeleton only, no failover |
-| Provider scanner | provider_scanner.py | PRESENT | connectivity check only |
-| Cloud clip engine | .github/workflows/cloud-clip-engine.yml | WORKING | |
+| Provider scanner | provider_scanner.py | REMOVED | Endpoint-only checks did not measure provider inference health |
+| Cloud clip engine | .github/workflows/cloud-clip-engine.yml | REMOVED | Superseded by HARP + full pipeline |
 | Cloud drive test | .github/workflows/cloud-drive-test.yml | WORKING | |
-| Cloud job worker | .github/workflows/cloud-job.yml | WORKING | |
-| Cloud test | .github/workflows/cloud-test.yml | WORKING | calls provider_scanner |
+| Cloud job worker | .github/workflows/cloud-job.yml | REMOVED | Synthetic-success placeholder |
+| Cloud test | .github/workflows/cloud-test.yml | REMOVED | Endpoint-only scanner wrapper |
 | FFmpeg test | .github/workflows/ffmpeg-test.yml | WORKING | |
 
 ## Known Gaps / Issues
