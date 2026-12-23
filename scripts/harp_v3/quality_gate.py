@@ -1,7 +1,7 @@
 """Deterministic quality gate inspired by proven open-source clip validators.
 
-This module is deliberately dependency-free and validates HARP's existing
-candidate schema. It does not rewrite transcripts or change source media.
+This module is dependency-free and validates HARP's existing candidate schema.
+It does not rewrite transcripts or change source media.
 """
 from __future__ import annotations
 
@@ -10,7 +10,19 @@ from typing import Any
 
 
 def _number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+    )
+
+
+def _rank_key(pair: tuple[int, Any]) -> tuple[float, int]:
+    index, candidate = pair
+    if not isinstance(candidate, dict):
+        return (float("inf"), index)
+    score = candidate.get("rule_score", candidate.get("average_score", 0))
+    return (-float(score), index) if _number(score) else (float("inf"), index)
 
 
 def _overlap_ratio(left: dict, right: dict) -> float:
@@ -33,12 +45,11 @@ def validate_candidates(
     max_duration: float = 90.0,
     max_same_category_overlap: float = 0.30,
 ) -> tuple[list[dict], list[dict]]:
-    """Return (accepted, rejected) without mutating the supplied candidates.
+    """Return accepted and rejected candidates without mutating the input.
 
-    Candidates in different HARP categories may overlap because a single
-    moment can legitimately provide multiple story signals. Near-duplicates
-    are suppressed only within the same category, retaining the strongest
-    scored candidate.
+    Different HARP categories may overlap because one moment can provide
+    multiple story signals. Near-duplicates are suppressed within a category,
+    retaining the strongest scored candidate.
     """
     if not _number(source_duration) or source_duration <= 0:
         raise ValueError("source_duration must be a finite positive number")
@@ -50,19 +61,12 @@ def validate_candidates(
     ):
         raise ValueError("max_same_category_overlap must be between 0 and 1")
 
-    ranked = sorted(
-        enumerate(candidates),
-        key=lambda pair: (
-            -float(pair[1].get("rule_score", pair[1].get("average_score", 0)))
-            if _number(pair[1].get("rule_score", pair[1].get("average_score", 0)))
-            else float("inf"),
-            pair[0],
-        ),
-    )
     accepted_ranked: list[dict] = []
     rejected: list[dict] = []
 
-    for original_index, candidate in ranked:
+    for original_index, candidate in sorted(
+        enumerate(candidates), key=_rank_key
+    ):
         reason = None
         if not isinstance(candidate, dict):
             reason = "candidate_not_object"
