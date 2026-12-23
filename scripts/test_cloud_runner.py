@@ -21,6 +21,7 @@ from scripts.cloud_runner import (
     validate_task_payload,
     verify_drive_upload,
     verify_local_clips,
+    probe_source_media,
 )
 
 
@@ -880,6 +881,83 @@ class LeaseCoverageTests(unittest.TestCase):
             self.assertIs(capture.call_args.kwargs["heartbeat"], heartbeat)
 
 
+
+
+class SourceMediaPreflightTests(unittest.TestCase):
+    def _run_probe(self, payload):
+        completed = subprocess.CompletedProcess(
+            args=["ffprobe"], returncode=0,
+            stdout=json.dumps(payload), stderr="",
+        )
+        return patch("scripts.cloud_runner.run_capture", return_value=completed)
+
+    def _valid_metadata(self):
+        return {
+            "format": {"duration": "12.5"},
+            "streams": [
+                {
+                    "codec_type": "video", "codec_name": "h264",
+                    "width": 1920, "height": 1080, "duration": "12.5",
+                },
+                {
+                    "codec_type": "audio", "codec_name": "aac",
+                    "duration": "12.5",
+                },
+            ],
+        }
+
+    def test_valid_source_returns_normalized_metadata(self):
+        with self._run_probe(self._valid_metadata()) as probe:
+            result = probe_source_media(Path("source.mp4"))
+        self.assertEqual(result["status"], "valid")
+        self.assertEqual(result["duration_seconds"], 12.5)
+        self.assertEqual((result["width"], result["height"]), (1920, 1080))
+        self.assertEqual(result["video_codec"], "h264")
+        self.assertEqual(result["audio_codec"], "aac")
+        self.assertEqual(probe.call_args.kwargs["timeout"], 60)
+
+    def test_rejects_source_without_video_stream(self):
+        payload = self._valid_metadata()
+        payload["streams"] = [payload["streams"][1]]
+        with self._run_probe(payload):
+            with self.assertRaisesRegex(RuntimeError, "no video stream"):
+                probe_source_media(Path("source.mp4"))
+
+    def test_rejects_source_without_audio_for_transcription(self):
+        payload = self._valid_metadata()
+        payload["streams"] = [payload["streams"][0]]
+        with self._run_probe(payload):
+            with self.assertRaisesRegex(RuntimeError, "no audio stream"):
+                probe_source_media(Path("source.mp4"))
+
+    def test_rejects_invalid_video_dimensions(self):
+        payload = self._valid_metadata()
+        payload["streams"][0]["width"] = 0
+        with self._run_probe(payload):
+            with self.assertRaisesRegex(RuntimeError, "invalid video dimensions"):
+                probe_source_media(Path("source.mp4"))
+
+    def test_rejects_invalid_duration(self):
+        payload = self._valid_metadata()
+        payload["format"]["duration"] = "NaN"
+        with self._run_probe(payload):
+            with self.assertRaisesRegex(RuntimeError, "invalid media duration"):
+                probe_source_media(Path("source.mp4"))
+
+    def test_uses_stream_duration_when_format_duration_is_missing(self):
+        payload = self._valid_metadata()
+        payload["format"] = {}
+        with self._run_probe(payload):
+            result = probe_source_media(Path("source.mp4"))
+        self.assertEqual(result["duration_seconds"], 12.5)
+
+    def test_rejects_malformed_ffprobe_json(self):
+        completed = subprocess.CompletedProcess(
+            args=["ffprobe"], returncode=0, stdout="{broken", stderr="",
+        )
+        with patch("scripts.cloud_runner.run_capture", return_value=completed):
+            with self.assertRaisesRegex(RuntimeError, "invalid JSON"):
+                probe_source_media(Path("source.mp4"))
 
 
 class SubtitleRuntimeTests(unittest.TestCase):
