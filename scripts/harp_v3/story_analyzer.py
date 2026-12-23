@@ -383,14 +383,6 @@ def main():
             "max_same_category_overlap_ratio": 0.30,
         },
         "rejected_candidates": rejected_candidates,
-        "quality_gate": {
-            "status": "applied",
-            "accepted": len(candidates),
-            "rejected": len(rejected_candidates),
-            "max_candidate_duration_seconds": 90,
-            "max_same_category_overlap_ratio": 0.30,
-        },
-        "rejected_candidates": rejected_candidates,
         "sequence_count": len(sequences),
         "method": (
             "Indonesian contextual lexical heuristics, "
@@ -415,7 +407,7 @@ def main():
         encoding="utf-8"
     )
 
-    print("HARP STORY ANALYZER V3.2 COMPLETED")
+    print("HARP STORY ANALYZER V3.3 COMPLETED")
     print("Segments:", len(segments))
     print("Candidates:", len(candidates))
     print("Sequences:", len(sequences))
