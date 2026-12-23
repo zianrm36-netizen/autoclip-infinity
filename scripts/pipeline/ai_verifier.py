@@ -55,25 +55,40 @@ def parse_response(text: str) -> dict[int, dict[str, Any]]:
         data = json.loads(cleaned[start:end + 1])
     except json.JSONDecodeError as exc:
         raise ValueError(f"invalid JSON: {exc}") from exc
+    if not isinstance(data, dict):
+        raise ValueError("top-level JSON value must be an object")
     items = data.get("results")
     if not isinstance(items, list):
         raise ValueError("results field missing or not a list")
     parsed: dict[int, dict[str, Any]] = {}
-    for item in items:
+    for position, item in enumerate(items):
         if not isinstance(item, dict):
-            continue
-        try:
-            idx = int(item["index"])
-        except (KeyError, TypeError, ValueError):
-            continue
-        try:
-            conf = int(item.get("confidence", 0))
-        except (TypeError, ValueError):
-            conf = 0
+            raise ValueError(f"result at position {position} must be an object")
+
+        idx = item.get("index")
+        if isinstance(idx, bool) or not isinstance(idx, int) or idx < 0:
+            raise ValueError(f"result at position {position} has an invalid index")
+        if idx in parsed:
+            raise ValueError(f"duplicate result index: {idx}")
+
+        verified = item.get("verified")
+        if not isinstance(verified, bool):
+            raise ValueError(f"result {idx} verified must be a boolean")
+
+        confidence = item.get("confidence")
+        if isinstance(confidence, bool) or not isinstance(confidence, int):
+            raise ValueError(f"result {idx} confidence must be an integer")
+        if not 0 <= confidence <= 10:
+            raise ValueError(f"result {idx} confidence must be between 0 and 10")
+
+        reason = item.get("reason", "")
+        if not isinstance(reason, str):
+            raise ValueError(f"result {idx} reason must be a string")
+
         parsed[idx] = {
-            "verified": bool(item.get("verified", False)),
-            "confidence": conf,
-            "reason": str(item.get("reason", ""))[:120],
+            "verified": verified,
+            "confidence": confidence,
+            "reason": reason[:120],
         }
     return parsed
 
