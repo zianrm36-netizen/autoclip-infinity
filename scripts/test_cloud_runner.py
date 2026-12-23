@@ -87,6 +87,8 @@ class RetryableFailureClassificationTests(unittest.TestCase):
         self.assertTrue(is_retryable_failure(TimeoutError("network timeout")))
         self.assertTrue(is_retryable_failure(ConnectionError("connection reset")))
         self.assertTrue(is_retryable_failure(urllib.error.URLError("temporary DNS failure")))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError("certificate verify failed")))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError("unknown url type: ftp")))
         self.assertTrue(is_retryable_failure(subprocess.TimeoutExpired(["ffmpeg"], 10)))
         transient = subprocess.CalledProcessError(
             1, ["rclone"], stderr="Failed to connect: connection reset"
