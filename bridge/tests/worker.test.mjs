@@ -331,6 +331,35 @@ test("process task submission rejects paths and accepts plain filenames", async 
 });
 
 
+test("process task job IDs must start with an alphanumeric character", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  for (const job_id of [".", "..", ".hidden", "_leading", "-leading"]) {
+    const response = await worker.fetch(
+      request("/v1/tasks", "POST", {
+        action: "process",
+        payload: { video: "invalid-id.mp4", job_id },
+      }),
+      env
+    );
+    const body = await response.json();
+    assert.equal(response.status, 400, `must reject job_id=${JSON.stringify(job_id)}`);
+    assert.equal(body.error, "invalid_process_payload");
+  }
+
+  for (const job_id of ["A", "1", "a.b", "a_b", "a-b"]) {
+    const response = await worker.fetch(
+      request("/v1/tasks", "POST", {
+        action: "process",
+        payload: { video: "valid-id.mp4", job_id },
+      }),
+      env
+    );
+    assert.equal(response.status, 201, `must accept job_id=${job_id}`);
+  }
+});
+
 test("process tasks reject a job_id already used by another process task", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
