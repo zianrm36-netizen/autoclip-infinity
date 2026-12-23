@@ -63,12 +63,15 @@ async function setup(t, beforeBatch) {
   return { sqlite, call };
 }
 
-test("heartbeat that wins after expiry scan prevents stale recovery and duplicate audit events", async (t) => {
-  let renew;
+test("expired lease recovery rejects a late heartbeat and records one recovery transition", async (t) => {
   let heartbeatResult;
   const { sqlite, call } = await setup(t, async () => {
-    heartbeatResult = await renew();
+    heartbeatResult = await call(`/v1/agent/tasks/${taskId}/heartbeat`, {
+      lease_token: leaseToken,
+    });
   });
+  let taskId;
+  let leaseToken;
 
   const created = await call("/v1/tasks", {
     action: "process",
@@ -79,33 +82,33 @@ test("heartbeat that wins after expiry scan prevents stale recovery and duplicat
   const firstClaim = await call("/v1/agent/poll", { agent_id: "lease-owner" });
   const task = firstClaim.body.task;
   assert.ok(task?.lease_token);
+  taskId = task.id;
+  leaseToken = task.lease_token;
 
-  // Make the lease expired so poll() selects it for recovery.
+  // The worker's lease expires. A delayed heartbeat must not resurrect it.
   sqlite.prepare("UPDATE tasks SET lease_until = ? WHERE id = ?")
     .run(new Date(Date.now() - 1000).toISOString(), task.id);
-
-  // Simulate the legitimate heartbeat committing after the recovery candidate
-  // SELECT but before the recovery D1 batch executes.
-  renew = () => call(`/v1/agent/tasks/${task.id}/heartbeat`, {
-    lease_token: task.lease_token,
-  });
 
   const poll = await call("/v1/agent/poll", { agent_id: "recovery-contender" });
   assert.equal(poll.status, 200);
   assert.equal(poll.body.task, null);
-  assert.equal(heartbeatResult.status, 200);
+  assert.equal(heartbeatResult.status, 409);
 
   const row = sqlite.prepare(
-    "SELECT status, lease_owner, lease_token, lease_until, attempt_count FROM tasks WHERE id = ?"
+    "SELECT status, lease_owner, lease_token, lease_until, attempt_count, next_retry_at FROM tasks WHERE id = ?"
   ).get(task.id);
-  assert.equal(row.status, "running");
-  assert.equal(row.lease_owner, "lease-owner");
-  assert.equal(row.lease_token, task.lease_token);
+  assert.equal(row.status, "queued");
+  assert.equal(row.lease_owner, null);
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_until, null);
   assert.equal(row.attempt_count, 1);
-  assert.ok(Date.parse(row.lease_until) > Date.now());
+  assert.ok(Date.parse(row.next_retry_at) > Date.now());
 
   const logs = sqlite.prepare(
-    "SELECT COUNT(*) AS total FROM task_recovery_logs WHERE task_id = ?"
-  ).get(task.id);
-  assert.equal(logs.total, 0);
+    "SELECT event, COUNT(*) AS total FROM task_recovery_logs WHERE task_id = ? GROUP BY event ORDER BY event"
+  ).all(task.id).results;
+  assert.deepEqual(logs, [
+    { event: "lease_expired", total: 1 },
+    { event: "retry_scheduled", total: 1 },
+  ]);
 });
