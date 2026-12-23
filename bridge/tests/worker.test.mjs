@@ -176,6 +176,51 @@ test("explicit retryable failure requeues task with bounded backoff", async (t) 
   ).get(createdBody.task.id).total, 1);
 });
 
+test("retryable task cannot be reclaimed before backoff and can be reclaimed after", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const created = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "backoff-enforcement.mp4" },
+    }), env
+  );
+  const createdBody = await created.json();
+  const firstClaimResponse = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "first-runner", actions: ["process"] }), env
+  );
+  const firstClaim = await firstClaimResponse.json();
+
+  const failed = await worker.fetch(
+    request(`/v1/agent/tasks/${createdBody.task.id}/result`, "POST", {
+      status: "failed",
+      retryable: true,
+      error: "temporary network timeout",
+      lease_token: firstClaim.task.lease_token,
+    }), env
+  );
+  assert.equal(failed.status, 200);
+
+  const earlyPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "early-runner", actions: ["process"] }), env
+  );
+  assert.equal((await earlyPoll.json()).task, null);
+
+  sqlite.prepare("UPDATE tasks SET next_retry_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1000).toISOString(), createdBody.task.id);
+
+  const retryPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "retry-runner", actions: ["process"] }), env
+  );
+  const retryClaim = await retryPoll.json();
+  assert.equal(retryPoll.status, 200);
+  assert.equal(retryClaim.task.id, createdBody.task.id);
+  assert.equal(retryClaim.task.status, "running");
+  assert.equal(retryClaim.task.attempt_count, 2);
+  assert.notEqual(retryClaim.task.lease_token, firstClaim.task.lease_token);
+});
+
 test("retryable failure becomes terminal when max attempts are exhausted", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
