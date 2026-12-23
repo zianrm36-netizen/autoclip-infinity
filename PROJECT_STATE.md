@@ -522,3 +522,14 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Drift: sync script only syncs INPUT & OUTPUT
 - Anomaly: local weird file 'autoclip.pypython autoclip.py' (identical to autoclip.py) — untouched
 - Anomaly: local CLIP_ENGINE_004 (underscore) vs Drive CLIP-ENGINE-004 (dash)
+
+
+## Cloud-only operation — no Termux on phone required (2026-12-23)
+
+- Clarified the supported operating path: upload the source to Google Drive `AUTOCLIP_INFINITY/INPUT`, then run the guarded `AUTOCLIP INFINITY FULL PIPELINE` workflow from GitHub Actions.
+- Normal cloud operation does not require Termux, an Android shell, a phone-side background process, local Python, or a local rclone installation.
+- `scripts/autoclip_cli.py` and its tests remain as optional convenience tooling for users who prefer a command-line controller on a supported computer. They are not a prerequisite for cloud processing.
+- Updated README and ARCHITECTURE to describe this cloud-first operating path and separate processing approval from Drive-upload approval.
+- Restored CI coverage for the optional CLI after confirming that “no Termux on the phone” does not mean deleting or disabling useful optional tooling. The CLI test suite remains triggered when its code changes.
+- The cloud queue runner remains a separate staging integration; it is not yet deployed or production-ready. No queue task was claimed, no real video was processed, and no Google Drive files were changed during this documentation/CI work.
+- CI for commit `bc0ede611d7df9175402c9bc16379b7bf46e6da9` was still in progress at the time of this note; do not mark it passed until the final run conclusion is successful.
