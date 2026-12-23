@@ -1,3 +1,12 @@
+
+## Web dashboard foundation — 2026-12-23
+- Created isolated branch `web-dashboard-foundation` from `cloud-agent-integration-staging`.
+- Added `dashboard/index.html`: responsive mobile-first dashboard shell with overview cards, sample jobs, pipeline stages, and disabled action placeholders.
+- Added `dashboard/README.md` describing safe integration phases.
+- Dashboard explicitly labels all displayed metrics/jobs as mock preview data. It makes no API calls and has no authentication, Drive access, queue mutation, or workflow dispatch.
+- Backend audit: Bridge currently exposes authenticated `/v1/tasks` read/list and task submission endpoints behind `BRIDGE_SHARED_SECRET`; browser-safe same-origin auth and CORS/session design are not yet implemented. Do not expose the shared secret in browser storage or static assets.
+- No deployment, D1 migration, secrets change, Google Drive access/write, real video processing, or queue operation was performed.
+- Next: build a same-origin staging dashboard delivery/API layer, expose least-privilege read-only summaries (never lease tokens), add secure session handling, then implement separately confirmed job submission and output browsing. Staging deployment requires explicit user approval.
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
 > **Operating-model clarification (2026-12-23):** The historical milestone notes below may mention Termux, Android paths, or local device setup. Those entries record past work only; they are not current instructions. Normal AUTOCLIP operation is cloud-only and must not depend on Termux or any process running on the user's phone. Optional CLI compatibility may remain for supported computers.

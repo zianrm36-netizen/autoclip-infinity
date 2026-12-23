@@ -14,6 +14,10 @@ Automated video clipping pipeline — cloud-operated, no Termux-on-phone depende
 
 The original v1.0 pipeline test count is historical. On the current PR head `5259d4d9807056cfdb8693e5fa71fb0bdbcf7821`, Cloud Runner, Bridge Tests, Pipeline Tests, workflow syntax validation, and workflow security audit all passed. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
 
+## Web Dashboard (in development)
+
+A responsive mobile-first dashboard preview is available in [dashboard/index.html](dashboard/index.html). It currently uses clearly labeled mock data only; it is **not deployed and not connected to the Bridge API, queue, or Google Drive**. See [dashboard/README.md](dashboard/README.md) for the staged integration plan. Normal operation remains cloud-only and does not require Termux on the phone.
+
 ## What It Does
 
 Upload a source video to Google Drive `INPUT`, then start the cloud workflow from GitHub Actions (or use the optional CLI from any supported computer). GitHub Actions runs the full pipeline and stores approved results in Google Drive.
