@@ -26,6 +26,93 @@ from scripts.cloud_runner import (
 
 
 
+class RetryableFailureClassificationTests(unittest.TestCase):
+    def test_network_timeout_and_transient_process_errors_are_retryable(self):
+        import subprocess
+        import urllib.error
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertTrue(is_retryable_failure(TimeoutError("network timeout")))
+        self.assertTrue(is_retryable_failure(ConnectionError("connection reset")))
+        self.assertTrue(is_retryable_failure(urllib.error.URLError("temporary DNS failure")))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError("certificate verify failed")))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError("unknown url type: ftp")))
+        import ssl
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            ssl.SSLCertVerificationError(1, "certificate verify failed")
+        )))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            ssl.SSLError(1, "certificate verify failed")
+        )))
+        import socket
+        self.assertTrue(is_retryable_failure(urllib.error.URLError(
+            socket.gaierror(socket.EAI_AGAIN, "temporary failure in name resolution")
+        )))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            socket.gaierror(socket.EAI_NONAME, "name or service not known")
+        )))
+        self.assertTrue(is_retryable_failure(urllib.error.URLError(
+            ConnectionResetError("connection reset")
+        )))
+        self.assertTrue(is_retryable_failure(subprocess.TimeoutExpired(["ffmpeg"], 10)))
+        transient = subprocess.CalledProcessError(
+            1, ["rclone"], stderr="Failed to connect: connection reset"
+        )
+        self.assertTrue(is_retryable_failure(transient))
+        self.assertTrue(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone"], stderr="temporary failure in name resolution"
+        )))
+        for permanent_detail in (
+            "lookup storage.example: no such host",
+            "lookup storage.example: name or service not known",
+            "tls: failed to verify certificate: x509: certificate signed by unknown authority",
+        ):
+            self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+                1, ["rclone"], stderr=permanent_detail
+            )))
+        rclone_failure = subprocess.CalledProcessError(1, ["rclone", "copy"])
+        self.assertFalse(is_retryable_failure(rclone_failure))
+        self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone", "copy"], stderr="Failed to copy: quota exceeded"
+        )))
+        self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone", "copy"], stderr="401 Unauthorized"
+        )))
+
+    def test_lease_aware_command_captures_stderr_for_classification(self):
+        import sys
+        from scripts.cloud_runner import run_command_with_heartbeat, is_retryable_failure
+
+        class HealthyHeartbeat:
+            def check(self):
+                return None
+
+        with self.assertRaises(subprocess.CalledProcessError) as raised:
+            run_command_with_heartbeat(
+                [sys.executable, "-c", "import sys; print('quota exceeded', file=sys.stderr); sys.exit(3)"],
+                HealthyHeartbeat(),
+                timeout=5,
+            )
+        self.assertIn("quota exceeded", raised.exception.stderr)
+        self.assertFalse(is_retryable_failure(raised.exception))
+
+    def test_local_resource_and_permission_errors_are_not_retryable(self):
+        import errno
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertFalse(is_retryable_failure(OSError(errno.ENOSPC, "disk full")))
+        self.assertFalse(is_retryable_failure(PermissionError(errno.EACCES, "permission denied")))
+        self.assertTrue(is_retryable_failure(OSError(errno.ECONNRESET, "connection reset")))
+
+    def test_permanent_input_and_unknown_errors_are_not_retryable(self):
+        from scripts.cloud_runner import is_retryable_failure
+
+        self.assertFalse(is_retryable_failure(ValueError("invalid clip settings")))
+        self.assertFalse(is_retryable_failure(FileNotFoundError("missing ffmpeg")))
+        self.assertFalse(is_retryable_failure(RuntimeError("corrupt media output")))
+
+
+
 class SuccessReportRecoveryTests(unittest.TestCase):
     def test_reconciles_lost_success_response_from_bridge_status(self):
         from scripts.cloud_runner import report_success_with_retry
