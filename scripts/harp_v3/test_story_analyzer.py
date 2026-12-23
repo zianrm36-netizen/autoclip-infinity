@@ -222,7 +222,7 @@ class TestRealTranscript(unittest.TestCase):
             finally:
                 sys.argv = old_argv
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.2")
+            self.assertEqual(data["analyzer_version"], "3.3")
             self.assertGreaterEqual(data["candidate_count"], 15)
             for cat in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF", "CTA"):
                 self.assertGreaterEqual(
