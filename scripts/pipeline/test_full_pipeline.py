@@ -105,7 +105,9 @@ class TestBuildStoryReport(unittest.TestCase):
         cands = [{"category": "HOOK", "rule_score": 35}]
         seqs = [{"stages": {}, "completed_stages": [], "sequence_complete": False}]
         report = FP.build_story_report(segs, cands, seqs, "test.srt")
-        self.assertEqual(report["analyzer_version"], "3.2")
+        self.assertEqual(report["analyzer_version"], "3.3")
+        self.assertEqual(report["quality_gate"]["status"], "applied")
+        self.assertEqual(report["quality_gate"]["accepted"], 1)
         self.assertEqual(report["source"], "test.srt")
         self.assertEqual(report["segment_count"], 1)
         self.assertEqual(report["candidate_count"], 1)
