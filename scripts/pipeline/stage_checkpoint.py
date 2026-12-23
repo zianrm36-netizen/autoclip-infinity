@@ -30,7 +30,12 @@ def load_harp_checkpoint(
 ) -> dict | None:
     """Return cached HARP analysis only when identity and payload checksum match."""
     try:
-        envelope = json.loads(Path(path).read_text(encoding="utf-8"))
+        checkpoint_path = Path(path)
+        # Workflow artifacts are untrusted. Never follow a checkpoint symlink
+        # into another workspace path, even if its target happens to parse.
+        if checkpoint_path.is_symlink() or not checkpoint_path.is_file():
+            return None
+        envelope = json.loads(checkpoint_path.read_text(encoding="utf-8"))
         if not isinstance(envelope, dict) or envelope.get("schema_version") != SCHEMA_VERSION:
             return None
         expected = {
