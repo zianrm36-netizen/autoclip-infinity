@@ -5,7 +5,7 @@ Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI on
 **Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
 **Current integration status (2026-12-23):** staging-only; **NOT production-ready**. Bridge/Cloud Runner integration remains in Draft PR #18 and has not been merged or deployed.
 **Current staging branch:** `cloud-agent-integration-staging`
-**Latest functional staging change (CI verified):** `df9741612ffefd7be7b18b8a791f07b487660f57`
+**Latest verified staging code:** `cb5dabe4514c7c3a564b2b973e5fd39ee4b4ae09` (Cloud Runner, Pipeline, Bridge, Actionlint, and Zizmor checks passed)
 **Pull request:** [#18 — Draft / Open / Not merged](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18)
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
@@ -71,15 +71,16 @@ Pipeline stages (all in cloud):
 ## Directory Structure
 
     autoclip-infinity/
-    |-- .github/workflows/        Cloud, CI, and staging automation (18 workflows)
+    |-- .github/workflows/        Cloud, CI, and staging automation (14 workflows)
     |   |-- cloud-full-pipeline.yml       MAIN: Whisper -> analyze -> verify -> render
-    |   |-- cloud-transcription.yml       Whisper-only (frozen)
     |   |-- cloud-router-health.yml       AI provider health check
-    |   |-- cloud-clip-engine.yml         Test clip engine (3x30s)
     |   |-- cloud-drive-test.yml          Drive connectivity test
     |   |-- cloud-agent-runner.yml         Staging queue runner (manual opt-in)
-    |   |-- cloud-test.yml                Sanity + provider scanner
-    |   `-- ffmpeg-test.yml               FFmpeg sanity
+    |   |-- ffmpeg-test.yml               FFmpeg sanity
+    |   |-- pipeline-tests.yml            Core pipeline and CLI tests
+    |   |-- bridge-tests.yml              Bridge/recovery tests
+    |   |-- cloud-agent-runner.yml         Staging queue runner (manual opt-in)
+    |   `-- workflow-quality-security.yml  Actionlint + Zizmor audit
     |-- router/                  AI Router package (failover, circuit breaker)
     |   |-- core.py              AIClipRouter + route_call + backoff
     |   |-- state.py             ProviderState (HEALTHY/DEGRADED/OPEN/DISABLED)
@@ -106,13 +107,13 @@ Pipeline stages (all in cloud):
     |-- requirements-cloud.txt   Cloud deps (faster-whisper, av, requests)
     `-- .env.example             API key template (actual .env gitignored)
 
-The former `cloud-job.yml` placeholder was removed: it only emitted a synthetic success result and did not execute a real pipeline task. The supported CLI submits to `cloud-full-pipeline.yml`; the Bridge queue worker is isolated in `cloud-agent-runner.yml`.
+The former `cloud-job.yml` placeholder, frozen duplicate `cloud-transcription.yml`, legacy `cloud-clip-engine.yml`, endpoint-only `cloud-test.yml`/`provider_scanner.py`, and no-op `trigger-smoke.yml` were removed after checking that the supported pipeline, tests, and queue runner do not depend on them. The supported CLI submits to `cloud-full-pipeline.yml`; the Bridge queue worker is isolated in `cloud-agent-runner.yml`.
 
 ## Component Status
 
 | Component | Location | Status |
 |---|---|---|
-| Whisper Large-v3-Turbo | .github/workflows/cloud-transcription.yml | WORKING (frozen) |
+| Whisper Large-v3-Turbo | .github/workflows/cloud-full-pipeline.yml | WORKING (integrated) |
 | Story Analyzer v3.2 (HARP) | scripts/harp_v3/story_analyzer.py | WORKING (26 tests) |
 | AI Router (failover) | router/ | WORKING (43 tests) |
 | Cloud renderer (ffmpeg) | scripts/pipeline/renderer.py | WORKING (20 tests) |
@@ -145,7 +146,7 @@ Live smoke tests (require `.env` keys):
 
 ## Rules (non-negotiable)
 
-1. No rebuild of working components (Whisper cloud, HARP visual, cloud-clip-engine)
+1. No rebuild of working components (Whisper cloud, HARP visual)
 2. Heavy processing = cloud. Termux = control only.
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
