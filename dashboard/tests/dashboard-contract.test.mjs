@@ -62,3 +62,12 @@ test("dashboard renders API values as text and keeps preview fallback on failure
   assert.ok(html.includes('setMode("preview"'));
   assert.ok(html.includes('setMode("live"'));
 });
+
+
+test("dashboard displays retry attempts from the Bridge task summary", () => {
+  assert.ok(html.includes("<th>PERCOBAAN</th>"));
+  assert.ok(html.includes('Number.isInteger(task.attempt_count)'));
+  assert.ok(html.includes('Number.isInteger(task.max_attempts)'));
+  assert.ok(html.includes('attempts.textContent = attemptCount + "/" + maxAttempts'));
+  assert.ok(html.includes("cell.colSpan = 5"));
+});
