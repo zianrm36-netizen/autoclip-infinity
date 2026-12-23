@@ -315,9 +315,30 @@ export default {
 
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
-      await env.DB.prepare(
-        "INSERT INTO tasks (id, action, payload_json, status, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?)"
-      ).bind(id, body.action, JSON.stringify(body.payload), now, now).run();
+      try {
+        await env.DB.prepare(
+          "INSERT INTO tasks (id, action, payload_json, status, created_at, updated_at) VALUES (?, ?, ?, 'queued', ?, ?)"
+        ).bind(id, body.action, JSON.stringify(body.payload), now, now).run();
+      } catch (error) {
+        // The unique partial index is the atomic guard. This lookup only turns
+        // its constraint failure into a stable client response.
+        if (body.action === "process" && typeof body.payload.job_id === "string") {
+          const existing = await env.DB.prepare(`
+            SELECT id FROM tasks
+            WHERE action = 'process'
+              AND json_extract(payload_json, '$.job_id') = ?
+            LIMIT 1
+          `).bind(body.payload.job_id).first();
+          if (existing) {
+            return json({
+              ok: false,
+              error: "duplicate_process_job_id",
+              message: "job_id has already been used by another process task",
+            }, 409);
+          }
+        }
+        throw error;
+      }
 
       return json({ ok: true, task: { id, status: "queued" } }, 201);
     }
