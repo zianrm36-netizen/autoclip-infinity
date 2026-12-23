@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          REMOTE="gdrive:/INPUT"
+          REMOTE="gdrive:INPUT"
           TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
           MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
           if [[ -z "$MATCH" ]]; then
