@@ -87,11 +87,41 @@ class RetryableFailureClassificationTests(unittest.TestCase):
         self.assertTrue(is_retryable_failure(TimeoutError("network timeout")))
         self.assertTrue(is_retryable_failure(ConnectionError("connection reset")))
         self.assertTrue(is_retryable_failure(urllib.error.URLError("temporary DNS failure")))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError("certificate verify failed")))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError("unknown url type: ftp")))
+        import ssl
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            ssl.SSLCertVerificationError(1, "certificate verify failed")
+        )))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            ssl.SSLError(1, "certificate verify failed")
+        )))
+        import socket
+        self.assertTrue(is_retryable_failure(urllib.error.URLError(
+            socket.gaierror(socket.EAI_AGAIN, "temporary failure in name resolution")
+        )))
+        self.assertFalse(is_retryable_failure(urllib.error.URLError(
+            socket.gaierror(socket.EAI_NONAME, "name or service not known")
+        )))
+        self.assertTrue(is_retryable_failure(urllib.error.URLError(
+            ConnectionResetError("connection reset")
+        )))
         self.assertTrue(is_retryable_failure(subprocess.TimeoutExpired(["ffmpeg"], 10)))
         transient = subprocess.CalledProcessError(
             1, ["rclone"], stderr="Failed to connect: connection reset"
         )
         self.assertTrue(is_retryable_failure(transient))
+        self.assertTrue(is_retryable_failure(subprocess.CalledProcessError(
+            1, ["rclone"], stderr="temporary failure in name resolution"
+        )))
+        for permanent_detail in (
+            "lookup storage.example: no such host",
+            "lookup storage.example: name or service not known",
+            "tls: failed to verify certificate: x509: certificate signed by unknown authority",
+        ):
+            self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
+                1, ["rclone"], stderr=permanent_detail
+            )))
         rclone_failure = subprocess.CalledProcessError(1, ["rclone", "copy"])
         self.assertFalse(is_retryable_failure(rclone_failure))
         self.assertFalse(is_retryable_failure(subprocess.CalledProcessError(
@@ -1324,6 +1354,29 @@ class CheckpointWorkflowContractTests(unittest.TestCase):
         self.assertIn("CLOUD_CHECKPOINT_DIR", workflow)
         self.assertIn("autoclip-transcription-checkpoints-${{ github.run_id }}", workflow)
         self.assertIn("retention-days: 3", workflow)
+
+class BridgeHttpRetryClassificationTests(unittest.TestCase):
+    def test_retries_throttling_and_server_errors_only(self):
+        from scripts.cloud_runner import is_retryable_failure
+
+        for status in (408, 425, 429, 500, 502, 503, 504, 599):
+            with self.subTest(status=status):
+                self.assertTrue(is_retryable_failure(
+                    RuntimeError(f"Bridge HTTP {status}: temporary response")
+                ))
+
+    def test_does_not_retry_client_auth_or_unknown_runtime_errors(self):
+        from scripts.cloud_runner import is_retryable_failure
+
+        for status in (400, 401, 403, 404, 409, 422):
+            with self.subTest(status=status):
+                self.assertFalse(is_retryable_failure(
+                    RuntimeError(f"Bridge HTTP {status}: permanent response")
+                ))
+
+        self.assertFalse(is_retryable_failure(RuntimeError("Bridge authentication failed")))
+        self.assertFalse(is_retryable_failure(RuntimeError("unexpected runner failure")))
+
 
 if __name__ == "__main__":
     unittest.main()

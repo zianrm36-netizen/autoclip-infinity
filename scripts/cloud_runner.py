@@ -9,6 +9,7 @@ import importlib.util
 import math
 import os
 import re
+import socket
 import signal
 import shutil
 import subprocess
@@ -930,12 +931,45 @@ def report_success_with_retry(task_id: str, token: str, result: dict, retries: i
 
 def is_retryable_failure(exc: Exception) -> bool:
     """Retry only errors with concrete evidence of a transient condition."""
-    if isinstance(exc, (
-        TimeoutError, ConnectionError, urllib.error.URLError,
-        subprocess.TimeoutExpired,
-    )):
+    if isinstance(exc, urllib.error.URLError):
+        reason = exc.reason
+        if isinstance(reason, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
+            return True
+        if isinstance(reason, OSError):
+            if isinstance(reason, socket.gaierror) and reason.errno == socket.EAI_AGAIN:
+                return True
+            transient_url_errnos = {
+                errno.EAGAIN, errno.EINTR, errno.ETIMEDOUT, errno.ECONNRESET,
+                errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+                errno.ENETDOWN,
+            }
+            return reason.errno in transient_url_errnos
+        reason_text = str(reason).lower()
+        permanent_url_markers = (
+            "certificate verify failed", "certificate verification failed",
+            "self signed certificate", "unknown certificate authority",
+            "x509: certificate signed by unknown authority",
+            "name or service not known", "no such host",
+        )
+        if any(marker in reason_text for marker in permanent_url_markers):
+            return False
+        transient_url_markers = (
+            "temporary dns failure", "temporary failure in name resolution",
+            "timed out", "timeout", "connection reset", "connection refused",
+            "network is unreachable", "temporarily unavailable", "try again",
+        )
+        return any(marker in reason_text for marker in transient_url_markers)
+    if isinstance(exc, (TimeoutError, ConnectionError, subprocess.TimeoutExpired)):
         return True
     if isinstance(exc, FileNotFoundError):
+        return False
+    if isinstance(exc, RuntimeError):
+        # api() converts HTTPError responses into RuntimeError. Retry only
+        # status codes that indicate throttling or a transient server failure.
+        match = re.search(r"\bBridge HTTP (\d{3})\b", str(exc))
+        if match:
+            status = int(match.group(1))
+            return status in {408, 425, 429} or 500 <= status <= 599
         return False
     if isinstance(exc, OSError):
         transient_errnos = {
@@ -948,23 +982,27 @@ def is_retryable_failure(exc: Exception) -> bool:
         detail = " ".join(
             str(value or "") for value in (exc.stdout, exc.stderr, exc.output)
         ).lower()
-        transient_markers = (
-            "timed out", "timeout", "temporarily unavailable",
-            "connection reset", "connection refused", "network is unreachable",
-            "name or service not known", "could not resolve host",
-            "failed to connect", "tls handshake", "try again",
-            "temporary failure in name resolution",
-        )
-        if any(marker in detail for marker in transient_markers):
-            return True
         permanent_markers = (
             "unauthorized", "authentication failed", "invalid_grant",
             "permission denied", "insufficient storage", "quota exceeded",
             "no space left on device", "not found", "doesn't exist",
             "invalid configuration", "failed to create file system",
+            "certificate verify failed", "certificate verification failed",
+            "self signed certificate", "unknown certificate authority",
+            "x509: certificate signed by unknown authority",
+            "name or service not known", "no such host",
         )
         if any(marker in detail for marker in permanent_markers):
             return False
+        transient_markers = (
+            "timed out", "timeout", "temporarily unavailable",
+            "connection reset", "connection refused", "network is unreachable",
+            "could not resolve host", "failed to connect", "tls handshake",
+            "try again", "temporary failure in name resolution",
+            "temporary dns failure",
+        )
+        if any(marker in detail for marker in transient_markers):
+            return True
         return False
     return False
 

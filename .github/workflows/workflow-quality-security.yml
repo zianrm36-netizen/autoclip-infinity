@@ -3,6 +3,7 @@ name: Workflow Quality and Security Audit
 on:
   push:
     branches:
+      - cloud-runner-urlerror-classification-v2
       - cloud-agent-integration-staging
     paths:
       - ".github/workflows/**"
