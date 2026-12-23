@@ -581,7 +581,7 @@ class SubtitleRuntimeTests(unittest.TestCase):
         from scripts.cloud_runner import prepare_runtime
 
         heartbeat = object()
-        with patch("scripts.cloud_runner.run_command") as command, \\
+        with patch("scripts.cloud_runner.run_command") as command, \
              patch("scripts.cloud_runner.verify_subtitle_runtime", return_value={"subtitle_filter": "available", "font_family": "DejaVu Sans"}) as verify:
             prepare_runtime(heartbeat)
 
