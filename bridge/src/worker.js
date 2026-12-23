@@ -364,9 +364,16 @@ export default {
       const agentId = body?.agent_id;
       const allowedActions = ["submit", "status", "fetch", "list", "process"];
       const requestedActions = body?.actions;
+      const requestedTaskId = body?.task_id;
 
       if (typeof agentId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(agentId)) {
         return json({ ok: false, error: "invalid_agent_id" }, 400);
+      }
+
+      if (requestedTaskId !== undefined &&
+          (typeof requestedTaskId !== "string" ||
+           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedTaskId))) {
+        return json({ ok: false, error: "invalid_agent_task_id" }, 400);
       }
 
       if (requestedActions !== undefined &&
@@ -387,6 +394,7 @@ export default {
       const actionFilterSql = requestedActions
         ? `AND action IN (${requestedActions.map(() => "?").join(", ")})`
         : "";
+      const taskIdFilterSql = requestedTaskId ? "AND id = ?" : "";
       const claimed = await env.DB.prepare(`
         UPDATE tasks
         SET status = 'running',
@@ -402,6 +410,7 @@ export default {
           WHERE status = 'queued'
             AND attempt_count < max_attempts
             AND (next_retry_at IS NULL OR next_retry_at <= ?)
+            ${taskIdFilterSql}
             ${actionFilterSql}
           ORDER BY created_at ASC
           LIMIT 1
@@ -410,6 +419,7 @@ export default {
         RETURNING *
       `).bind(
         agentId, leaseToken, leaseUntil, nowIso, nowIso, nowIso,
+        ...(requestedTaskId ? [requestedTaskId] : []),
         ...(requestedActions || [])
       ).first();
 
