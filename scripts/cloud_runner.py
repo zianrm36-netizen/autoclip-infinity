@@ -398,25 +398,59 @@ def require_successful_pipeline(report: dict) -> str:
 
 
 def verify_drive_upload(local_path: Path, remote_path: str, expected_clip_count: int, heartbeat: Heartbeat | None = None) -> list[str]:
-    """Verify uploaded files match local output and every rendered MP4 exists remotely."""
+    """Verify byte equality and exact remote inventory before publishing success."""
     run_capture(
         ["rclone", "check", str(local_path), remote_path, "--one-way", "--download"],
         heartbeat=heartbeat,
     )
-    if expected_clip_count == 0:
-        print(
-            "Drive upload verified: output files match; pipeline produced no clips.",
-            flush=True,
-        )
-        return []
-
-    result = run_capture(
-        ["rclone", "lsf", f"{remote_path}/clips", "--files-only"],
+    listing = run_capture(
+        ["rclone", "lsjson", remote_path, "--recursive", "--files-only"],
         heartbeat=heartbeat,
     )
+    try:
+        remote_entries = json.loads(listing.stdout)
+    except (TypeError, json.JSONDecodeError):
+        raise RuntimeError("Could not parse uploaded Drive inventory; refusing completion") from None
+    if not isinstance(remote_entries, list):
+        raise RuntimeError("Uploaded Drive inventory is not a list; refusing completion")
+
+    local_inventory = {}
+    for item in Path(local_path).rglob("*"):
+        if item.is_file():
+            relative = item.relative_to(local_path).as_posix()
+            if relative == SUCCESS_MANIFEST_NAME:
+                continue
+            local_inventory[relative] = item.stat().st_size
+
+    remote_inventory = {}
+    for item in remote_entries:
+        if not isinstance(item, dict):
+            raise RuntimeError("Malformed uploaded Drive inventory entry")
+        relative, size = item.get("Path"), item.get("Size")
+        if (not isinstance(relative, str) or not relative or relative.startswith("/")
+                or "\\" in relative
+                or any(part in ("", ".", "..") for part in relative.split("/"))
+                or isinstance(size, bool) or not isinstance(size, int) or size < 0):
+            raise RuntimeError("Unsafe or invalid uploaded Drive inventory entry")
+        if relative in remote_inventory:
+            raise RuntimeError("Duplicate path in uploaded Drive inventory")
+        remote_inventory[relative] = size
+
+    if remote_inventory != local_inventory:
+        missing = sorted(set(local_inventory) - set(remote_inventory))[:5]
+        unexpected = sorted(set(remote_inventory) - set(local_inventory))[:5]
+        changed = sorted(
+            path for path in set(local_inventory) & set(remote_inventory)
+            if local_inventory[path] != remote_inventory[path]
+        )[:5]
+        raise RuntimeError(
+            "Uploaded Drive inventory differs from local output; refusing success "
+            f"(missing={missing}, unexpected={unexpected}, size_mismatch={changed})"
+        )
+
     clips = sorted(
-        name.strip() for name in result.stdout.splitlines()
-        if name.strip().lower().endswith(".mp4")
+        path.rsplit("/", 1)[-1] for path in remote_inventory
+        if path.startswith("clips/") and path.lower().endswith(".mp4")
     )
     if len(clips) != expected_clip_count:
         raise RuntimeError(
@@ -424,7 +458,7 @@ def verify_drive_upload(local_path: Path, remote_path: str, expected_clip_count:
             f"expected {expected_clip_count}"
         )
     print(
-        f"Drive upload verified: files match and {len(clips)} MP4 clips are present.",
+        f"Drive upload verified: exact inventory matches and {len(clips)} MP4 clips are present.",
         flush=True,
     )
     return clips
