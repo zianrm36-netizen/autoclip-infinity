@@ -65,4 +65,4 @@ jobs:
           python -m pip install --disable-pip-version-check --no-cache-dir zizmor==1.31.1
 
       - name: Run zizmor
-        run: zizmor --format plain .
+        run: zizmor --format=github .
