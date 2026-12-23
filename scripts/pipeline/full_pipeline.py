@@ -184,6 +184,17 @@ def run_pipeline(
         sequences = cached_harp["sequences"]
         story_report = cached_harp["story_report"]
         report["harp_checkpoint_restored"] = True
+        if harp_checkpoint_path is not None and checkpoint_identity is not None:
+            from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
+            save_harp_checkpoint(
+                harp_checkpoint_path,
+                cached_harp,
+                task_id=checkpoint_identity["task_id"],
+                job_id=job_id,
+                source_sha256=checkpoint_identity["source_sha256"],
+                transcript_sha256=transcript_sha256,
+                analyzer_version=ANALYZER_VERSION,
+            )
     else:
         try:
             candidates = analyze_segments(segments)
