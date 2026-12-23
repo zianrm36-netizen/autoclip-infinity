@@ -580,7 +580,11 @@ class SubtitleRuntimeTests(unittest.TestCase):
     def test_runtime_installs_ffmpeg_and_dejavu_font_dependencies(self):
         from scripts.cloud_runner import prepare_runtime
 
-        heartbeat = object()
+        class TestHeartbeat:
+            def check(self):
+                pass
+
+        heartbeat = TestHeartbeat()
         with patch("scripts.cloud_runner.run_command") as command, \
              patch("scripts.cloud_runner.verify_subtitle_runtime", return_value={"subtitle_filter": "available", "font_family": "DejaVu Sans"}) as verify:
             prepare_runtime(heartbeat)
