@@ -474,21 +474,62 @@ export default {
       const now = new Date().toISOString();
       const resultJson = body.status === "succeeded" ? JSON.stringify(body.result ?? null) : null;
       const errorText = body.status === "failed" ? String(body.error || "task_failed").slice(0, 2000) : null;
+      if (body.retryable !== undefined && typeof body.retryable !== "boolean") {
+        return json({ ok: false, error: "invalid_retryable_flag" }, 400);
+      }
+
+      // Only an explicit retryable failure is requeued. The lease token and
+      // unexpired-lease predicates remain the fencing guard for this transition.
+      const current = body.status === "failed" && body.retryable === true
+        ? await env.DB.prepare(`
+            SELECT attempt_count, max_attempts FROM tasks
+            WHERE id = ? AND status = 'running'
+              AND lease_token = ? AND lease_until > ?
+          `).bind(id, body.lease_token, now).first()
+        : null;
+      const shouldRetry = Boolean(
+        current && current.attempt_count < current.max_attempts
+      );
+      const exhaustedRetry = Boolean(
+        current && current.attempt_count >= current.max_attempts
+      );
+      const exponent = Math.min(Math.max((current?.attempt_count || 1) - 1, 0), 7);
+      const retryAt = shouldRetry
+        ? new Date(Date.parse(now) + Math.min(30 * (2 ** exponent), 3600) * 1000).toISOString()
+        : null;
+      const nextStatus = shouldRetry ? "queued" : body.status;
 
       const updated = await env.DB.prepare(`
         UPDATE tasks
         SET status = ?, result_json = ?, error_text = ?, updated_at = ?,
+            next_retry_at = ?,
             lease_owner = NULL, lease_token = NULL, lease_until = NULL,
             heartbeat_at = NULL
         WHERE id = ?
           AND status = 'running'
           AND lease_token = ?
           AND lease_until > ?
-        RETURNING id, status
-      `).bind(body.status, resultJson, errorText, now, id, body.lease_token, now).first();
+        RETURNING id, status, next_retry_at
+      `).bind(nextStatus, resultJson, errorText, now, retryAt, id, body.lease_token, now).first();
+
+      if (updated && current) {
+        const event = exhaustedRetry ? "retry_exhausted" : "retry_scheduled";
+        await env.DB.prepare(`
+          INSERT INTO task_recovery_logs
+            (id, task_id, event, attempt_count, lease_owner, created_at)
+          SELECT ?, id, ?, attempt_count, lease_owner, ?
+          FROM tasks WHERE id = ? AND updated_at = ? AND status = ?
+        `).bind(
+          crypto.randomUUID(), event, now, id, now, nextStatus
+        ).run();
+      }
 
       return updated
-        ? json({ ok: true, task: updated })
+        ? json({
+            ok: true,
+            task: updated,
+            ...(shouldRetry ? { retry_scheduled: true } : {}),
+          })
         : json({ ok: false, error: "lease_invalid_or_expired" }, 409);
     }
 
