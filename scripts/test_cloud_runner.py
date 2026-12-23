@@ -484,6 +484,53 @@ class LocalClipQualityTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, expected):
                         verify_local_clips(Path(tmp), 1)
 
+    def test_accepts_stream_durations_within_muxing_tolerance(self):
+        streams = [
+            {"codec_type": "video", "width": 720, "height": 1280, "duration": "2.5"},
+            {"codec_type": "audio", "sample_rate": "44100", "channels": 2, "duration": "2.52"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            clips = Path(tmp) / "clips"
+            clips.mkdir()
+            (clips / "clip.mp4").write_bytes(b"not-empty")
+            with patch("scripts.cloud_runner.run_capture") as capture:
+                capture.return_value.stdout = self._valid_probe(streams=streams)
+                self.assertEqual(verify_local_clips(Path(tmp), 1), ["clip.mp4"])
+
+    def test_rejects_materially_truncated_audio_or_video_stream(self):
+        cases = [
+            [
+                {"codec_type": "video", "width": 720, "height": 1280, "duration": "2.5"},
+                {"codec_type": "audio", "sample_rate": "44100", "channels": 2, "duration": "1.2"},
+            ],
+            [
+                {"codec_type": "video", "width": 720, "height": 1280, "duration": "0"},
+                {"codec_type": "audio", "sample_rate": "44100", "channels": 2, "duration": "2.5"},
+            ],
+        ]
+        for streams in cases:
+            with self.subTest(streams=streams), tempfile.TemporaryDirectory() as tmp:
+                clips = Path(tmp) / "clips"
+                clips.mkdir()
+                (clips / "clip.mp4").write_bytes(b"not-empty")
+                with patch("scripts.cloud_runner.run_capture") as capture:
+                    capture.return_value.stdout = self._valid_probe(streams=streams)
+                    with self.assertRaisesRegex(RuntimeError, "duration"):
+                        verify_local_clips(Path(tmp), 1)
+
+    def test_ignores_unavailable_stream_durations(self):
+        streams = [
+            {"codec_type": "video", "width": 720, "height": 1280, "duration": "N/A"},
+            {"codec_type": "audio", "sample_rate": "44100", "channels": 2},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            clips = Path(tmp) / "clips"
+            clips.mkdir()
+            (clips / "clip.mp4").write_bytes(b"not-empty")
+            with patch("scripts.cloud_runner.run_capture") as capture:
+                capture.return_value.stdout = self._valid_probe(streams=streams)
+                self.assertEqual(verify_local_clips(Path(tmp), 1), ["clip.mp4"])
+
     def test_rejects_invalid_expected_count(self):
         for value in (-1, True, 1.5, "1"):
             with self.subTest(value=value), self.assertRaises(ValueError):
