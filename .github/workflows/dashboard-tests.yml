@@ -1,0 +1,48 @@
+name: AUTOCLIP Dashboard Contract Tests
+
+on:
+  push:
+    branches:
+      - cloud-agent-integration-staging
+      - web-dashboard-foundation
+      - dashboard-contract-tests
+      - dashboard-readonly-live-data
+    paths:
+      - "dashboard/**"
+      - ".github/workflows/dashboard-tests.yml"
+  pull_request:
+    branches:
+      - cloud-agent-integration-staging
+      - web-dashboard-foundation
+      - dashboard-contract-tests
+      - dashboard-access-jwt-api
+    paths:
+      - "dashboard/**"
+      - ".github/workflows/dashboard-tests.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dashboard-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dashboard-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: "24"
+      - name: Install browser test dependency
+        run: npm install --no-save playwright
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Run dashboard contract and browser tests
+        run: node --test dashboard/tests/*.test.mjs
