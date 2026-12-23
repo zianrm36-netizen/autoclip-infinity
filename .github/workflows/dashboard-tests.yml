@@ -5,6 +5,7 @@ on:
     branches:
       - cloud-agent-integration-staging
       - web-dashboard-foundation
+      - dashboard-contract-tests
     paths:
       - "dashboard/**"
       - ".github/workflows/dashboard-tests.yml"
