@@ -67,6 +67,7 @@ async function setup() {
     "0002_allow_process_action.sql",
     "0003_create_diagnostic_reports.sql",
     "0004_add_task_recovery.sql",
+    "0005_unique_process_job_id.sql",
   ]) {
     const sql = await readFile(
       new URL(`migrations/${file}`, root), "utf8"
@@ -296,6 +297,59 @@ test("process task submission rejects paths and accepts plain filenames", async 
   assert.equal(count, 1);
 });
 
+
+test("process tasks reject a job_id already used by another process task", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const first = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "first.mp4", job_id: "stable-job-001" },
+    }),
+    env
+  );
+  assert.equal(first.status, 201);
+
+  const duplicate = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "second.mp4", job_id: "stable-job-001" },
+    }),
+    env
+  );
+  const duplicateBody = await duplicate.json();
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicateBody.error, "duplicate_process_job_id");
+
+  const count = sqlite.prepare(
+    "SELECT COUNT(*) AS total FROM tasks WHERE action = 'process'"
+  ).get().total;
+  assert.equal(count, 1);
+});
+
+test("job_id uniqueness is scoped to process tasks", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const legacy = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "submit",
+      payload: { job_id: "shared-label", video: "legacy.mp4" },
+    }),
+    env
+  );
+  const process = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { job_id: "shared-label", video: "process.mp4" },
+    }),
+    env
+  );
+
+  assert.equal(legacy.status, 201);
+  assert.equal(process.status, 201);
+});
 
 test("agent action filters isolate process tasks and preserve legacy polling", async (t) => {
   const { sqlite, env } = await setup();
