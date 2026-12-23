@@ -27,7 +27,7 @@ jobs:
 
       - name: Configure Google Drive
         env:
-          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+          RCLONE_CONFIG_CONTENT: \${{ secrets.RCLONE_CONFIG_CONTENT }}
         shell: bash
         run: |
           set -euo pipefail
@@ -52,11 +52,7 @@ jobs:
           if [[ -z "$MATCH" ]]; then
             echo "SOURCE_NOT_FOUND: exact filename is absent from Drive INPUT."
             echo "INPUT_VIDEO_CANDIDATES_BEGIN"
-            printf '%s\n' "$LISTING" | grep -Ei '\.(mov|mp4|mkv|webm)
-          echo "SOURCE_FOUND: exact filename exists in Drive INPUT."
-          rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("SOURCE_SIZE_BYTES:", x.get("Size", "unknown"))'
-          echo "READ_ONLY_PREFLIGHT_SUCCESS"
- || echo "NO_VIDEO_FILES_LISTED"
+            printf '%s\n' "$LISTING" | grep -Ei '\.(mov|mp4|mkv|webm)$' || echo "NO_VIDEO_FILES_LISTED"
             echo "INPUT_VIDEO_CANDIDATES_END"
             echo "No file was downloaded, changed, or deleted."
             exit 2
