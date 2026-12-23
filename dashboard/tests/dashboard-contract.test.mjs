@@ -31,3 +31,18 @@ test("dashboard includes responsive breakpoints and accessible navigation", () =
   assert.match(html, /aria-label="Navigasi utama"/);
   assert.match(html, /role="status"/);
 });
+
+test("dashboard only reads the same-origin authenticated summary endpoint", () => {
+  assert.match(html, /fetch\\("\\/v1\\/dashboard\\/summary"/);
+  assert.match(html, /method:\\s*"GET"/);
+  assert.match(html, /credentials:\\s*"same-origin"/);
+  assert.match(html, /cache:\\s*"no-store"/);
+  assert.doesNotMatch(html, /method:\\s*"POST"|\\.delete\\(|\\.put\\(/i);
+});
+
+test("dashboard renders API values as text and keeps preview fallback on failure", () => {
+  assert.match(html, /textContent\\s*=\\s*value/);
+  assert.match(html, /replaceChildren\\(\\)/);
+  assert.match(html, /setMode\\("preview"/);
+  assert.match(html, /setMode\\("live"/);
+});
