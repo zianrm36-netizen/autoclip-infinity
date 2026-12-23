@@ -8,9 +8,12 @@ from typing import Any
 
 DEFAULT_MAX_CLIPS = 5
 DEFAULT_MIN_GAP_SECONDS = 45.0
+# Preserve the complete source frame. A center crop can silently cut off a
+# motorcycle, person, or product near the edge; true subject tracking requires
+# a vision model and is deliberately not claimed by this lightweight renderer.
 DEFAULT_VIDEO_FILTER = (
-    "scale=720:1280:force_original_aspect_ratio=increase,"
-    "crop=720:1280"
+    "scale=720:1280:force_original_aspect_ratio=decrease,"
+    "pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black"
 )
 FFMPEG_TIMEOUT_S = 300
 
