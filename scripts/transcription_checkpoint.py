@@ -153,14 +153,28 @@ def restore_transcription_checkpoint(
         target_srt, target_txt = Path(srt_path), Path(txt_path)
         target_srt.parent.mkdir(parents=True, exist_ok=True)
         target_txt.parent.mkdir(parents=True, exist_ok=True)
-        # Copy to sibling temporary files then atomically replace destinations.
+        # Use unpredictable, exclusively-created sibling files. A predictable
+        # temporary name could be pre-planted as a symlink and redirect writes.
         for source_path, target_path in (
             (source / "transcript.srt", target_srt),
             (source / "transcript.txt", target_txt),
         ):
-            temporary = target_path.with_name(target_path.name + ".checkpoint-tmp")
-            shutil.copyfile(source_path, temporary)
-            os.replace(temporary, target_path)
+            fd, temporary_name = tempfile.mkstemp(
+                prefix=f".{target_path.name}.checkpoint-",
+                dir=target_path.parent,
+            )
+            temporary = Path(temporary_name)
+            try:
+                with os.fdopen(fd, "wb") as destination, source_path.open("rb") as origin:
+                    shutil.copyfileobj(origin, destination)
+                    destination.flush()
+                    os.fsync(destination.fileno())
+                os.replace(temporary, target_path)
+            finally:
+                try:
+                    temporary.unlink()
+                except FileNotFoundError:
+                    pass
         return True
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         return False
