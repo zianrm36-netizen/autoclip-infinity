@@ -243,6 +243,9 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertEqual(report["ai_provider_used"], "groq")
             self.assertEqual(render_mock.call_args.kwargs["subtitle_segments"], FP.parse_srt(srt))
             self.assertTrue((out / "story_candidates.json").exists())
+            story = json.loads((out / "story_candidates.json").read_text())
+            self.assertEqual(story["quality_gate"]["status"], "applied")
+            self.assertEqual(story["quality_gate"]["accepted"], story["candidate_count"])
             self.assertTrue((out / "verified_candidates.json").exists())
             self.assertTrue((out / "pipeline_report.json").exists())
 
