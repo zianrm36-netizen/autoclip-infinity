@@ -74,6 +74,7 @@ jobs:
           chmod 700 "$HOME/.config/rclone"
           printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
+          python scripts/verify_drive_root.py
           rclone listremotes
 
       - name: Validate job and source before processing
@@ -92,12 +93,12 @@ jobs:
             echo "Only an exact source filename is allowed."
             exit 1
           fi
-          if ! rclone lsf "gdrive:AUTOCLIP_INFINITY/INPUT" --files-only | grep -Fx -- "$VIDEO_FILE" >/dev/null; then
+          if ! rclone lsf "gdrive:/INPUT" --files-only | grep -Fx -- "$VIDEO_FILE" >/dev/null; then
             echo "Exact source file not found in INPUT; refusing to select another file."
             exit 1
           fi
           if [[ "$CONFIRM_DRIVE_UPLOAD" == "true" ]]; then
-            OUTPUT_DIRS="$(rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only)"
+            OUTPUT_DIRS="$(rclone lsf "gdrive:/OUTPUT" --dirs-only)"
             if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
               echo "Output job directory already exists; refusing to overwrite it."
               exit 1
@@ -115,7 +116,7 @@ jobs:
           fi
           mkdir -p input out/PIPELINE
           rclone copyto \
-            "gdrive:AUTOCLIP_INFINITY/INPUT/$VIDEO_FILE" \
+            "gdrive:/INPUT/$VIDEO_FILE" \
             "input/$VIDEO_FILE"
           echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
 
@@ -269,8 +270,8 @@ jobs:
             echo "Invalid job ID; refusing to upload."
             exit 1
           fi
-          DEST="gdrive:AUTOCLIP_INFINITY/OUTPUT/$JOB_ID/PIPELINE"
-          OUTPUT_DIRS="$(rclone lsf "gdrive:AUTOCLIP_INFINITY/OUTPUT" --dirs-only)"
+          DEST="gdrive:/OUTPUT/$JOB_ID/PIPELINE"
+          OUTPUT_DIRS="$(rclone lsf "gdrive:/OUTPUT" --dirs-only)"
           if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
             echo "Output job directory already exists; refusing to overwrite it."
             exit 1
