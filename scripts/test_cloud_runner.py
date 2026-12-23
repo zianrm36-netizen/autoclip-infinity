@@ -1098,6 +1098,69 @@ class TranscriptionCheckpointTests(unittest.TestCase):
                 write_transcription_checkpoint(checkpoint_root, "task-1", "job-1", "e" * 64, "id", srt, txt)
 
 
+
+
+
+class HarpStageCheckpointTests(unittest.TestCase):
+    def test_round_trip_and_identity_validation(self):
+        from scripts.pipeline.stage_checkpoint import load_harp_checkpoint, save_harp_checkpoint
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "job-1" / "harp_analysis.json"
+            payload = {
+                "candidates": [{"start": 1, "end": 5}],
+                "sequences": [{"title": "hook"}],
+                "story_report": {"candidate_count": 1},
+            }
+            save_harp_checkpoint(
+                path, payload, task_id="task-1", job_id="job-1",
+                source_sha256="a" * 64, transcript_sha256="b" * 64,
+                analyzer_version="3.2",
+            )
+            restored = load_harp_checkpoint(
+                path, task_id="task-1", job_id="job-1",
+                source_sha256="a" * 64, transcript_sha256="b" * 64,
+                analyzer_version="3.2",
+            )
+            self.assertEqual(restored, payload)
+            self.assertIsNone(load_harp_checkpoint(
+                path, task_id="task-2", job_id="job-1",
+                source_sha256="a" * 64, transcript_sha256="b" * 64,
+                analyzer_version="3.2",
+            ))
+
+    def test_rejects_tampered_payload(self):
+        from scripts.pipeline.stage_checkpoint import load_harp_checkpoint, save_harp_checkpoint
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "harp_analysis.json"
+            payload = {"candidates": [], "sequences": [], "story_report": {}}
+            save_harp_checkpoint(
+                path, payload, task_id="task-1", job_id="job-1",
+                source_sha256="c" * 64, transcript_sha256="d" * 64,
+                analyzer_version="3.2",
+            )
+            envelope = json.loads(path.read_text(encoding="utf-8"))
+            envelope["payload"]["candidates"].append({"injected": True})
+            path.write_text(json.dumps(envelope), encoding="utf-8")
+            self.assertIsNone(load_harp_checkpoint(
+                path, task_id="task-1", job_id="job-1",
+                source_sha256="c" * 64, transcript_sha256="d" * 64,
+                analyzer_version="3.2",
+            ))
+
+    def test_refuses_to_overwrite_existing_harp_checkpoint(self):
+        from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "harp_analysis.json"
+            payload = {"candidates": [], "sequences": [], "story_report": {}}
+            kwargs = dict(
+                task_id="task-1", job_id="job-1",
+                source_sha256="e" * 64, transcript_sha256="f" * 64,
+                analyzer_version="3.2",
+            )
+            save_harp_checkpoint(path, payload, **kwargs)
+            with self.assertRaises(FileExistsError):
+                save_harp_checkpoint(path, payload, **kwargs)
+
 class CheckpointWorkflowContractTests(unittest.TestCase):
     def test_checkpoint_artifact_access_is_scoped_to_staging_runner(self):
         workflow = (
