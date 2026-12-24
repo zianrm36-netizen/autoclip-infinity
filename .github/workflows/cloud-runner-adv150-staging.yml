@@ -1,0 +1,111 @@
+name: AUTOCLIP ADV150 Staging E2E
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - cloud-agent-integration-staging
+    paths:
+      - ".github/workflows/cloud-runner-adv150-staging.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-adv150-staging-e2e
+  cancel-in-progress: false
+
+jobs:
+  process-approved-source:
+    if: github.ref == 'refs/heads/cloud-agent-integration-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout staging runner code
+        uses: actions/checkout@v4
+        with:
+          ref: cloud-agent-integration-staging
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate runner and pipeline
+        run: |
+          set -euo pipefail
+          python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py
+          python -m unittest scripts.test_cloud_runner -v
+          python -c "from scripts.pipeline.full_pipeline import run_pipeline; assert callable(run_pipeline); print('Pipeline import passed.')"
+
+      - name: Configure dedicated AUTOCLIP Drive
+        env:
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONFIG_CONTENT"
+          mkdir -p "$HOME/.config/rclone"
+          chmod 700 "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Read-only source and output preflight
+        run: |
+          set -euo pipefail
+          REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
+          TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
+          MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
+          test -n "$MATCH" || { echo "Approved source missing; stopping."; exit 2; }
+          rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("SOURCE_BYTES", x.get("Size", "unknown"))'
+          echo "Drive INPUT verified read-only. No source or existing OUTPUT files changed."
+
+      - name: Create exactly one task and pin its UUID
+        id: task
+        env:
+          BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
+          BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+        run: |
+          set -euo pipefail
+          [[ "$BRIDGE_BASE_URL" == https://autoclip-bridge-staging.* ]]
+          test -n "$BRIDGE_SHARED_SECRET"
+          JOB_ID="ADV150-STAGING-${GITHUB_RUN_ID}-A${GITHUB_RUN_ATTEMPT}"
+          RESPONSE="$(curl --fail-with-body --silent --show-error \
+            -X POST "$BRIDGE_BASE_URL/v1/tasks" \
+            -H "Authorization: Bearer $BRIDGE_SHARED_SECRET" \
+            -H "Content-Type: application/json" \
+            --data-binary "{\\"action\\":\\"process\\",\\"payload\\":{\\"video\\":\\"RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov\\",\\"job_id\\":\\"$JOB_ID\\",\\"language\\":\\"id\\",\\"max_clips\\":3}}")"
+          TASK_ID="$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task"]["id"])')"
+          [[ "$TASK_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
+          echo "CLOUD_AGENT_TASK_ID=$TASK_ID" >> "$GITHUB_ENV"
+          echo "Created one staging task and pinned its UUID. Job ID: $JOB_ID"
+          echo "job_id=$JOB_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Run only the pinned staging task
+        env:
+          BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
+          BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          CLOUD_AGENT_ID: github-actions-cloud-runner
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          set -euo pipefail
+          [[ "$BRIDGE_BASE_URL" == https://autoclip-bridge-staging.* ]]
+          test -n "$BRIDGE_SHARED_SECRET"
+          test -n "$CLOUD_AGENT_TASK_ID"
+          python scripts/cloud_runner.py
+
+      - name: Preserve final reports and rendered clips
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: autoclip-adv150-staging-${{ github.run_id }}-${{ github.run_attempt }}
+          path: cloud-runner-work/out/
+          if-no-files-found: ignore
+          retention-days: 3
