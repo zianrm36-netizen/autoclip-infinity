@@ -21,7 +21,7 @@ The separate cloud clip engine uses HARP v2 visual signals (scene changes and ac
 3. Choose **Run workflow**, enter the exact filename, a unique job ID, and the Whisper language code (default `id`).
 4. Wait for the workflow to finish. Results are written to `AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/` and attached as a short-lived GitHub Actions artifact.
 
-The workflow checks Drive access, quota, INPUT availability, and whether the OUTPUT job ID already exists before processing. It refuses to overwrite an existing job folder.
+The workflow checks Drive access, quota, INPUT availability, and whether the OUTPUT job ID already exists before processing. It requires at least 1 GiB of free Drive space and refuses to overwrite an existing job folder.
 
 ## Prerequisites
 
