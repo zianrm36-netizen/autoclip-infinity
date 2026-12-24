@@ -19,9 +19,13 @@ async function handle(r,e){
  if(m==="POST"&&p==="/v1/auth/bootstrap"){
   if(!e.BOOTSTRAP_SECRET||!eq(r.headers.get("x-bootstrap-secret")||"",e.BOOTSTRAP_SECRET))return json({ok:false,error:"bootstrap_forbidden"},403);
   const b=await read(r);if(!validId(b?.username)||!validPw(b?.password))return json({ok:false,error:"invalid_account_fields"},400);
-  const c=await e.DB.prepare("SELECT COUNT(*) AS n FROM terminal_users").first();if((c?.n||0)!==0)return json({ok:false,error:"bootstrap_used"},409);
   const s=rand(16),h=await pwHash(b.password,s),now=new Date().toISOString();
-  await e.DB.prepare("INSERT INTO terminal_users(id,username,password_salt,password_hash,password_iterations,created_at) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),b.username,s,h,ITER,now).run();
+  try {
+   await e.DB.batch([
+    e.DB.prepare("INSERT INTO terminal_bootstrap_lock(id,created_at) VALUES('owner',?)").bind(now),
+    e.DB.prepare("INSERT INTO terminal_users(id,username,password_salt,password_hash,password_iterations,created_at) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),b.username,s,h,ITER,now)
+   ]);
+  } catch { return json({ok:false,error:"bootstrap_used_or_account_conflict"},409); }
   return json({ok:true,username:b.username},201);
  }
  if(m==="POST"&&p==="/v1/auth/login"){
@@ -38,7 +42,7 @@ async function handle(r,e){
  if(m==="POST"&&p==="/v1/auth/logout"){await e.DB.prepare("UPDATE terminal_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(new Date().toISOString(),await sha(bearer(r))).run();return json({ok:true});}
  if(m==="GET"&&p==="/v1/system/status"){const b=await bridge(e,"/health");return json({ok:true,account:user.username,bridge:b.ok?"online":"not_connected",ai:e.AI?"configured":"not_configured",mode:"read_only"});}
  if(m==="GET"&&p==="/v1/system/tasks"){const n=Math.min(Math.max(Number(u.searchParams.get("limit"))||20,1),50),d=await bridge(e,"/v1/tasks?limit="+n);return d.ok?json({ok:true,tasks:d.tasks||[]}):json({ok:false,error:"bridge_unavailable"},503);}
- if(m==="GET"&&p.startsWith("/v1/system/tasks/")){const id=p.slice(18);if(!/^[A-Za-z0-9._-]{1,100}$/.test(id))return json({ok:false,error:"invalid_task_id"},400);const d=await bridge(e,"/v1/tasks/"+encodeURIComponent(id));return d.ok?json({ok:true,task:d.task}):json({ok:false,error:"task_unavailable"},404);}
+ if(m==="GET"&&p.startsWith("/v1/system/tasks/")){const id=p.slice("/v1/system/tasks/".length);if(!/^[A-Za-z0-9._-]{1,100}$/.test(id))return json({ok:false,error:"invalid_task_id"},400);const d=await bridge(e,"/v1/tasks/"+encodeURIComponent(id));return d.ok?json({ok:true,task:d.task}):json({ok:false,error:"task_unavailable"},404);}
  if(m==="POST"&&p==="/v1/chat"){
   const b=await read(r),msg=typeof b?.message==="string"?b.message.trim():"";if(!msg||msg.length>4000)return json({ok:false,error:"invalid_message"},400);
   const now=new Date().toISOString();
