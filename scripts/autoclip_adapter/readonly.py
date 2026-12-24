@@ -13,7 +13,7 @@ from typing import Any, Protocol
 VIDEO_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}
 VIDEO_MIME_PREFIX = "video/"
 MAX_INPUT_ITEMS = 100
-SECRET_KEY_PARTS = ("token", "secret", "password", "authorization", "credential", "lease")
+SECRET_KEY_PARTS = ("token", "secret", "password", "authorization", "credential", "lease", "api_key", "private_key")
 SECRET_VALUE_PATTERNS = (
     re.compile(r"(?i)bearer\s+[a-z0-9._~+/=-]{8,}"),
     re.compile(r"(?i)(?:gh[pousr]_[a-z0-9]{20,}|sk-[a-z0-9_-]{16,})"),
@@ -48,14 +48,14 @@ class DriveReader(Protocol):
 
 
 class JobReader(Protocol):
-    def get_task(self, task_id: str) -> dict[str, Any] | None: ...
+    def get_task_by_job_id(self, job_id: str) -> dict[str, Any] | None: ...
     def user_can_access_job(self, user_id: str, job_id: str) -> bool: ...
     def list_job_artifacts(self, job_id: str) -> list[dict[str, Any]]: ...
     def get_job_report(self, job_id: str) -> dict[str, Any] | None: ...
 
 
 def _require_context(context: AdapterContext) -> str:
-    user_id = context.user_id.strip() if isinstance(context.user_id, str) else ""
+    if not isinstance(context, AdapterContext):\n        raise AdapterError("unauthorized", 401)\n    user_id = context.user_id.strip() if isinstance(context.user_id, str) else ""
     if not user_id:
         raise AdapterError("unauthorized", 401)
     return user_id
@@ -167,7 +167,7 @@ class ReadOnlyAutoClipAdapter:
             raise AdapterError("invalid_job_id")
         if not self._jobs.user_can_access_job(user_id, job_id):
             raise AdapterError("not_found", 404)
-        task = self._jobs.get_task(job_id)
+        task = self._jobs.get_task_by_job_id(job_id)
         if not isinstance(task, dict):
             raise AdapterError("not_found", 404)
         return task
