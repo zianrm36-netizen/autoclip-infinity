@@ -75,11 +75,12 @@ jobs:
           [[ "$BRIDGE_BASE_URL" == https://autoclip-bridge-staging.* ]]
           test -n "$BRIDGE_SHARED_SECRET"
           JOB_ID="ADV150-STAGING-${GITHUB_RUN_ID}-A${GITHUB_RUN_ATTEMPT}"
+          PAYLOAD="$(python -c 'import json,sys; print(json.dumps({"action":"process","payload":{"video":"RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov","job_id":sys.argv[1],"language":"id","max_clips":3}}))' "$JOB_ID")"
           RESPONSE="$(curl --fail-with-body --silent --show-error \
             -X POST "$BRIDGE_BASE_URL/v1/tasks" \
             -H "Authorization: Bearer $BRIDGE_SHARED_SECRET" \
             -H "Content-Type: application/json" \
-            --data-binary "{\\"action\\":\\"process\\",\\"payload\\":{\\"video\\":\\"RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov\\",\\"job_id\\":\\"$JOB_ID\\",\\"language\\":\\"id\\",\\"max_clips\\":3}}")"
+            --data-binary "$PAYLOAD")"
           TASK_ID="$(printf '%s' "$RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["task"]["id"])')"
           [[ "$TASK_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]
           echo "CLOUD_AGENT_TASK_ID=$TASK_ID" >> "$GITHUB_ENV"
