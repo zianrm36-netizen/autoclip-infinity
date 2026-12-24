@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import subprocess
 import sys
+import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -262,3 +264,46 @@ class TestSubtitleBurnIn(unittest.TestCase):
                 )
             self.assertTrue(results[0]["subtitles_burned_in"])
             self.assertEqual(render.call_args.kwargs["subtitle_path"], subtitle)
+
+
+class TestSubtitleFfmpegIntegration(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "ffmpeg/ffprobe unavailable")
+    def test_synthetic_video_renders_vertical_with_burned_subtitles(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            source = root / "synthetic.mp4"
+            subtitle = root / "captions.srt"
+            output = root / "clips" / "clip.mp4"
+            subtitle.write_text(
+                "1\\n00:00:02,500 --> 00:00:05,500\\nSUBTITLE SYNC CHECK\\n",
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [
+                    "ffmpeg", "-y",
+                    "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=25",
+                    "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=44100",
+                    "-t", "8", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", str(source),
+                ],
+                check=True, capture_output=True, text=True, timeout=60,
+            )
+
+            ok, error = R.render_clip(
+                source, 2.0, 6.5, output, subtitle_path=subtitle,
+            )
+            self.assertTrue(ok, error)
+            probe = subprocess.run(
+                [
+                    "ffprobe", "-v", "error", "-show_entries",
+                    "stream=codec_type,width,height", "-show_entries",
+                    "format=duration", "-of", "json", str(output),
+                ],
+                check=True, capture_output=True, text=True, timeout=30,
+            )
+            metadata = json.loads(probe.stdout)
+            video = next(s for s in metadata["streams"] if s["codec_type"] == "video")
+            audio = next(s for s in metadata["streams"] if s["codec_type"] == "audio")
+            self.assertEqual((video["width"], video["height"]), (720, 1280))
+            self.assertEqual(audio["codec_type"], "audio")
+            self.assertAlmostEqual(float(metadata["format"]["duration"]), 4.5, delta=0.25)
