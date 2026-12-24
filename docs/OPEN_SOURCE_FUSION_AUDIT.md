@@ -106,3 +106,24 @@ These should be integrated in dependency order with complete tests and a branch 
 
 ---
 This document is a research and integration plan, not evidence that external code has been copied or that the dashboard/queue/YouTube workflow is already operational.
+
+
+## Additional Android chat-shell candidate review — 2026-12-24
+
+### Nusantara Bots (sam666-byte/nusantara-bots)
+
+- License: MIT; repository provides an ARM64 APK and a React Native Android client.
+- Useful reusable ideas: chat/agent UI, Chief-to-subagent delegation, server-side runner concepts, approvals, routines, memory, and an MCP client integration surface.
+- **Not a zero-cost turnkey solution for AUTOCLIP:** its README explicitly requires the operator to supply an OpenAI-compatible provider endpoint and API key; no model or inference allowance is bundled. Its companion server is a Python 3.11+ process intended to run on a PC, and is required for server-backed bot rooms, memory, MCP, and runner features.
+- The repository's server README recommends a private LAN/Tailscale deployment and does not provide a free, always-on public hosting path. Hosting it on a paid VM or paid API is disallowed by this project's cost rule.
+- The checked Android Gradle app module delegates minSdkVersion to a shared Gradle property; the exact resolved minimum SDK was not established in this review. Do not claim Android 8.1 compatibility until a reproducible build or APK manifest inspection confirms it. The APK's ARM64 label alone does not prove OS-version compatibility or smooth performance on a 3 GB device.
+- Security/architecture caution: the companion server includes broad computer, browser, vault, and file capabilities. AUTOCLIP must not expose those wholesale. If any code is reused, isolate a minimal allowlisted read-only client and keep all credentials server-side.
+- Decision: **reference implementation only; do not adopt as the primary app or deploy its companion server at this stage.** Revisit only if a no-card free inference path, compatible remote MCP transport, resolved Android SDK compatibility, and a hardened least-privilege adapter are independently verified.
+
+### Other Android client candidates
+
+- OpenAgent Android (MIT) is local-first and supports user-configured LLM/search/speech/MCP APIs, but still requires external provider endpoints and does not solve free cloud inference or persistent server hosting.
+- Agora is a capable BYOK/MCP Android client, but its provider choices likewise do not establish a no-key, no-billing free inference path. Newer versions are GPL-3.0; older versions have a different license, so any reuse requires version-specific license review.
+- These clients may inform UI and MCP patterns, but none currently displaces the no-card Cloudflare PWA prototype as the leading low-cost control-surface direction. Cloudflare's free quotas are finite; quota exhaustion must stop cleanly rather than trigger paid fallback.
+
+This review is based on public repository documentation and source configuration. No APK was installed, no external server was run, no provider key was created, and no deployment or account setting was changed.
