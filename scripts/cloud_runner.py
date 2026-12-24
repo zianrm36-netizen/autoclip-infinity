@@ -510,10 +510,23 @@ def prepare_runtime(heartbeat: Heartbeat):
 
 
 def require_successful_pipeline(report: dict) -> str:
-    """Prevent failed or incomplete pipeline artifacts from being uploaded to Drive."""
+    """Require a deliverable terminal state and at least one rendered clip before upload."""
+    if not isinstance(report, dict):
+        raise RuntimeError("Pipeline returned a malformed report")
     status = report.get("status", "failed")
-    if status not in SUCCESS_PIPELINE_STATES:
+    if status not in {"completed", "completed_partial"}:
         raise RuntimeError(f"Pipeline ended with status: {status}")
+    counts = report.get("counts")
+    if not isinstance(counts, dict):
+        raise RuntimeError(
+            "Pipeline produced no rendered clips (output counts are missing); "
+            "refusing to upload or mark the task successful"
+        )
+    clips_rendered = counts.get("clips_rendered")
+    if isinstance(clips_rendered, bool) or not isinstance(clips_rendered, int) or clips_rendered < 1:
+        raise RuntimeError(
+            "Pipeline produced no rendered clips; refusing to upload or mark the task successful"
+        )
     return status
 
 
@@ -1226,7 +1239,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     # may consume Drive storage.
     status = require_successful_pipeline(report)
     heartbeat.check()
-    expected_clips = int(report.get("counts", {}).get("clips_rendered", 0))
+    expected_clips = report["counts"]["clips_rendered"]
     verified_local_clips = verify_local_clips(out_dir, expected_clips, heartbeat)
     heartbeat.check()
 
