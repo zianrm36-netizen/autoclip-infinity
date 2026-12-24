@@ -134,7 +134,7 @@ Completed in repository proposals (not deployed):
 - Separate Bridge PR #55 proposes an Access-protected exact job_id lookup endpoint. Its Bridge CI passed on the tested code commit.
 
 Still not complete:
-- Latest full Python suite for the provider/MCP changes must pass on the final commit.
+- Full Python suite passed on commit `70d01e0516bb08b953eeb032b6ee860a4724db1a`, including adapter, MCP stdio, and scoped Drive/Bridge provider tests; Cloud Workflow Lint also passed on that commit.
 - Bridge PR #55 and adapter PR #54 remain drafts and need review/integration.
 - No LibreChat host, database, model provider, or Switchboard connection has been provisioned.
 - No Google OAuth refresh token, Cloudflare Access service token, secret manager, or production URL has been configured.
