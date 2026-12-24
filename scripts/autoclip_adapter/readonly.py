@@ -55,7 +55,9 @@ class JobReader(Protocol):
 
 
 def _require_context(context: AdapterContext) -> str:
-    if not isinstance(context, AdapterContext):\n        raise AdapterError("unauthorized", 401)\n    user_id = context.user_id.strip() if isinstance(context.user_id, str) else ""
+    if not isinstance(context, AdapterContext):
+        raise AdapterError("unauthorized", 401)
+    user_id = context.user_id.strip() if isinstance(context.user_id, str) else ""
     if not user_id:
         raise AdapterError("unauthorized", 401)
     return user_id
