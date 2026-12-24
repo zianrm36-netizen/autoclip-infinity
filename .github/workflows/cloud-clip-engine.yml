@@ -186,6 +186,10 @@ jobs:
             echo "Invalid job ID; use only letters, numbers, dot, underscore, and hyphen."
             exit 1
           fi
+          if rclone lsf "gdrive:OUTPUT" --dirs-only | grep -Fxq "$SAFE_JOB_ID"; then
+            echo "Refusing to overwrite existing OUTPUT job folder: $SAFE_JOB_ID"
+            exit 1
+          fi
           DEST="gdrive:OUTPUT/$SAFE_JOB_ID"
           rclone copy clips "$DEST" --stats 10s
           rclone copy reports "$DEST/reports" --stats 10s
