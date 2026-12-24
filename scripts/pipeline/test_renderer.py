@@ -95,6 +95,65 @@ class TestBuildCommand(unittest.TestCase):
         self.assertEqual(cmd[idx_vf + 1], "scale=1280:720")
 
 
+class TestSubtitleSupport(unittest.TestCase):
+    def test_write_clip_srt_clips_and_offsets_cues(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            source = root / "source.srt"
+            output = root / "clip.srt"
+            source.write_text(
+                "1\\n00:00:01,000 --> 00:00:04,000\\nBefore clip\\n\\n"
+                "2\\n00:00:05,000 --> 00:00:09,000\\nInside clip\\n\\n"
+                "3\\n00:00:09,500 --> 00:00:12,000\\nAfter clip\\n",
+                encoding="utf-8",
+            )
+            count = R.write_clip_srt(source, 6.0, 10.0, output)
+            self.assertEqual(count, 2)
+            result = output.read_text(encoding="utf-8")
+            self.assertIn("00:00:00,000 --> 00:00:03,000", result)
+            self.assertIn("00:00:03,500 --> 00:00:04,000", result)
+            self.assertNotIn("Before clip", result)
+            self.assertNotIn("After clip", result)
+
+    def test_write_clip_srt_empty_window(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            source = root / "source.srt"
+            output = root / "clip.srt"
+            source.write_text("1\\n00:00:01,000 --> 00:00:02,000\\nHello\\n", encoding="utf-8")
+            self.assertEqual(R.write_clip_srt(source, 10.0, 12.0, output), 0)
+            self.assertEqual(output.read_text(encoding="utf-8"), "")
+
+    def test_build_command_burns_subtitles(self):
+        cmd = R.build_ffmpeg_command(
+            Path("video.mp4"), 10, 13, Path("out.mp4"),
+            subtitles_path=Path("clip.srt"),
+        )
+        vf = cmd[cmd.index("-vf") + 1]
+        self.assertIn("subtitles=", vf)
+        self.assertIn("force_style=", vf)
+        self.assertIn("clip.srt", vf)
+
+    def test_render_all_prepares_clip_relative_subtitles(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            source = root / "source.srt"
+            source.write_text(
+                "1\\n00:00:10,000 --> 00:00:13,000\\nA subtitle cue\\n",
+                encoding="utf-8",
+            )
+            candidates = [mk_cand("HOOK", 10, 13)]
+            with patch.object(R, "render_clip", return_value=(True, "")) as render:
+                results = R.render_all(
+                    root / "video.mp4", candidates, root / "out",
+                    transcript_srt_path=source,
+                )
+            self.assertTrue(results[0]["ok"])
+            self.assertTrue(results[0]["subtitles_burned"])
+            self.assertEqual(results[0]["subtitle_cue_count"], 1)
+            self.assertIsNotNone(render.call_args.kwargs["subtitles_path"])
+
+
 class TestRenderClip(unittest.TestCase):
     def test_success(self):
         with tempfile.TemporaryDirectory() as td:
