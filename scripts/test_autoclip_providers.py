@@ -58,8 +58,10 @@ class ProviderTests(unittest.TestCase):
                 {"id": "clips-folder", "name": "clips", "mimeType": "application/vnd.google-apps.folder", "parents": ["pipeline-folder"]},
                 {"id": "report", "name": "pipeline_report.json", "mimeType": "application/json", "size": "200", "parents": ["pipeline-folder"]},
                 {"id": "other-folder", "name": "other", "mimeType": "application/vnd.google-apps.folder", "parents": ["pipeline-folder"]},
+                {"id": "spoofed-file", "name": "spoofed.mp4", "mimeType": "video/mp4", "size": "1", "parents": ["wrong-parent"]},
             ]},
-            {"files": [{"id": "clip-1", "name": "clip_01.mp4", "mimeType": "video/mp4", "size": "1000", "parents": ["clips-folder"]}]},
+            {"files": [{"id": "clip-1", "name": "clip_01.mp4", "mimeType": "video/mp4", "size": "1000", "parents": ["clips-folder"]},
+                {"id": "spoofed-clip", "name": "spoofed.mp4", "mimeType": "video/mp4", "size": "1", "parents": ["wrong-folder"]}]},
         ]
         with patch("scripts.autoclip_adapter.providers._read_response", side_effect=[json.dumps(x).encode() for x in responses]) as read:
             artifacts = self.drive.list_job_artifacts("job-1")
