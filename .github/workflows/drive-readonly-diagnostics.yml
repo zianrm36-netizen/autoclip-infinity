@@ -34,6 +34,33 @@ jobs:
           printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
           python scripts/verify_drive_root.py
+          python - <<'PY'
+          import configparser
+          import json
+          from pathlib import Path
+
+          path = Path.home() / ".config" / "rclone" / "rclone.conf"
+          parser = configparser.RawConfigParser(interpolation=None)
+          try:
+              parser.read(path, encoding="utf-8")
+              token = parser.get("gdrive", "token", fallback="")
+              if not token:
+                  raise ValueError("token_missing")
+              parsed = json.loads(token)
+              if not isinstance(parsed, dict):
+                  raise ValueError("token_not_object")
+              if not parsed.get("access_token") and not parsed.get("refresh_token"):
+                  raise ValueError("oauth_fields_missing")
+          except Exception as exc:
+              print("RCLONE_TOKEN_PREFLIGHT_FAILED:", type(exc).__name__)
+              if isinstance(exc, json.JSONDecodeError):
+                  print("JSON_ERROR_POSITION:", exc.pos)
+                  print("TOKEN_LENGTH:", len(token) if "token" in locals() else 0)
+              elif str(exc) in {"token_missing", "token_not_object", "oauth_fields_missing"}:
+                  print("DETAIL:", str(exc))
+              raise SystemExit(1)
+          print("RCLONE_TOKEN_PREFLIGHT_OK: token JSON is complete; secret value hidden.")
+          PY
 
       - name: Install rclone
         shell: bash
