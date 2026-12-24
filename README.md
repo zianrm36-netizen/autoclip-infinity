@@ -109,7 +109,7 @@ No local phone compute or Termux process is part of the operating path.
 | AI verifier (batch) | scripts/pipeline/ai_verifier.py | WORKING (28 tests) |
 | Pipeline orchestrator | scripts/pipeline/full_pipeline.py | WORKING (17 tests) |
 | Unified workflow | .github/workflows/cloud-full-pipeline.yml | WORKING (11 steps) |
-| Legacy local CLI | scripts/autoclip_cli.py | NOT REQUIRED | Historical utility |
+| Bridge execution CLI | scripts/autoclip_cli.py | REQUIRED by Bridge Agent | Cloud job dispatch/status helper; not the new Termux chat client |
 | Legacy ENGINE | legacy/engine/ | ARCHIVED (deleted from local, kept in repo) |
 
 ## Testing
