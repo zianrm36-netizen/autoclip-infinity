@@ -23,6 +23,7 @@ on:
       - cloud-agent-integration-staging
       - main
       - recovery-engine-staging
+      - cloud-agent-integration-staging
     paths:
       - "router/**"
       - "scripts/harp_v3/**"
