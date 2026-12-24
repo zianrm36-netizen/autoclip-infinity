@@ -33,9 +33,9 @@ class FakeJobs:
         self.reports = {}
         self.lookups = []
 
-    def get_task(self, task_id):
-        self.lookups.append(task_id)
-        return self.tasks.get(task_id)
+    def get_task_by_job_id(self, job_id):
+        self.lookups.append(job_id)
+        return self.tasks.get(job_id)
 
     def user_can_access_job(self, user_id, job_id):
         return (user_id, job_id) in self.owned
