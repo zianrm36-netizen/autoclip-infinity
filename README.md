@@ -92,7 +92,8 @@ A lightweight Termux bootstrap is documented in [docs/TERMUX_BOOTSTRAP.md](docs/
     |   |-- adapters/            Groq, Gemini, OpenRouter + MockAdapter + registry
     |   `-- tests/               43 tests
     |-- scripts/
-    |   |-- autoclip_cli.py      Optional local CLI (not needed for cloud operation)\n    |-- termux/install.sh    Optional phone bootstrap for remote Codespaces SSH
+    |   |-- autoclip_cli.py      Optional local CLI (not needed for cloud operation)
+    |   |-- termux/install.sh    Optional phone bootstrap for remote Codespaces SSH
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
     |   |-- autoclip_sync.sh     Optional local rclone sync helper (not required)
@@ -121,7 +122,8 @@ The former `cloud-job.yml` placeholder, frozen duplicate `cloud-transcription.ym
 | AI verifier (batch) | scripts/pipeline/ai_verifier.py | WORKING (28 tests) |
 | Pipeline orchestrator | scripts/pipeline/full_pipeline.py | WORKING (17 tests) |
 | Unified workflow | .github/workflows/cloud-full-pipeline.yml | WORKING (11 steps) |
-| Optional local CLI | scripts/autoclip_cli.py | AVAILABLE (not required for cloud operation) |\n| Termux bootstrap | scripts/termux/install.sh | PROPOSED (remote terminal only) |
+| Optional local CLI | scripts/autoclip_cli.py | AVAILABLE (not required for cloud operation) |
+| Termux bootstrap | scripts/termux/install.sh | PROPOSED (remote terminal only) |
 | Legacy ENGINE | legacy/engine/ | ARCHIVED (deleted from local, kept in repo) |
 
 ## Testing
