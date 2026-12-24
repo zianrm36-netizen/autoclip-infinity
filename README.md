@@ -2,11 +2,18 @@
 
 Cloud-first automated video clipping pipeline.
 
-**Current operating mode:** cloud-only. No Termux, Android scripts, or local device setup is required.
+**Compute mode:** cloud-first; video processing stays in cloud. An optional Termux AI Terminal client is under development as a lightweight control surface (not deployed yet).
 **Compute:** GitHub Actions (Ubuntu runners)
 **Storage:** dedicated Google Drive folder `AUTOCLIP_INFINITY/{INPUT,OUTPUT}`
 **Main workflow:** `.github/workflows/cloud-full-pipeline.yml`
 **Visual candidate workflow:** `.github/workflows/cloud-clip-engine.yml`
+
+
+## AI Terminal (Termux Preview)
+
+A new isolated terminal client and Cloudflare Worker backend are being developed on a draft feature branch. The intended entry point is the single command `autoclip`, followed by AUTOCLIP ID/password login. The client uses Python's standard library only and can be reinstalled on another phone; it stores a revocable session token, not the password.
+
+Current prototype scope is chat plus read-only Bridge status/job lookup. Task submission, video processing, repository writes, and deployment commands are intentionally disabled. The Worker, D1 database, Workers AI binding, and Bridge connection have **not** been deployed or configured. Do not run the installer from the main branch until the feature is merged and a verified server URL is published. See [terminal/README.md](terminal/README.md).
 
 ## What It Does
 
@@ -79,7 +86,6 @@ No local phone compute or Termux process is part of the operating path.
     |   |-- autoclip_cli.py      Legacy local CLI (not required for cloud-only operation)
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
-    |   |-- autoclip_sync.sh     rclone INPUT/OUTPUT sync
     |   |-- harp_v3/             Story Analyzer v3.2 + tests + fixtures
     |   `-- pipeline/            Cloud pipeline modules (renderer, ai_verifier, full_pipeline)
     |-- legacy/engine/           Archived legacy ENGINE scripts (8 files + README)
@@ -103,7 +109,7 @@ No local phone compute or Termux process is part of the operating path.
 | AI verifier (batch) | scripts/pipeline/ai_verifier.py | WORKING (28 tests) |
 | Pipeline orchestrator | scripts/pipeline/full_pipeline.py | WORKING (17 tests) |
 | Unified workflow | .github/workflows/cloud-full-pipeline.yml | WORKING (11 steps) |
-| Legacy local CLI | scripts/autoclip_cli.py | NOT REQUIRED | Historical utility |
+| Bridge execution CLI | scripts/autoclip_cli.py | REQUIRED by Bridge Agent | Cloud job dispatch/status helper; not the new Termux chat client |
 | Legacy ENGINE | legacy/engine/ | ARCHIVED (deleted from local, kept in repo) |
 
 ## Testing
@@ -130,7 +136,7 @@ Live smoke tests (require `.env` keys):
 ## Rules (non-negotiable)
 
 1. No rebuild of working components (Whisper cloud, HARP visual, cloud-clip-engine)
-2. All compute and control run in the cloud; no Termux dependency.
+2. All compute and processing run in the cloud; Termux may be used only as an optional control client, never for video processing.
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
 5. No delete / commit / secret changes without explicit approval
@@ -169,3 +175,25 @@ Personal project — see repo owner. No external license declared.
 - Whisper: faster-whisper (large-v3-turbo, int8 CPU)
 - AI providers: Groq, Google Gemini, OpenRouter (free tiers)
 - ffmpeg, rclone, GitHub Actions
+
+## Current Readiness — 2026-12-24
+
+**Important:** the project is not yet a one-tap, end-to-end production app. The verified operating path is still manual GitHub Actions dispatch. The Android chat/PWA, remote MCP connection, and automatic job submission are proposals or staging work, not deployed features.
+
+- The main cloud pipeline is present in the repository and has unit-test coverage, but the current full Whisper → HARP → render → Drive workflow has not been verified end-to-end with a real source video in this readiness checkpoint.
+- The latest PR #54 head passed the Full Test Suite, HARP Unit Tests, and Cloud Workflow Lint on GitHub Actions. PR #55 Bridge tests also passed on its own branch. These are synthetic/CI checks, not proof of a live deployment.
+- The Cloudflare PWA/Workers AI design is a proposal only. Workers AI free allowance is finite and may be exhausted; the application must stop clearly at quota exhaustion and must never upgrade or fall back to paid services.
+- Optional Groq, Gemini, and OpenRouter credentials are not bundled. Their free-tier availability, model access, rate limits, and signup requirements can change. No paid key or billing fallback is permitted.
+- GitHub Actions, Google Drive, and Cloudflare are external services with their own terms and changing free limits. 'Free' means no paid plan or billing is intentionally configured; it does not mean unlimited capacity or guaranteed availability.
+- Do not run real-media processing, change Drive data, configure OAuth/secrets, alter Cloudflare Access, expose endpoints, merge PRs, or deploy without the required explicit approval.
+
+### Next release gates
+
+1. Resolve and explain the separate Workflow Quality/Security run anomaly; do not treat missing job details as a pass.
+2. Reconcile the staging PR dependencies and run all relevant tests against the final combined branch head.
+3. Build and test the installable PWA + Worker + read-only MCP prototype using synthetic data only.
+4. Verify no paid provider, paid hosting, card requirement, automatic billing, or paid fallback exists in the chosen configuration.
+5. Obtain approval for account authentication/secrets and then verify read-only scoped Drive connectivity.
+6. Obtain separate approval for one controlled real-video end-to-end test; preserve INPUT and existing OUTPUT.
+7. Only after all gates pass, prepare a release candidate and request merge/deployment approval.
+

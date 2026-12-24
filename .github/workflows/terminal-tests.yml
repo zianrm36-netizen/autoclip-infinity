@@ -1,0 +1,38 @@
+name: AUTOCLIP Terminal Tests
+
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "terminal/**"
+      - "termux/**"
+      - ".github/workflows/terminal-tests.yml"
+  pull_request:
+    paths:
+      - "terminal/**"
+      - "termux/**"
+      - ".github/workflows/terminal-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  terminal-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check Worker syntax
+        run: node --check terminal/worker.js
+      - name: Run terminal tests
+        run: node --test terminal/tests/*.test.mjs
+      - name: Compile Termux client
+        run: python -m py_compile termux/autoclip.py
+      - name: Shell syntax
+        run: bash -n termux/install.sh
