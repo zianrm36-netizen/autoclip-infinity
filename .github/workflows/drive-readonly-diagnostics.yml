@@ -1,0 +1,108 @@
+name: AUTOCLIP Drive Read-only Diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-drive-readonly-diagnostics
+  cancel-in-progress: false
+
+jobs:
+  drive-readonly-diagnostics:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+
+    steps:
+      - name: Checkout staging code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Configure dedicated Drive root
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONFIG_CONTENT"
+          mkdir -p "$HOME/.config/rclone"
+          chmod 700 "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+          python scripts/verify_drive_root.py
+
+      - name: Install rclone
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo -v
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Test Google Drive API read-only access
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import subprocess
+
+          checks = [
+              ("Drive quota/about", ["rclone", "about", "gdrive:", "--json"]),
+              ("Dedicated INPUT listing", ["rclone", "lsjson", "gdrive:INPUT"]),
+          ]
+          failed = False
+          for label, command in checks:
+              print(f"\\n=== {label} ===")
+              try:
+                  result = subprocess.run(
+                      command, capture_output=True, text=True, timeout=120
+                  )
+              except subprocess.TimeoutExpired:
+                  print("RESULT: TIMEOUT after 120 seconds")
+                  failed = True
+                  continue
+              print(f"EXIT_CODE: {result.returncode}")
+              if result.returncode:
+                  detail = (result.stderr or result.stdout or "No provider diagnostic").strip()
+                  print("PROVIDER_ERROR_BEGIN")
+                  print(detail[:4000])
+                  print("PROVIDER_ERROR_END")
+                  failed = True
+                  continue
+              if label == "Drive quota/about":
+                  try:
+                      quota = json.loads(result.stdout)
+                      print(json.dumps({
+                          "total": quota.get("total"),
+                          "used": quota.get("used"),
+                          "free": quota.get("free"),
+                      }, indent=2))
+                  except json.JSONDecodeError:
+                      print("ERROR: rclone about returned invalid JSON")
+                      failed = True
+              else:
+                  try:
+                      entries = json.loads(result.stdout)
+                      if not isinstance(entries, list):
+                          raise ValueError("listing is not a JSON list")
+                      print("INPUT_ENTRY_COUNT:", len(entries))
+                      print("INPUT_ENTRIES:", json.dumps([
+                          {"name": item.get("Name"), "size": item.get("Size"),
+                           "is_dir": item.get("IsDir")}
+                          for item in entries if isinstance(item, dict)
+                      ][:30], ensure_ascii=False))
+                  except (json.JSONDecodeError, ValueError) as exc:
+                      print(f"ERROR: invalid INPUT listing: {exc}")
+                      failed = True
+
+          if failed:
+              raise SystemExit(
+                  "READ_ONLY_DIAGNOSTICS_FAILED: no files were changed and no tasks were created."
+              )
+          print("\\nREAD_ONLY_DIAGNOSTICS_SUCCESS: Drive API reads succeeded; no files were changed.")
+          PY
