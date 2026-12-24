@@ -531,3 +531,18 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - PR #56 CI on head `78b765b7adbb59b913d0912cf95c89c73eec43f1`: Full Test Suite run `51535989901` passed; Cloud Workflow Lint run `51535990031` passed; HARP Unit Tests run `51535989890` passed.
 - The separate Workflow Quality/Security run `51535956816` still reports failure with zero jobs in the GitHub Jobs API. This appears isolated from the three passing CI workflows, but its root cause remains unverified.
 - PR #56 remains draft/unmerged. No deployment, secret changes, real-video run, or Drive writes were performed.
+
+
+
+## Termux AI Terminal Prototype — 2026-12-24
+
+- New feature branch: `feature/termux-ai-terminal-20261224` (based on PR #56 head; not merged).
+- Added isolated Cloudflare Worker source under `terminal/`, D1 schema for terminal accounts/sessions/login throttling/chat history, Wrangler config, and a standard-library-only Python client under `termux/`.
+- Intended client entry point: `autoclip`; login uses an AUTOCLIP ID/password. Passwords are PBKDF2-HMAC-SHA256 hashed with per-user salt; bearer sessions are random 256-bit values with only SHA-256 hashes stored server-side; sessions expire after 30 days and support logout revocation.
+- One-time bootstrap is guarded by a deployment secret and unique D1 lock. Bootstrap secret must be removed immediately after account creation.
+- Current command surface is chat and read-only status/task lookup. No job submission, video processing, repository writes, or deployment command is enabled.
+- Workers AI free quota is finite; there is no paid-provider fallback. Worker AI binding, D1 database, Bridge URL/secret, bootstrap account, and server deployment are not configured.
+- Added isolated CI workflow and synthetic Node tests; CI has not yet run on this branch at this checkpoint.
+- No Termux device commands were run. No Cloudflare account/resources/secrets/permissions were changed. No Drive access or file changes were performed.
+- No old components were deleted: dependency review is still required. Existing Bridge Agent references the legacy CLI; HARP versions and legacy archive have not been proven safe to remove.
+- Remaining release gates: run CI; review auth rate-limit and PBKDF2 CPU behavior on Workers Free; validate supported Workers AI model/quota; deploy isolated staging only after explicit approval; provision account and remove bootstrap secret; connect only the intended Bridge; verify from a clean Termux install on a second device; then separately approve any write/process actions.
