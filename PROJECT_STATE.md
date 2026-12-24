@@ -524,3 +524,10 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 5. Obtain separate explicit approval for one controlled real-video test; preserve source INPUT and existing final OUTPUT.
 6. Review the release candidate before merge or production deployment; those actions remain approval-gated.
 
+
+### Pipeline failure-handling fix — 2026-12-24
+
+- PR #56 adds a fail-closed check after `run_pipeline()`: statuses beginning with `failed` now exit the GitHub Actions job before the Drive upload step. This prevents failed/partial pipeline output from being published as a successful Drive job.
+- PR #56 CI on head `78b765b7adbb59b913d0912cf95c89c73eec43f1`: Full Test Suite run `51535989901` passed; Cloud Workflow Lint run `51535990031` passed; HARP Unit Tests run `51535989890` passed.
+- The separate Workflow Quality/Security run `51535956816` still reports failure with zero jobs in the GitHub Jobs API. This appears isolated from the three passing CI workflows, but its root cause remains unverified.
+- PR #56 remains draft/unmerged. No deployment, secret changes, real-video run, or Drive writes were performed.
