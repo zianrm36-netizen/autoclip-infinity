@@ -102,9 +102,9 @@ class TestSubtitleSupport(unittest.TestCase):
             source = root / "source.srt"
             output = root / "clip.srt"
             source.write_text(
-                "1\\n00:00:01,000 --> 00:00:04,000\\nBefore clip\\n\\n"
-                "2\\n00:00:05,000 --> 00:00:09,000\\nInside clip\\n\\n"
-                "3\\n00:00:09,500 --> 00:00:12,000\\nAfter clip\\n",
+                "1\n00:00:01,000 --> 00:00:04,000\nBefore clip\n\n"
+                "2\n00:00:05,000 --> 00:00:09,000\nInside clip\n\n"
+                "3\n00:00:09,500 --> 00:00:12,000\nAfter clip\n",
                 encoding="utf-8",
             )
             count = R.write_clip_srt(source, 6.0, 10.0, output)
@@ -120,7 +120,7 @@ class TestSubtitleSupport(unittest.TestCase):
             root = Path(td)
             source = root / "source.srt"
             output = root / "clip.srt"
-            source.write_text("1\\n00:00:01,000 --> 00:00:02,000\\nHello\\n", encoding="utf-8")
+            source.write_text("1\n00:00:01,000 --> 00:00:02,000\nHello\n", encoding="utf-8")
             self.assertEqual(R.write_clip_srt(source, 10.0, 12.0, output), 0)
             self.assertEqual(output.read_text(encoding="utf-8"), "")
 
@@ -139,7 +139,7 @@ class TestSubtitleSupport(unittest.TestCase):
             root = Path(td)
             source = root / "source.srt"
             source.write_text(
-                "1\\n00:00:10,000 --> 00:00:13,000\\nA subtitle cue\\n",
+                "1\n00:00:10,000 --> 00:00:13,000\nA subtitle cue\n",
                 encoding="utf-8",
             )
             candidates = [mk_cand("HOOK", 10, 13)]
