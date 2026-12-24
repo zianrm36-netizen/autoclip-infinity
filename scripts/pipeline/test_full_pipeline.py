@@ -185,8 +185,9 @@ class TestRunPipelineFlow(unittest.TestCase):
             srt = make_srt(td_p)
             out = td_p / "out"
             with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
-                 patch.object(FP, "render_all", return_value=_fake_render([True, True])):
+                 patch.object(FP, "render_all", return_value=_fake_render([True, True])) as render:
                 report = FP.run_pipeline(video, srt, out, router=object(), job_id="TEST-001")
+            self.assertEqual(render.call_args.kwargs["transcript_srt_path"], srt)
             self.assertEqual(report["status"], "completed")
             self.assertEqual(report["counts"]["clips_rendered"], 2)
             self.assertEqual(report["counts"]["clips_failed"], 0)
