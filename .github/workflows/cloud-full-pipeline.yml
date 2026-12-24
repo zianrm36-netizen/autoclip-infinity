@@ -107,13 +107,19 @@ jobs:
           PY
           rclone listremotes
 
-      - name: Preflight Drive quota and folders (read-only)
+      - name: Preflight Drive quota, folders, and output collision (read-only)
+        env:
+          JOB_ID: ${{ inputs.job_id }}
         shell: bash
         run: |
           set -euo pipefail
           rclone about gdrive: --json
           rclone lsjson gdrive:INPUT
           rclone lsf gdrive:OUTPUT --dirs-only
+          if rclone lsf "gdrive:OUTPUT" --dirs-only | grep -Fxq "$JOB_ID"; then
+            echo "Refusing to process: OUTPUT job folder already exists: $JOB_ID"
+            exit 1
+          fi
           echo "DRIVE_PREFLIGHT_PASSED"
 
       - name: Download source video
