@@ -124,3 +124,21 @@ jobs:
           curl --silent --show-error --fail "$URL" | tee /tmp/health.json
           jq -e '.ok == true and .service == "autoclip-bridge"' /tmp/health.json >/dev/null
           echo "STAGING_BRIDGE_URL=https://autoclip-bridge-staging.${SUBDOMAIN}.workers.dev"
+
+      - name: Verify authenticated agent connectivity without claiming tasks
+        env:
+          BRIDGE_STAGING_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          STAGING_BRIDGE_URL: https://autoclip-bridge-staging.${{ secrets.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$BRIDGE_STAGING_SHARED_SECRET"
+          test -n "$STAGING_BRIDGE_URL"
+          curl --silent --show-error --fail \
+            -X POST "$STAGING_BRIDGE_URL/v1/agent/ping" \
+            -H "Authorization: Bearer ${BRIDGE_STAGING_SHARED_SECRET}" \
+            -H "Content-Type: application/json" \
+            --data '{"agent_id":"ubuntu-dev-01"}' \
+            | tee /tmp/agent-ping.json
+          jq -e '.ok == true and .service == "autoclip-bridge" and .agent_id == "ubuntu-dev-01" and .protocol == "ubuntu-agent-v1"' /tmp/agent-ping.json >/dev/null
+          echo "Authenticated staging Agent ping passed; no task was polled or claimed."
