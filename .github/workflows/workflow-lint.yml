@@ -39,6 +39,8 @@ jobs:
             .github/workflows/cloud-clip-engine.yml \
             .github/workflows/full-test-suite.yml \
             .github/workflows/harp-tests.yml \
+            .github/workflows/bridge-tests.yml \
+            .github/workflows/workflow-quality-security.yml \
             .github/workflows/workflow-lint.yml
 
   zizmor:
