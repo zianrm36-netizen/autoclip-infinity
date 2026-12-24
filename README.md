@@ -1,67 +1,58 @@
 # AUTOCLIP INFINITY
 
-Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI only.
+Cloud-first automated video clipping pipeline.
 
-**Version:** v1.0 (release candidate)
-**Status:** Production ready — 169 tests passing, 3 AI providers live
-**Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
-**Current state:** [PROJECT_STATE.md](PROJECT_STATE.md)
-**Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
-**Runbook:** [RUNBOOK.md](RUNBOOK.md)
+**Current operating mode:** cloud-only. No Termux, Android scripts, or local device setup is required.
+**Compute:** GitHub Actions (Ubuntu runners)
+**Storage:** dedicated Google Drive folder `AUTOCLIP_INFINITY/{INPUT,OUTPUT}`
+**Main workflow:** `.github/workflows/cloud-full-pipeline.yml`
+**Visual candidate workflow:** `.github/workflows/cloud-clip-engine.yml`
 
 ## What It Does
 
-Send a video via Termux CLI → cloud GitHub Actions runs the full pipeline → clips land in Google Drive.
+Place a source video in the dedicated Google Drive `INPUT/` folder, then start the full pipeline from GitHub Actions. The cloud workflow downloads the selected file, transcribes it with Whisper Large-v3-Turbo, analyzes the transcript with Story Analyzer/HARP v3.2, optionally verifies candidates through the free-provider AI Router, renders vertical clips, and writes reports and clips to `OUTPUT/{job_id}/PIPELINE/`.
 
-Pipeline stages (all in cloud):
-1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
-2. **Story Analyzer v3.2** — heuristic candidate detection (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
-3. **AI Verifier** — batch verify candidates via free AI providers with failover (Groq → Gemini → OpenRouter)
-4. **Renderer** — ffmpeg clip cuts (720x1280 vertical, H.264 + AAC)
-5. **Output** — uploads to Drive `OUTPUT/{job_id}/PIPELINE/`
+The separate cloud clip engine uses HARP v2 visual signals (scene changes and active audio) for preliminary candidate ranking. It is not a replacement for the transcript-aware full pipeline and does not yet perform semantic Reveal/Payoff analysis.
 
-## Quick Start (Termux)
+## Quick Start (Cloud Only)
 
-    # 1. Submit a video (upload + trigger cloud workflow)
-    python3 scripts/autoclip_cli.py submit ~/storage/shared/AUTOCLIP/INPUT/video.mov
+1. Upload one supported video file (`.mp4`, `.mov`, `.mkv`, `.webm`, or `.m4v`) into `AUTOCLIP_INFINITY/INPUT/`.
+2. Open the repository's **Actions** tab and select **AUTOCLIP INFINITY FULL PIPELINE**.
+3. Choose **Run workflow**, enter the exact filename, a unique job ID, and the Whisper language code (default `id`).
+4. Wait for the workflow to finish. Results are written to `AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/` and attached as a short-lived GitHub Actions artifact.
 
-    # 2. Check status (local record + recent GitHub runs)
-    python3 scripts/autoclip_cli.py status
-
-    # 3. Fetch results when done
-    python3 scripts/autoclip_cli.py fetch <job_id>
-
-    # 4. List all local jobs
-    python3 scripts/autoclip_cli.py list
+The workflow checks Drive access, quota, INPUT availability, and whether the OUTPUT job ID already exists before processing. It refuses to overwrite an existing job folder.
 
 ## Prerequisites
 
-**Termux (local):**
-- Python 3.11+, git, rclone, ffmpeg
-- `.env` with API keys:
-  - `GROQ_API_KEY` (required for AI verify)
-  - `GEMINI_API_KEY` (optional, failover)
-  - `OPENROUTER_API_KEY` (optional, failover)
-  - `GITHUB_TOKEN` (required — GitHub PAT with `workflow` scope for CLI trigger)
-- rclone configured for Drive (`gdrive:` remote)
+**GitHub repository secrets:**
+- `RCLONE_CLIENT_ID`
+- `RCLONE_CLIENT_SECRET`
+- `RCLONE_REFRESH_TOKEN`
+- `GROQ_API_KEY` (optional)
+- `GEMINI_API_KEY` (optional)
+- `OPENROUTER_API_KEY` (optional)
 
-**Cloud (GitHub Actions):**
-- Repo secrets: `RCLONE_CONFIG_CONTENT` (existing) + `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` (AI verify — workflow falls back to heuristic-only if missing)
+The three rclone OAuth secrets are used to access only the dedicated `AUTOCLIP_INFINITY` Drive root configured in the workflows. AI keys are optional; without them, the pipeline falls back to heuristic-only candidate selection.
 
 ## Architecture
 
-    +------------------+     +----------------------+     +-----------------------+
-    |  Termux (local)  | --> |  Google Drive        | --> |  GitHub Actions       |
-    |  CLI + control   |     |  AUTOCLIP_INFINITY/  |     |  (cloud heavy)        |
-    |  no heavy proc.  |     |  INPUT / OUTPUT      |     |  Whisper + ffmpeg     |
-    +------------------+     +----------------------+     +-----------------------+
-                                                                  |
-                                                                  v
-                                                          +-----------------------+
-                                                          |  AI Router (failover) |
-                                                          |  Groq -> Gemini ->    |
-                                                          |  OpenRouter           |
-                                                          +-----------------------+
+```text
+Google Drive INPUT
+       |
+       v
+GitHub Actions cloud workflow
+       |
+       +--> Whisper transcription
+       +--> Story Analyzer / HARP v3.2
+       +--> Optional AI Router verification (free providers)
+       +--> FFmpeg vertical clip rendering
+       |
+       v
+Google Drive OUTPUT/{job_id}/PIPELINE
+```
+
+No local phone compute or Termux process is part of the operating path.
 
 ## Directory Structure
 
