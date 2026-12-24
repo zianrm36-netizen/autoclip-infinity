@@ -1440,3 +1440,35 @@ class CheckpointWorkflowContractTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class DestinationPreflightOrderTests(unittest.TestCase):
+    def test_drive_destination_is_checked_before_source_download(self):
+        from scripts.cloud_runner import process
+
+        events = []
+
+        class HealthyHeartbeat:
+            def check(self):
+                return None
+
+        def destination_preflight(job_id, heartbeat=None):
+            events.append("destination_preflight")
+            return False
+
+        def stop_before_download(remote_path, heartbeat=None):
+            events.append("source_capacity_check")
+            raise RuntimeError("stop before source download")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch("scripts.cloud_runner.INPUT", root / "input"), \
+                 patch("scripts.cloud_runner.OUTPUT", root / "output"), \
+                 patch("scripts.cloud_runner.remote_output_exists", side_effect=destination_preflight), \
+                 patch("scripts.cloud_runner.ensure_local_space_for_source", side_effect=stop_before_download):
+                with self.assertRaisesRegex(RuntimeError, "stop before source download"):
+                    process(
+                        {"id": "task-1", "payload": {"video": "source.mp4", "job_id": "job-1"}},
+                        HealthyHeartbeat(),
+                    )
+
+        self.assertEqual(events, ["destination_preflight", "source_capacity_check"])
