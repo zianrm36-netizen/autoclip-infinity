@@ -201,3 +201,63 @@ class TestRenderAll(unittest.TestCase):
             with patch.object(R, "render_clip", return_value=(True, "")):
                 R.render_all(Path("v.mp4"), cands, nested)
                 self.assertTrue(nested.exists())
+
+
+class TestSubtitleBurnIn(unittest.TestCase):
+    def test_command_applies_source_timeline_offset_and_resets_clip_pts(self):
+        subtitle = Path("/tmp/subtitles with spaces.srt")
+        cmd = R.build_ffmpeg_command(
+            Path("source.mp4"), 42.5, 55.0, Path("clip.mp4"),
+            subtitle_path=subtitle,
+        )
+        vf = cmd[cmd.index("-vf") + 1]
+        self.assertIn("subtitles=filename=", vf)
+        self.assertIn("setpts=PTS+42.500/TB", vf)
+        self.assertIn("setpts=PTS-42.500/TB", vf)
+        self.assertIn("FontSize=18", vf)
+        self.assertEqual(cmd[cmd.index("-t") + 1], "12.500")
+
+    def test_filter_path_escapes_filtergraph_delimiters(self):
+        escaped = R._escape_filter_path(Path("/tmp/a:b,c[d]e\\\\f.srt"))
+        self.assertIn(r"\\:", escaped)
+        self.assertIn(r"\\,", escaped)
+        self.assertIn(r"\\[", escaped)
+        self.assertIn(r"\\]", escaped)
+        self.assertIn(r"\\\\", escaped)
+
+    def test_render_clip_fails_closed_when_subtitle_file_missing(self):
+        with tempfile.TemporaryDirectory() as td:
+            missing = Path(td) / "missing.srt"
+            ok, error = R.render_clip(
+                Path("video.mp4"), 10, 15, Path(td) / "clip.mp4",
+                subtitle_path=missing,
+            )
+            self.assertFalse(ok)
+            self.assertIn("subtitle file not found", error)
+
+    def test_render_clip_passes_subtitle_to_ffmpeg(self):
+        with tempfile.TemporaryDirectory() as td:
+            subtitle = Path(td) / "captions.srt"
+            subtitle.write_text("1\\n00:00:00,000 --> 00:00:02,000\\nHello\\n")
+            with patch.object(R.subprocess, "run") as run:
+                run.return_value = MagicMock(returncode=0, stderr="")
+                ok, error = R.render_clip(
+                    Path("video.mp4"), 10, 12, Path(td) / "clip.mp4",
+                    subtitle_path=subtitle,
+                )
+                self.assertTrue(ok)
+                self.assertEqual(error, "")
+                cmd = run.call_args.args[0]
+                self.assertIn("subtitles=filename=", cmd[cmd.index("-vf") + 1])
+
+    def test_render_all_marks_and_forwards_subtitle_path(self):
+        with tempfile.TemporaryDirectory() as td:
+            subtitle = Path(td) / "captions.srt"
+            subtitle.write_text("captions")
+            with patch.object(R, "render_clip", return_value=(True, "")) as render:
+                results = R.render_all(
+                    Path("video.mp4"), [mk_cand("HOOK", 10, 13)],
+                    Path(td) / "clips", subtitle_path=subtitle,
+                )
+            self.assertTrue(results[0]["subtitles_burned_in"])
+            self.assertEqual(render.call_args.kwargs["subtitle_path"], subtitle)
