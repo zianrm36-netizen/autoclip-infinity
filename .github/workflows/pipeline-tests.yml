@@ -18,6 +18,8 @@ on:
       - "scripts/test_autoclip_cli.py"
       - "requirements.txt"
       - ".github/workflows/pipeline-tests.yml"
+      - ".github/workflows/bridge-tests.yml"
+      - ".github/workflows/cloud-agent-runner.yml"
   pull_request:
     branches:
       - cloud-agent-integration-staging
