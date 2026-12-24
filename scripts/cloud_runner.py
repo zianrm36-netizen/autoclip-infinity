@@ -1157,6 +1157,14 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     txt_path = out_dir / "transcript.txt"
 
     remote_source = f"gdrive:INPUT/{video_name}"
+    remote_output = f"gdrive:OUTPUT/{job_id}/PIPELINE"
+
+    # Check the destination before downloading a potentially large source file.
+    # Existing output is not trusted or overwritten: after hashing the source,
+    # reconcile its manifest and every remote byte before deciding whether it
+    # can be reused. Recheck after download to catch an external writer race.
+    output_preexisting = remote_output_exists(job_id, heartbeat)
+    heartbeat.check()
     ensure_local_space_for_source(remote_source, heartbeat=heartbeat)
     heartbeat.check()
     run_command([
@@ -1165,8 +1173,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     ], heartbeat=heartbeat)
     heartbeat.check()
     source_sha256 = sha256_file(video_path, heartbeat)
-    remote_output = f"gdrive:OUTPUT/{job_id}/PIPELINE"
-    if remote_output_exists(job_id, heartbeat):
+    if output_preexisting or remote_output_exists(job_id, heartbeat):
         # Retry path: verify task identity, source identity, exact inventory and
         # SHA-256 of every remote file before reusing any prior result.
         return reconcile_existing_output(
