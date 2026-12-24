@@ -112,7 +112,7 @@ class ProviderTests(unittest.TestCase):
     def test_runtime_config_requires_every_private_setting(self):
         names = [
             "AUTOCLIP_DRIVE_INPUT_FOLDER_ID", "AUTOCLIP_DRIVE_OUTPUT_FOLDER_ID",
-            "AUTOCLIP_ALLOWED_USER_ID", "AUTOCLIP_BRIDGE_BASE_URL",
+            "AUTOCLIP_ALLOWED_USER_ID", "AUTOCLIP_REQUEST_USER_ID", "AUTOCLIP_BRIDGE_BASE_URL",
             "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET",
             "GOOGLE_OAUTH_REFRESH_TOKEN", "CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET",
         ]
