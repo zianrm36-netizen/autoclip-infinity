@@ -74,7 +74,7 @@ def write_clip_srt(source_srt: Path, clip_start: float, clip_end: float, output_
 def _escape_filter_path(path: Path) -> str:
     """Escape a path for FFmpeg's subtitles filter option."""
     value = str(path.resolve()).replace("\\", "/")
-    value = value.replace(":", r"\\:").replace("'", r"\\'")
+    value = value.replace(":", r"\:").replace("'", r"\'")
     return value
 
 
