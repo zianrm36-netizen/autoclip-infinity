@@ -60,8 +60,9 @@ class BridgeClient:
             with urllib.request.urlopen(req, timeout=self.timeout) as response:
                 data = response.read(16001)
         except urllib.error.HTTPError as exc:
-            detail = exc.read(1000).decode("utf-8", "replace")
-            raise AgentError(f"Bridge HTTP {exc.code}: {detail}") from exc
+            # Do not reflect arbitrary server bodies into logs or task results.
+            exc.close()
+            raise AgentError(f"Bridge HTTP {exc.code}") from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise AgentError(f"Bridge connection failed: {exc}") from exc
         if len(data) > 16000:
