@@ -57,3 +57,6 @@ jobs:
 
       - name: Run AUTOCLIP MCP stdio transport tests
         run: python -m unittest -b scripts.test_autoclip_mcp_stdio
+
+      - name: Run AUTOCLIP provider scope tests
+        run: python -m unittest -b scripts.test_autoclip_providers
