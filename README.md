@@ -2,6 +2,7 @@
 
 Automated video clipping pipeline — cloud-operated, no Termux-on-phone dependency, free-AI only.
 
+**Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
 **Current staging status (2026-12-25):** PRs [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34), [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43), and [#64](https://github.com/zianrm36-netizen/autoclip-infinity/pull/64) are merged into `cloud-agent-integration-staging`. PR #64 makes staging Bridge deployment manual-only and staging-branch guarded. **Production readiness is not claimed.**
 **Staging branch head:** `7cd08a9c6253f34dbef413c74e4836d8fd658a58`.
 **Latest verified checks on this exact SHA:** Cloud Runner #188, Bridge Tests #570, Pipeline Tests #515, and Workflow Quality/Security Audit #651 all passed. Staging Worker deployment, D1 migration, Cloudflare Access routing, and health verification remain unverified; the last recorded deployment attempt stopped before D1 access because `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `CF_ACCESS_ALLOWED_EMAILS` were missing.
