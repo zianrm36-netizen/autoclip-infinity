@@ -1,6 +1,7 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -euo pipefail
-REPO="https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/main"
+# Install from the reviewed feature branch until PR #57 is merged.
+REPO="https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/feature/termux-ai-terminal-20261224"
 APP_DIR="$HOME/.local/share/autoclip"
 BIN_DIR="${PREFIX:-/data/data/com.termux/files/usr}/bin"
 command -v python >/dev/null 2>&1 || { echo "Jalankan: pkg install python"; exit 1; }
