@@ -126,7 +126,7 @@ jobs:
           rclone about gdrive: --json
           rclone lsjson gdrive:INPUT
           rclone lsf gdrive:OUTPUT --dirs-only
-          if rclone lsf "gdrive:OUTPUT" --dirs-only | grep -Fxq "$JOB_ID"; then
+          if rclone lsf "gdrive:OUTPUT" --dirs-only | sed 's:/*$::' | grep -Fxq "$JOB_ID"; then
             echo "Refusing to process: OUTPUT job folder already exists: $JOB_ID"
             exit 1
           fi
@@ -283,7 +283,7 @@ jobs:
             echo "Invalid job ID."
             exit 1
           fi
-          if rclone lsf "gdrive:OUTPUT" --dirs-only | grep -Fxq "$SAFE_ID"; then
+          if rclone lsf "gdrive:OUTPUT" --dirs-only | sed 's:/*$::' | grep -Fxq "$SAFE_ID"; then
             echo "Refusing to overwrite existing OUTPUT job folder: $SAFE_ID"
             exit 1
           fi
