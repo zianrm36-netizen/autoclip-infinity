@@ -476,3 +476,14 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - **Validation boundary:** HARP v2 unit tests pass, but the full Whisper → HARP v3.2 → optional AI Router → renderer → Drive path has not yet had a real-video end-to-end run.
 - **HARP limitation:** visual HARP v2 is preliminary signal ranking (scene-change density + active-audio ratio), not semantic HOOK/ATTENTION/REVEAL/PAYOFF understanding.
 - **Next safe steps:** validate workflow syntax and inspect the final diff, then open a review PR. Real-video execution and Drive output require separate explicit approval.
+
+
+### Follow-up CI verification — 2026-12-24
+
+- Added a full cloud CI test workflow covering router, Story Analyzer v3.2, pipeline modules, legacy CLI regression tests (without device access), and visual HARP v2.
+- Full test suite run `51523158486`: **SUCCESS**.
+- HARP unit test run `51523158343`: **SUCCESS**.
+- Both runs tested branch head `b7735eb6f1ccf4d8c11081f35632f791009311e0`.
+- Drive preflight now enforces a minimum 1 GiB free-space reserve and normalizes directory listing suffixes before collision checks.
+- The separate `workflow-quality-security.yml` run reports failure with zero jobs returned by the Jobs API; this is not the unit-test workflow and remains an unresolved workflow-status anomaly.
+- PR #53 remains draft/unmerged. No real-video processing or Drive output has been performed.
