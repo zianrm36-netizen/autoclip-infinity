@@ -2,14 +2,11 @@
 from __future__ import annotations
 
 import configparser
-import os
 from pathlib import Path
 import sys
 
-EXPECTED_ROOT_ID = os.environ.get(
-    "AUTOCLIP_DRIVE_ROOT_FOLDER_ID",
-    "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8",
-)
+# Deliberately immutable: environment variables must not widen Drive scope.
+EXPECTED_ROOT_ID = "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"
 CONFIG_PATH = Path.home() / ".config" / "rclone" / "rclone.conf"
 
 
