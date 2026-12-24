@@ -224,6 +224,7 @@ def run_pipeline(
             candidates_for_render,
             clips_dir,
             max_clips=max_clips,
+            transcript_srt_path=transcript_srt_path,
         )
     except Exception as exc:
         report["status"] = "failed"
