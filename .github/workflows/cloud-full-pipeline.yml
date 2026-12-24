@@ -123,7 +123,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          rclone about gdrive: --json
+          rclone about gdrive: --json > "$RUNNER_TEMP/drive_quota.json"
+          python - "$RUNNER_TEMP/drive_quota.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          quota = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          free_bytes = int(quota.get("free") or 0)
+          minimum_free_bytes = 1024 ** 3
+          if free_bytes < minimum_free_bytes:
+              raise SystemExit(
+                  f"Insufficient Drive space: {free_bytes} bytes free; "
+                  f"minimum required is {minimum_free_bytes} bytes."
+              )
+          print(f"Drive free space preflight passed: {free_bytes} bytes.")
+          PY
           rclone lsjson gdrive:INPUT
           rclone lsf gdrive:OUTPUT --dirs-only
           if rclone lsf "gdrive:OUTPUT" --dirs-only | sed 's:/*$::' | grep -Fxq "$JOB_ID"; then
