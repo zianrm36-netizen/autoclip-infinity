@@ -123,9 +123,13 @@ jobs:
           )
           if listing.returncode:
               detail = (listing.stderr or listing.stdout or "no rclone diagnostic").strip()
+              # Preserve the provider's actual HTTP status/reason in Actions logs.
+              # Do not print rclone.conf, OAuth tokens, or environment secrets.
               raise SystemExit(
                   "Could not list dedicated Drive INPUT (read-only); "
-                  f"rclone exit={listing.returncode}: {detail[:500]}"
+                  f"rclone exit={listing.returncode}. "
+                  "No task was enqueued. Google Drive diagnostic follows:\\n"
+                  f"{detail[:3000]}"
               )
           try:
               entries = json.loads(listing.stdout)
