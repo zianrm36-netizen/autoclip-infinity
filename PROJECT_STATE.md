@@ -1,5 +1,20 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
+> **Operating model:** cloud-only. Normal operation must not depend on Termux, Android shell, local Python/rclone, or a phone-side background process. Staging and production remain strictly separated.
+
+## Latest verified staging state — 2026-12-25
+
+- **Current staging head:** `7cd08a9c6253f34dbef413c74e4836d8fd658a58` (PR [#64](https://github.com/zianrm36-netizen/autoclip-infinity/pull/64), manual-only staging Bridge deployment guard).
+- **PR #64:** merged by squash into `cloud-agent-integration-staging`. The branch is identical to the merge commit; no additional staging commits were present at audit time.
+- **CI on exact merge SHA:** AUTOCLIP Cloud Runner [run #188](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51654122117), AUTOCLIP Bridge Tests [run #570](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51654122144), AUTOCLIP Pipeline Tests [run #515](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51654122159), and Workflow Quality and Security Audit [run #651](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51654122213) all completed **SUCCESS** on push.
+- **Deployment trigger:** `.github/workflows/deploy-autoclip-bridge-staging.yml` is manual-only (`workflow_dispatch`) and guarded to `cloud-agent-integration-staging`. Staging Worker/D1 configuration remains isolated.
+- **Known deployment blocker:** the previous staging deployment attempt failed before D1 access because these GitHub Actions secrets were missing: `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `CF_ACCESS_ALLOWED_EMAILS`. Secret presence has not been rechecked in this documentation update; values must never be pasted into chat or committed.
+- **Not yet verified:** staging Worker deployment, remote D1 creation/migration, Cloudflare Access routing, and staging health endpoint.
+- **Not performed:** no Cloudflare deployment, D1 query/migration, secrets or permissions change, queue claim, real video processing, or Google Drive write occurred in this update.
+- **Production readiness is NOT CLAIMED.** No production resource is authorized by this status note.
+
+> Older dated status snapshots and milestone notes below are historical records. This section is the current verified integration snapshot and supersedes their older branch-head and deployment-trigger statements.
+
 > **Operating-model clarification (2026-12-23):** The historical milestone notes below may mention Termux, Android paths, or local device setup. Those entries record past work only; they are not current instructions. Normal AUTOCLIP operation is cloud-only and must not depend on Termux or any process running on the user's phone. Optional CLI compatibility may remain for supported computers.
 
 ## Latest verified staging state — 2026-12-24
