@@ -1,0 +1,42 @@
+name: AUTOCLIP Cloud Workflow Lint
+
+on:
+  push:
+    branches:
+      - "**"
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-workflow-lint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+
+      - name: Install pinned actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+      - name: Validate cloud workflows
+        run: |
+          "$(go env GOPATH)/bin/actionlint" \
+            .github/workflows/cloud-full-pipeline.yml \
+            .github/workflows/cloud-clip-engine.yml \
+            .github/workflows/full-test-suite.yml \
+            .github/workflows/harp-tests.yml \
+            .github/workflows/workflow-lint.yml
