@@ -274,6 +274,7 @@ test("Ubuntu development tasks are allowlisted and validated", async (t) => {
     ["agent_diagnostics", {}],
     ["repo_status", {}],
     ["run_tests", { suite: "router" }],
+    ["run_tests", { suite: "agent" }],
   ]) {
     const response = await worker.fetch(
       request("/v1/tasks", "POST", { action, payload }), env
