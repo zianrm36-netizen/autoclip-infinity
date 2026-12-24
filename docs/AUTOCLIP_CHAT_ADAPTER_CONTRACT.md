@@ -197,3 +197,18 @@ PR #55 is intentionally separate from this adapter PR because its base is the st
 A dependency-free stdio MCP transport now exists at `scripts/autoclip_adapter/mcp_stdio.py`. It exposes only the four read-only tools defined above, accepts identity only from a trusted host-injected `AdapterContext`, and does not accept folder IDs, user IDs, paths, URLs, shell commands, or credentials as tool arguments. Provider exceptions are converted to a generic `internal_error` response so secret-bearing exception strings are not sent to the model.
 
 The transport is a reusable host-injected component, not a standalone configured production server: a host must still construct it with concrete scoped Drive/Bridge providers and a trusted authenticated context. The new synthetic protocol tests are included in the full test workflow. No stdio server has been launched against real accounts and no MCP endpoint has been exposed.
+
+
+## 12. Provider and runtime checkpoint
+
+A standard-library-only provider implementation now exists in `scripts/autoclip_adapter/providers.py`, with a private MCP process entry point in `scripts/autoclip_adapter/__main__.py`.
+
+- Google Drive reads are restricted to the configured INPUT and OUTPUT roots. Job artifacts are resolved only through `OUTPUT/{job_id}/PIPELINE` and its `clips` child; the report is the exact `pipeline_report.json` file.
+- Google OAuth refresh is performed server-side and cached in memory. No access token or refresh credential is persisted by this code.
+- Bridge requests use a fixed HTTPS base URL and Cloudflare Access service-token headers; redirects are rejected to avoid forwarding credentials to another host.
+- The operator identity is pinned to one configured `AUTOCLIP_ALLOWED_USER_ID`. Other identities fail closed. This is single-operator mode, not multi-user job ownership.
+- The MCP process writes protocol messages to stdout only; startup diagnostics are generic and go to stderr.
+
+Required runtime environment variable *names* (values must be injected by a secret manager and never committed): `AUTOCLIP_DRIVE_INPUT_FOLDER_ID`, `AUTOCLIP_DRIVE_OUTPUT_FOLDER_ID`, `AUTOCLIP_ALLOWED_USER_ID`, `AUTOCLIP_BRIDGE_BASE_URL`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN`, `CF_ACCESS_CLIENT_ID`, and `CF_ACCESS_CLIENT_SECRET`.
+
+This runtime has not been configured or launched against real accounts. The Drive refresh token must have the narrowest practical read-only scope, and its account must only be authorized for the dedicated AUTOCLIP folders. The code pins root IDs, but deployment still requires review of the actual account grants, Cloudflare Access policy, and secret storage. Do not deploy or expose it until that review and explicit approval are complete.
