@@ -68,7 +68,7 @@ async function handle(r,e){
   if(!e.AI)return json({ok:false,error:"ai_not_configured"},503);
   const hist=await e.DB.prepare("SELECT role,content FROM terminal_chat_messages WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
   const messages=[{role:"system",content:"Kamu AUTOCLIP INFINITY AI Terminal. Jawab Bahasa Indonesia santai dan jujur. Saat ini hanya chat dan baca status. Jangan mengaku mengubah kode, menjalankan job, memproses video, atau mengakses Drive. Perintah tulis dan pemrosesan belum aktif. Jangan meminta password, token, atau API key."},...((hist.results||[]).reverse()),{role:"user",content:msg}];
-  const out=await e.AI.run(e.AI_MODEL||"@cf/meta/llama-3.1-8b-instruct",{messages,max_tokens:700}),reply=out?.response||"AI tidak mengembalikan jawaban.";
+  const out=await e.AI.run(e.AI_MODEL||"@cf/zai-org/glm-4.7-flash",{messages,max_tokens:700}),reply=out?.response||"AI tidak mengembalikan jawaban.";
   await e.DB.prepare("INSERT INTO terminal_chat_messages(id,user_id,role,content,created_at) VALUES(?,?, 'user',?,?)").bind(crypto.randomUUID(),user.id,msg,now).run();
   await e.DB.prepare("INSERT INTO terminal_chat_messages(id,user_id,role,content,created_at) VALUES(?,?, 'assistant',?,?)").bind(crypto.randomUUID(),user.id,reply,now).run();return json({ok:true,reply});
  }
