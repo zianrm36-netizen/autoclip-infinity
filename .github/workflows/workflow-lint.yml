@@ -40,3 +40,20 @@ jobs:
             .github/workflows/full-test-suite.yml \
             .github/workflows/harp-tests.yml \
             .github/workflows/workflow-lint.yml
+
+  zizmor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install pinned zizmor
+        run: python -m pip install --disable-pip-version-check --no-cache-dir zizmor==1.31.1
+
+      - name: Audit Ubuntu agent workflow security
+        run: zizmor --format=github .github/workflows/bridge-tests.yml
