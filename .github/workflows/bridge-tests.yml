@@ -7,6 +7,7 @@ on:
       - recovery-engine-staging
       - bridge/ubuntu-termux-agent-staging
     paths:
+      - ".github/workflows/**"
       - "bridge/**"
       - "scripts/bridge_agent.py"
       - "scripts/test_bridge_agent.py"
@@ -19,6 +20,7 @@ on:
     branches:
       - main
     paths:
+      - ".github/workflows/**"
       - "bridge/**"
       - "scripts/bridge_agent.py"
       - "scripts/test_bridge_agent.py"
