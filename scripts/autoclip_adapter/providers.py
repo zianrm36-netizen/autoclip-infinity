@@ -8,6 +8,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 import os
+import re
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -274,7 +275,7 @@ class BridgeAccessJobReader:
         self._client_secret = access_client_secret
 
     def get_task_by_job_id(self, job_id: str) -> dict[str, Any] | None:
-        if not isinstance(job_id, str) or not __import__("re").fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id):
+        if not isinstance(job_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id):
             raise ProviderError("invalid_job_id")
         path = "/v1/dashboard/jobs/" + quote(job_id, safe="")
         request = Request(
