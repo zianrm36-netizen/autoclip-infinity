@@ -42,7 +42,7 @@ async function handle(r,e){
   return json({ok:true,salt:account.password_salt,iterations:account.password_iterations});
  }
  if(m==="POST"&&p==="/v1/auth/login"){
-  if(!e.PASSWORD_PEPPER)return json({ok:false,error:"password_pepper_not_configured"},503);
+  if(typeof e.PASSWORD_PEPPER!=="string"||e.PASSWORD_PEPPER.length<32)return json({ok:false,error:"password_pepper_not_configured"},503);
   const b=await read(r),name=b?.username||"";if(!validId(name)||!validHex(b?.derived_key))return json({ok:false,error:"invalid_credentials"},401);
   const now=new Date(),ip=await sha(r.headers.get("cf-connecting-ip")||"unknown"),uh=await sha(name.toLowerCase()),cut=new Date(now.getTime()-900000).toISOString();
   await e.DB.prepare("DELETE FROM terminal_login_attempts WHERE attempted_at<?").bind(cut).run();
