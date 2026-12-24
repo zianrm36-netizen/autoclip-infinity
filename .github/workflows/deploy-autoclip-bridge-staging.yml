@@ -126,6 +126,17 @@ jobs:
             validate_legacy_schema
           fi
 
+          # Check historical process IDs before creating the unique index.
+          # This is read-only and deliberately preserves any duplicate rows for manual review.
+          if [[ "$USER_TABLE_COUNT" != "0" || "$LEDGER_COUNT" != "0" ]]; then
+            DUPLICATE_JOB_IDS_BEFORE_MIGRATION="$(d1_query "SELECT COUNT(*) AS n FROM (SELECT json_extract(payload_json, '$.job_id') AS job_id FROM tasks WHERE action='process' AND json_valid(payload_json) AND json_type(payload_json, '$.job_id')='text' GROUP BY json_extract(payload_json, '$.job_id') HAVING COUNT(*) > 1);" | jq -er '.result[0].results[0].n')"
+            if [[ "$DUPLICATE_JOB_IDS_BEFORE_MIGRATION" != "0" ]]; then
+              echo "Preflight failed: duplicate process job_id values exist before migration; no rows were changed." >&2
+              exit 1
+            fi
+            echo "Pre-migration process job_id uniqueness preflight passed."
+          fi
+
           # Only a verified empty or known-compatible staging schema may migrate.
           npx --yes wrangler@4 d1 migrations apply autoclip-bridge-staging-db --remote --config wrangler.staging.deploy.toml
 
