@@ -68,4 +68,4 @@ jobs:
         run: python -m py_compile scripts/bridge_agent.py scripts/test_bridge_agent.py bridge/agent/agent.py
 
       - name: Run Bridge Agent tests
-        run: python -m unittest scripts.test_bridge_agent -v
+        run: python -m unittest scripts.test_bridge_agent bridge.agent.test_agent -v
