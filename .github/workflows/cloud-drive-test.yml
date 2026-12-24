@@ -8,12 +8,23 @@ on:
         required: true
         default: "DRIVE-TEST-001"
         type: string
+      source_file:
+        description: "Exact video filename directly inside Google Drive INPUT"
+        required: true
+        type: string
+      confirm_download:
+        description: "Confirm downloading this exact source video for analysis"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
   drive-test:
+    # Do not allocate a runner or access Drive unless the operator explicitly confirms.
+    if: ${{ inputs.confirm_download }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -27,6 +38,8 @@ jobs:
         env:
           RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
         run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONFIG_CONTENT"
           mkdir -p "$HOME/.config/rclone"
           chmod 700 "$HOME/.config/rclone"
           printf '%s' "$RCLONE_CONFIG_CONTENT" \
@@ -35,26 +48,27 @@ jobs:
           python scripts/verify_drive_root.py
           rclone listremotes
 
-      - name: Find and Download Source Video
+      - name: Validate and Download Explicit Source Video
+        env:
+          SOURCE_FILE: ${{ inputs.source_file }}
+        shell: bash
         run: |
           set -euo pipefail
 
           REMOTE="gdrive:INPUT"
 
-          SOURCE_FILE="$(
-            rclone lsf "$REMOTE" --files-only |
-            grep -Ei '\.(mov|mp4|mkv|webm|m4v)$' |
-            head -n 1 || true
-          )"
+          if [ -z "$SOURCE_FILE" ] || [ "$SOURCE_FILE" = "." ] || [ "$SOURCE_FILE" = ".." ] || [[ "$SOURCE_FILE" == */* ]]; then
+            echo "Invalid source_file: provide one exact filename, not a path."
+            exit 2
+          fi
 
-          if [ -z "$SOURCE_FILE" ]; then
-            echo "No supported video found in Drive INPUT."
-            exit 1
+          if [[ ! "$SOURCE_FILE" =~ \.(mov|mp4|mkv|webm|m4v)$ ]]; then
+            echo "Unsupported source extension."
+            exit 2
           fi
 
           mkdir -p "$RUNNER_TEMP/autoclip/input"
-
-          echo "Selected source: $SOURCE_FILE"
+          echo "Downloading explicitly selected source: $SOURCE_FILE"
 
           rclone copyto \
             "$REMOTE/$SOURCE_FILE" \
