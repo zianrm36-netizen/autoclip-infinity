@@ -24,6 +24,17 @@ or Termux in production.
 
 The Worker code and D1 schema change are staged only. Before using the agent, an authorized deployment must apply migration `0005_allow_ubuntu_agent_actions.sql` and deploy the matching Worker revision. Neither action is performed by this branch setup.
 
+## Bootstrap and preflight
+
+From the repository root, prepare the isolated Python environment:
+
+```sh
+bash bridge/agent/bootstrap.sh
+source .venv/bin/activate
+```
+
+The bootstrap installs only the repository's declared Python runtime dependency into `.venv`; it does not touch system Python packages. It does not install Node.js. Install or provide Node.js 22.5+ (Node.js 24 recommended) for the full test preflight.
+
 ## Preflight
 
 From the repository root, run:
