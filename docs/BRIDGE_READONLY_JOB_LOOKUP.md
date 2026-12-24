@@ -6,7 +6,11 @@ Status: implementation on staging proposal branch; not deployed.
 
 `GET /v1/dashboard/jobs/{job_id}`
 
-Authentication: the existing Cloudflare Access JWT gate used by `/v1/dashboard/*`. The JWT must pass issuer, audience, expiry, and configured allowed-email checks.
+Authentication: the existing Cloudflare Access JWT gate used by `/v1/dashboard/*`. The JWT must pass signature, issuer, audience, and expiry validation, then match one explicitly configured identity allow-list:
+- interactive identities whose verified JWT email is in `CF_ACCESS_ALLOWED_EMAILS`; or
+- service-token identities whose JWT has `type: "app"`, an empty `sub`, and a `common_name` exactly present in `CF_ACCESS_ALLOWED_SERVICE_TOKEN_IDS`.
+
+Service-token `common_name` is the Cloudflare Access service-token Client ID. The service-token Client Secret is not a JWT claim and must remain only in the adapter host's secret store.
 
 The endpoint:
 - accepts only the same bounded job identifier syntax as process tasks;
@@ -20,25 +24,23 @@ The unique process-job index from migration 0005 ensures at most one matching pr
 
 ## Identity boundary
 
-This route authenticates an approved Cloudflare Access operator, not an arbitrary LibreChat end user. It does **not** establish per-user job ownership. The chat adapter must therefore remain single-operator/private until a separate identity mapping and ownership policy is designed and tested. The adapter's `user_can_access_job(user_id, job_id)` provider must fail closed unless that mapping is configured; it must never trust a model-supplied user ID.
+This route authenticates an approved Cloudflare Access operator or explicitly allow-listed service client, not an arbitrary LibreChat end user. It does **not** establish per-user job ownership. The chat adapter must therefore remain single-operator/private until a separate identity mapping and ownership policy is designed and tested. The adapter's `user_can_access_job(user_id, job_id)` provider must fail closed unless that mapping is configured; it must never trust a model-supplied user ID.
 
 ## Verification
 
-The added dashboard tests use an in-memory SQLite/D1-compatible test double and synthetic JWT keys. They cover exact job lookup, process-action restriction, malformed IDs, and absence of payload fields in the response. No Cloudflare account, Drive, secrets, staging deployment, or real media is used.
+The added dashboard tests use an in-memory SQLite/D1-compatible test double and synthetic JWT keys. They cover exact job lookup, process-action restriction, malformed IDs, payload-field redaction, and allow-listed versus unlisted service-token identities. No Cloudflare account, Drive, secrets, staging deployment, or real media is used.
 
 ## Release boundary
 
 This code is proposed for the existing staging branch only. It has not been deployed, merged, or connected to LibreChat. Deployment, Cloudflare Access changes, credentials, and production exposure require separate explicit approval.
 
-
 ## Verification checkpoint
 
-GitHub Actions run 51532926610 completed successfully on commit `ab46ce92816de95f2e6525c6509475e232c1a766`. The full Bridge test workflow passed, including Worker syntax, all Worker/recovery/dashboard tests (including allow-listed service-token JWTs), D1 recovery preflight, staging inventory/queue safety tests, and Bridge Agent tests. This is synthetic/in-memory verification only; it does not mean the endpoint is deployed.
-
+GitHub Actions run 51532926610 completed successfully on commit `ab46ce92816de95f2e6525c6509475e232c1a766`. The full Bridge test workflow passed, including Worker syntax, all Worker/recovery/dashboard tests, D1 recovery preflight, staging inventory/queue safety tests, and Bridge Agent tests. This is synthetic/in-memory verification only; it does not mean the endpoint is deployed.
 
 ## Server-to-server MCP authentication
 
-The Bridge dashboard JWT validator now supports two explicitly allow-listed identity types:
+The Bridge dashboard JWT validator supports two explicitly allow-listed identity types:
 - interactive identities whose verified JWT email is in `CF_ACCESS_ALLOWED_EMAILS`;
 - service-token identities whose verified JWT has `type: "app"`, an empty `sub`, and a `common_name` exactly present in `CF_ACCESS_ALLOWED_SERVICE_TOKEN_IDS`.
 
