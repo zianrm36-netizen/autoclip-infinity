@@ -188,7 +188,9 @@ jobs:
           validate_recovery_schema
           LEDGER="$(d1_query "SELECT COUNT(*) AS count FROM d1_migrations WHERE name='0004_add_task_recovery.sql';")"
           jq -e '.result[0].results[0].count == 1' <<< "$LEDGER" >/dev/null
-          echo "Recovery schema and migration ledger: PASS"
+          AGENT_LEDGER="$(d1_query "SELECT COUNT(*) AS count FROM d1_migrations WHERE name='0005_allow_ubuntu_agent_actions.sql';")"
+          jq -e '.result[0].results[0].count == 1' <<< "$AGENT_LEDGER" >/dev/null
+          echo "Recovery and Ubuntu agent schema migrations: PASS"
 
           printf '%s' "$BRIDGE_SHARED_SECRET" | npx --yes wrangler@4 secret put BRIDGE_SHARED_SECRET --config wrangler.toml
 
