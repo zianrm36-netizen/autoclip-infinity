@@ -1,0 +1,31 @@
+# Bridge read-only job lookup contract
+
+Status: implementation on staging proposal branch; not deployed.
+
+## Endpoint
+
+`GET /v1/dashboard/jobs/{job_id}`
+
+Authentication: the existing Cloudflare Access JWT gate used by `/v1/dashboard/*`. The JWT must pass issuer, audience, expiry, and configured allowed-email checks.
+
+The endpoint:
+- accepts only the same bounded job identifier syntax as process tasks;
+- searches only `tasks` rows with `action = 'process'` and exact `json_extract(payload_json, '$.job_id')` equality;
+- returns a sanitized task summary (task UUID, action, status, timestamps, attempt count and maximum attempts);
+- does not return source filename, payload, result body, error text, lease owner, lease token, or credentials;
+- returns the same 404 shape for unknown job IDs; and
+- is GET-only under the existing read-only dashboard route.
+
+The unique process-job index from migration 0005 ensures at most one matching process task.
+
+## Identity boundary
+
+This route authenticates an approved Cloudflare Access operator, not an arbitrary LibreChat end user. It does **not** establish per-user job ownership. The chat adapter must therefore remain single-operator/private until a separate identity mapping and ownership policy is designed and tested. The adapter's `user_can_access_job(user_id, job_id)` provider must fail closed unless that mapping is configured; it must never trust a model-supplied user ID.
+
+## Verification
+
+The added dashboard tests use an in-memory SQLite/D1-compatible test double and synthetic JWT keys. They cover exact job lookup, process-action restriction, malformed IDs, and absence of payload fields in the response. No Cloudflare account, Drive, secrets, staging deployment, or real media is used.
+
+## Release boundary
+
+This code is proposed for the existing staging branch only. It has not been deployed, merged, or connected to LibreChat. Deployment, Cloudflare Access changes, credentials, and production exposure require separate explicit approval.
