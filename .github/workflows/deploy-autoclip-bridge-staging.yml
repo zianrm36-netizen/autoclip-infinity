@@ -90,6 +90,25 @@ jobs:
           python -m pip install --disable-pip-version-check --no-cache-dir zizmor==1.31.1
           zizmor --format=github .github/workflows
 
+      - name: Validate all required staging secrets before D1 access
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRIDGE_STAGING_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          CF_ACCESS_TEAM_DOMAIN: ${{ secrets.CF_ACCESS_TEAM_DOMAIN }}
+          CF_ACCESS_AUD: ${{ secrets.CF_ACCESS_AUD }}
+          CF_ACCESS_ALLOWED_EMAILS: ${{ secrets.CF_ACCESS_ALLOWED_EMAILS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID BRIDGE_STAGING_SHARED_SECRET CF_ACCESS_TEAM_DOMAIN CF_ACCESS_AUD CF_ACCESS_ALLOWED_EMAILS; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required staging secret: ${name}" >&2
+              exit 1
+            fi
+          done
+          echo "All required staging secrets are present; no values were printed."
+
       - name: Create or reuse isolated staging D1 database
         id: d1
         env:
@@ -103,7 +122,7 @@ jobs:
           API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database"
           LIST="$(curl --silent --show-error --fail-with-body \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$API?per_page=100")"
-          DB_ID="$(printf '%s' "$LIST" | python scripts/deploy/select_d1_database.py)"
+          DB_ID="$(printf '%s' "$LIST" | python -m scripts.deploy.select_d1_database)"
           if [[ -z "$DB_ID" || "$DB_ID" == "null" ]]; then
             CREATED="$(curl --silent --show-error --fail-with-body \
               -X POST "$API" \
