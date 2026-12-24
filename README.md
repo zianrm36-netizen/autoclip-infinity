@@ -76,7 +76,7 @@ No local phone compute or Termux process is part of the operating path.
     |   |-- adapters/            Groq, Gemini, OpenRouter + MockAdapter + registry
     |   `-- tests/               43 tests
     |-- scripts/
-    |   |-- autoclip_cli.py      Termux CLI (submit/status/fetch/list)
+    |   |-- autoclip_cli.py      Legacy local CLI (not required for cloud-only operation)
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
     |   |-- autoclip_sync.sh     rclone INPUT/OUTPUT sync
@@ -88,7 +88,7 @@ No local phone compute or Termux process is part of the operating path.
     |-- PROJECT_STATE.md         Current milestone + audit findings + closure summaries
     |-- ARCHITECTURE.md          Detailed architecture doc
     |-- RUNBOOK.md               Operations guide
-    |-- requirements.txt         Termux deps (requests)
+    |-- requirements.txt         Legacy local utility dependency (requests)
     |-- requirements-cloud.txt   Cloud deps (faster-whisper, av, requests)
     `-- .env.example             API key template (actual .env gitignored)
 
@@ -103,7 +103,7 @@ No local phone compute or Termux process is part of the operating path.
 | AI verifier (batch) | scripts/pipeline/ai_verifier.py | WORKING (28 tests) |
 | Pipeline orchestrator | scripts/pipeline/full_pipeline.py | WORKING (17 tests) |
 | Unified workflow | .github/workflows/cloud-full-pipeline.yml | WORKING (11 steps) |
-| Termux CLI | scripts/autoclip_cli.py | WORKING (35 tests) |
+| Legacy local CLI | scripts/autoclip_cli.py | NOT REQUIRED | Historical utility |
 | Legacy ENGINE | legacy/engine/ | ARCHIVED (deleted from local, kept in repo) |
 
 ## Testing
@@ -130,7 +130,7 @@ Live smoke tests (require `.env` keys):
 ## Rules (non-negotiable)
 
 1. No rebuild of working components (Whisper cloud, HARP visual, cloud-clip-engine)
-2. Heavy processing = cloud. Termux = control only.
+2. All compute and control run in the cloud; no Termux dependency.
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
 5. No delete / commit / secret changes without explicit approval
@@ -147,7 +147,7 @@ Full detail: [MASTER_PLAN.md](MASTER_PLAN.md)
 - M3  AI Router — Failover & Observability — CLOSED
 - M4  Story Analyzer v3.2 Stabilization — CLOSED
 - M5  Full Cloud Migration — CLOSED (legacy deleted)
-- M6  Cloud Orchestration & Termux CLI — CLOSED
+- M6  Cloud Orchestration & Remote Control — CLOSED
 - M7  End-to-End Testing — CLOSED (169 tests, real AI verified)
 - M8  Production Hardening & Handoff — CURRENT (docs + release)
 
