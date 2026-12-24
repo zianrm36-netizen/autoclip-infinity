@@ -142,11 +142,19 @@ When choosing the next task, use this order:
 
 Do not add features merely because they are interesting. Every task should either remove a demonstrated blocker, satisfy an MVP exit criterion, or measurably improve reliability or clip quality.
 
-## 6. Current starting point
+## 6. Current progress
 
-Begin with **Phase 1 — Repository, workflow, and failure audit**. Do not assume that a component is integrated merely because its file exists. Trace the actual workflow call chain and use test/run logs as evidence.
+- **Phase 1 — Repository, workflow, and failure audit: COMPLETE (2026-12-24).** Read-only audit report: [docs/PHASE1_AUDIT_REPORT.md](PHASE1_AUDIT_REPORT.md).
+- Key confirmed blockers: staging rclone OAuth config parse failure; subtitle burn-in missing from main renderer; security audit flags unpinned actions on staging; staging branch is heavily diverged from main.
+- Main pipeline foundation and core test suites are present; reuse them rather than rebuilding.
 
-The first deliverable is a short audit report containing:
+## 7. Next execution step
+
+Proceed to **Phase 2 — Cloud infrastructure stabilization**, then implement the first MVP-critical slice: safely validate the Drive config shape without exposing secrets, followed by subtitle burn-in and synthetic render tests. Do not process a real source video without explicit approval.
+
+Do not assume that a component is integrated merely because its file exists. Trace the actual workflow call chain and use test/run logs as evidence.
+
+The Phase 1 audit report records:
 - actual end-to-end workflow map;
 - recent CI failures with exact failing steps and root causes;
 - existing reusable components and test coverage;
