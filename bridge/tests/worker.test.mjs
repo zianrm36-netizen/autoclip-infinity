@@ -67,6 +67,7 @@ async function setup() {
     "0002_allow_process_action.sql",
     "0003_create_diagnostic_reports.sql",
     "0004_add_task_recovery.sql",
+    "0005_allow_ubuntu_agent_actions.sql",
   ]) {
     const sql = await readFile(
       new URL(`migrations/${file}`, root), "utf8"
