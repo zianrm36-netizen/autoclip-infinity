@@ -146,6 +146,36 @@ class TestPipelineOptionValidation(unittest.TestCase):
             self.assertEqual(report["min_confidence"], 8)
 
 
+class TestHarpCheckpointReuse(unittest.TestCase):
+    def test_same_checkpoint_directory_reuses_without_overwrite_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            video = make_video(root)
+            srt = make_srt(root)
+            checkpoint_dir = root / "checkpoints"
+            identity = {
+                "task_id": "task-1",
+                "source_sha256": "a" * 64,
+            }
+            with patch.object(FP, "render_all", return_value=_fake_render([True])):
+                first = FP.run_pipeline(
+                    video, srt, root / "out-first",
+                    job_id="CHECKPOINT-REUSE-001",
+                    checkpoint_dir=checkpoint_dir,
+                    checkpoint_identity=identity,
+                )
+                second = FP.run_pipeline(
+                    video, srt, root / "out-second",
+                    job_id="CHECKPOINT-REUSE-001",
+                    checkpoint_dir=checkpoint_dir,
+                    checkpoint_identity=identity,
+                )
+            self.assertEqual(first["status"], "completed")
+            self.assertEqual(second["status"], "completed")
+            self.assertTrue(second["harp_checkpoint_restored"])
+            self.assertTrue((checkpoint_dir / "harp_analysis.json").is_file())
+
+
 class TestRunPipelineEarlyFailures(unittest.TestCase):
     def test_video_missing(self):
         with tempfile.TemporaryDirectory() as td:
