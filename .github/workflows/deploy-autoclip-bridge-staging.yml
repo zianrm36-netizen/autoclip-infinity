@@ -1,6 +1,12 @@
 name: Deploy AUTOCLIP Bridge Staging
 
 on:
+  push:
+    branches:
+      - bridge/ubuntu-termux-agent-staging
+    paths:
+      - ".github/workflows/deploy-autoclip-bridge-staging.yml"
+      - "bridge/**"
   workflow_dispatch:
 
 permissions:
@@ -30,12 +36,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          RUNS="$(gh api "repos/${GH_REPO}/actions/workflows/bridge-tests.yml/runs?head_sha=${TARGET_SHA}&per_page=100")"
-          MATCH="$(jq -r '[.workflow_runs[] | select(.head_sha == env.TARGET_SHA and .name == "AUTOCLIP Bridge Tests" and .event == "push")] | sort_by(.run_number) | last // empty' <<< "$RUNS")"
-          STATUS="$(jq -r '.status // "missing"' <<< "$MATCH")"
-          CONCLUSION="$(jq -r '.conclusion // "missing"' <<< "$MATCH")"
+          MATCH=""
+          for attempt in $(seq 1 40); do
+            RUNS="$(gh api "repos/${GH_REPO}/actions/workflows/bridge-tests.yml/runs?head_sha=${TARGET_SHA}&per_page=100")"
+            MATCH="$(jq -r '[.workflow_runs[] | select(.head_sha == env.TARGET_SHA and .name == "AUTOCLIP Bridge Tests" and .event == "push")] | sort_by(.run_number) | last // empty' <<< "$RUNS")"
+            STATUS="$(jq -r '.status // "missing"' <<< "$MATCH")"
+            CONCLUSION="$(jq -r '.conclusion // "pending"' <<< "$MATCH")"
+            if [[ "$STATUS" == "completed" ]]; then
+              break
+            fi
+            sleep 15
+          done
           if [[ "$STATUS" != "completed" || "$CONCLUSION" != "success" ]]; then
-            echo "Staging Bridge CI must pass for this exact commit before deployment." >&2
+            echo "Staging Bridge CI did not complete successfully for this exact commit." >&2
             exit 1
           fi
 
