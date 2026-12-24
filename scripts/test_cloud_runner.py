@@ -450,7 +450,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
                 self._run_result(json.dumps([{"Path": "clips/clip.mp4", "Size": 4}])),
             ]
             result = reconcile_existing_output(
-                "task-1", "job-1", "a" * 64, "gdrive:AUTOCLIP_INFINITY/OUTPUT/job-1/PIPELINE",
+                "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
             )
         self.assertTrue(result["reconciled_existing_output"])
         self.assertEqual(result["verified_drive_clips"], ["clip.mp4"])
@@ -467,7 +467,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
                     run.return_value = self._run_result(json.dumps(manifest))
                     with self.assertRaisesRegex(RuntimeError, "identity mismatch"):
                         reconcile_existing_output(
-                            task_id, "job-1", source_hash, "gdrive:AUTOCLIP_INFINITY/OUTPUT/job-1/PIPELINE",
+                            task_id, "job-1", source_hash, "gdrive:OUTPUT/job-1/PIPELINE",
                         )
                     run.assert_called_once()
 
@@ -480,7 +480,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
                     run.return_value = self._run_result(raw)
                     with self.assertRaises(RuntimeError):
                         reconcile_existing_output(
-                            "task-1", "job-1", "a" * 64, "gdrive:AUTOCLIP_INFINITY/OUTPUT/job-1/PIPELINE",
+                            "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
                         )
 
     def test_unreadable_manifest_fails_closed_with_manual_reconciliation_guidance(self):
@@ -494,7 +494,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
                 RuntimeError, "no readable success manifest.*manual reconciliation",
             ):
                 reconcile_existing_output(
-                    "task-1", "job-1", "a" * 64, "gdrive:AUTOCLIP_INFINITY/OUTPUT/job-1/PIPELINE",
+                    "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
                 )
             run.assert_called_once()
 
@@ -515,7 +515,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
                     ]
                     with self.assertRaisesRegex(RuntimeError, "inventory differs"):
                         reconcile_existing_output(
-                            "task-1", "job-1", "a" * 64, "gdrive:AUTOCLIP_INFINITY/OUTPUT/job-1/PIPELINE",
+                            "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
                         )
 
     def test_rejects_remote_checksum_mismatch(self):
@@ -530,7 +530,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
             ]
             with self.assertRaisesRegex(RuntimeError, "checksum mismatch"):
                 reconcile_existing_output(
-                    "task-1", "job-1", "a" * 64, "gdrive:AUTOCLIP_INFINITY/OUTPUT/job-1/PIPELINE",
+                    "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
                 )
 
     def test_rejects_unsafe_manifest_paths(self):
@@ -542,7 +542,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
             run.return_value = self._run_result(json.dumps(manifest))
             with self.assertRaisesRegex(RuntimeError, "Unsafe"):
                 reconcile_existing_output(
-                    "task-1", "job-1", "a" * 64, "gdrive:AUTOCLIP_INFINITY/OUTPUT/job-1/PIPELINE",
+                    "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
                 )
 
 
@@ -569,7 +569,7 @@ class SuccessManifestReconciliationTests(unittest.TestCase):
                     ]
                     with self.assertRaisesRegex(RuntimeError, expected_error):
                         reconcile_existing_output(
-                            "task-1", "job-1", "a" * 64, "gdrive:AUTOCLIP_INFINITY/OUTPUT/job-1/PIPELINE",
+                            "task-1", "job-1", "a" * 64, "gdrive:OUTPUT/job-1/PIPELINE",
                         )
 
 
@@ -593,7 +593,7 @@ class DriveUploadVerificationTests(unittest.TestCase):
                     self._result(),
                     self._result(json.dumps(inventory)),
                 ]
-                clips = verify_drive_upload(Path(tmp), "gdrive:AUTOCLIP_INFINITY/OUTPUT/job", 3)
+                clips = verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 3)
         self.assertEqual(clips, ["clip_01.mp4", "clip_02.mp4", "clip_03.mp4"])
         check_args = run.call_args_list[0].args[0]
         self.assertEqual(check_args[:3], ["rclone", "check", tmp])
@@ -601,14 +601,14 @@ class DriveUploadVerificationTests(unittest.TestCase):
         self.assertIn("--download", check_args)
         self.assertNotIn("--size-only", check_args)
         self.assertEqual(run.call_args_list[1].args[0][:3], [
-            "rclone", "lsjson", "gdrive:AUTOCLIP_INFINITY/OUTPUT/job"
+            "rclone", "lsjson", "gdrive:OUTPUT/job"
         ])
 
     def test_accepts_successful_pipeline_output_with_zero_clips(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch("scripts.cloud_runner.run_capture") as run:
                 run.side_effect = [self._result(), self._result("[]")]
-                clips = verify_drive_upload(Path(tmp), "gdrive:AUTOCLIP_INFINITY/OUTPUT/job", 0)
+                clips = verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 0)
         self.assertEqual(clips, [])
         self.assertEqual(run.call_count, 2)
 
@@ -621,7 +621,7 @@ class DriveUploadVerificationTests(unittest.TestCase):
             with patch("scripts.cloud_runner.run_capture") as run:
                 run.side_effect = [self._result(), self._result(json.dumps(inventory))]
                 with self.assertRaisesRegex(RuntimeError, "expected 3"):
-                    verify_drive_upload(Path(tmp), "gdrive:AUTOCLIP_INFINITY/OUTPUT/job", 3)
+                    verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 3)
 
     def test_rejects_unexpected_remote_files_before_success_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -635,7 +635,7 @@ class DriveUploadVerificationTests(unittest.TestCase):
             with patch("scripts.cloud_runner.run_capture") as run:
                 run.side_effect = [self._result(), self._result(json.dumps(inventory))]
                 with self.assertRaisesRegex(RuntimeError, "inventory differs"):
-                    verify_drive_upload(Path(tmp), "gdrive:AUTOCLIP_INFINITY/OUTPUT/job", 1)
+                    verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 1)
 
     def test_rejects_duplicate_or_unsafe_remote_inventory_paths(self):
         cases = [
@@ -647,7 +647,7 @@ class DriveUploadVerificationTests(unittest.TestCase):
                 with patch("scripts.cloud_runner.run_capture") as run:
                     run.side_effect = [self._result(), self._result(json.dumps(inventory))]
                     with self.assertRaisesRegex(RuntimeError, message):
-                        verify_drive_upload(Path(tmp), "gdrive:AUTOCLIP_INFINITY/OUTPUT/job", 0)
+                        verify_drive_upload(Path(tmp), "gdrive:OUTPUT/job", 0)
 
 
 class RemoteOutputCollisionTests(unittest.TestCase):
@@ -812,11 +812,11 @@ class LocalSourceSpacePreflightTests(unittest.TestCase):
         with patch("scripts.cloud_runner.run_capture", return_value=result) as capture:
             with patch("scripts.cloud_runner.shutil.disk_usage", return_value=disk):
                 self.assertEqual(
-                    ensure_local_space_for_source("gdrive:AUTOCLIP_INFINITY/INPUT/source.mp4", min_free_bytes=1000),
+                    ensure_local_space_for_source("gdrive:INPUT/source.mp4", min_free_bytes=1000),
                     (4096, 1234),
                 )
         capture.assert_called_once_with(
-            ["rclone", "lsjson", "--stat", "gdrive:AUTOCLIP_INFINITY/INPUT/source.mp4"],
+            ["rclone", "lsjson", "--stat", "gdrive:INPUT/source.mp4"],
             timeout=120,
             heartbeat=None,
         )
@@ -829,7 +829,7 @@ class LocalSourceSpacePreflightTests(unittest.TestCase):
         with patch("scripts.cloud_runner.run_capture", return_value=result):
             with patch("scripts.cloud_runner.shutil.disk_usage", return_value=disk):
                 with self.assertRaisesRegex(RuntimeError, "refusing download"):
-                    ensure_local_space_for_source("gdrive:AUTOCLIP_INFINITY/INPUT/source.mp4", min_free_bytes=1000)
+                    ensure_local_space_for_source("gdrive:INPUT/source.mp4", min_free_bytes=1000)
 
     def test_fails_closed_when_remote_source_size_is_unavailable(self):
         from scripts.cloud_runner import ensure_local_space_for_source
@@ -838,7 +838,7 @@ class LocalSourceSpacePreflightTests(unittest.TestCase):
         with patch("scripts.cloud_runner.run_capture", return_value=result):
             with patch("scripts.cloud_runner.shutil.disk_usage") as disk:
                 with self.assertRaisesRegex(RuntimeError, "size unavailable"):
-                    ensure_local_space_for_source("gdrive:AUTOCLIP_INFINITY/INPUT/source.mp4", min_free_bytes=0)
+                    ensure_local_space_for_source("gdrive:INPUT/source.mp4", min_free_bytes=0)
         disk.assert_not_called()
 
 
