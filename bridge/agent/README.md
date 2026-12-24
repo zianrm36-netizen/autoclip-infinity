@@ -67,7 +67,7 @@ file with restrictive permissions if desired):
 Set the secret interactively so it is not written into shell history:
 
 ```sh
-export AUTCLIP_BRIDGE_URL="https://YOUR-WORKER.workers.dev"
+export AUTCLIP_BRIDGE_URL="https://autoclip-bridge.zian36.workers.dev"
 export AUTCLIP_REPO_PATH="$PWD"
 read -rsp "Bridge shared secret: " AUTCLIP_BRIDGE_SECRET
 export AUTCLIP_BRIDGE_SECRET
