@@ -241,7 +241,7 @@ class TestSubtitleBurnIn(unittest.TestCase):
     def test_render_clip_passes_subtitle_to_ffmpeg(self):
         with tempfile.TemporaryDirectory() as td:
             subtitle = Path(td) / "captions.srt"
-            subtitle.write_text("1\\n00:00:00,000 --> 00:00:02,000\\nHello\\n")
+            subtitle.write_text("1\n00:00:00,000 --> 00:00:02,000\nHello\n")
             with patch.object(R.subprocess, "run") as run:
                 run.return_value = MagicMock(returncode=0, stderr="")
                 ok, error = R.render_clip(
@@ -275,7 +275,7 @@ class TestSubtitleFfmpegIntegration(unittest.TestCase):
             subtitle = root / "captions.srt"
             output = root / "clips" / "clip.mp4"
             subtitle.write_text(
-                "1\\n00:00:02,500 --> 00:00:05,500\\nSUBTITLE SYNC CHECK\\n",
+                "1\n00:00:02,500 --> 00:00:05,500\nSUBTITLE SYNC CHECK\n",
                 encoding="utf-8",
             )
             subprocess.run(
