@@ -54,3 +54,6 @@ jobs:
 
       - name: Run AUTOCLIP read-only adapter synthetic tests
         run: python -m unittest -b scripts.test_autoclip_adapter
+
+      - name: Run AUTOCLIP MCP stdio transport tests
+        run: python -m unittest -b scripts.test_autoclip_mcp_stdio
