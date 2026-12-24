@@ -16,9 +16,10 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from urllib.parse import urlsplit
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 AGENT_PREFIX = "ubuntu-dev-"
 MAX_OUTPUT = 8000
 TEST_COMMANDS = {
@@ -27,7 +28,8 @@ TEST_COMMANDS = {
     "harp": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/harp_v3", "-t", ".", "-b"],
     "pipeline": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/pipeline", "-t", ".", "-b"],
     "cli": [sys.executable, "-m", "unittest", "-b", "scripts/test_autoclip_cli.py"],
-    "bridge": ["node", "--test", "bridge/tests/*.test.mjs"],
+    "bridge": ["node", "--test"],
+    "agent": [sys.executable, "-m", "unittest", "bridge.agent.test_agent", "-v"],
 }
 
 
@@ -61,15 +63,28 @@ class BridgeClient:
             raise AgentError(f"Bridge HTTP {exc.code}: {detail}") from exc
         except (urllib.error.URLError, TimeoutError) as exc:
             raise AgentError(f"Bridge connection failed: {exc}") from exc
+        if len(data) > 16000:
+            raise AgentError("Bridge response exceeded the size limit")
         try:
-            return json.loads(data.decode("utf-8"))
+            parsed = json.loads(data.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise AgentError("Bridge returned invalid JSON") from exc
+        if not isinstance(parsed, dict) or parsed.get("ok") is not True:
+            raise AgentError("Bridge rejected the request or returned an invalid response")
+        return parsed
 
 
 def run_fixed(command: list[str], cwd: Path, timeout: int = 240) -> dict:
     """Run only a locally defined command; never accept command strings remotely."""
     try:
+        # Never expose Bridge credentials or other obvious secrets to test code.
+        child_env = {
+            key: value for key, value in os.environ.items()
+            if not any(marker in key.upper() for marker in (
+                "TOKEN", "SECRET", "PASSWORD", "API_KEY", "CREDENTIAL"
+            ))
+        }
+        child_env["PYTHONUNBUFFERED"] = "1"
         completed = subprocess.run(
             command,
             cwd=str(cwd),
@@ -78,7 +93,7 @@ def run_fixed(command: list[str], cwd: Path, timeout: int = 240) -> dict:
             stderr=subprocess.STDOUT,
             timeout=timeout,
             check=False,
-            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+            env=child_env,
         )
         output = completed.stdout or ""
         return {
@@ -123,7 +138,7 @@ def execute_task(task: dict, repo: Path) -> dict:
             raise AgentError("Unsupported test suite")
         if suite == "all":
             combined = []
-            for name in ("router", "harp", "pipeline", "cli", "bridge"):
+            for name in ("router", "harp", "pipeline", "cli", "bridge", "agent"):
                 subtask = {"action": "run_tests", "payload": {"suite": name}}
                 combined.append({"suite": name, **execute_task(subtask, repo)})
             return {"suites": combined}
@@ -158,8 +173,13 @@ def heartbeat_loop(client: BridgeClient, task_id: str, lease_token: str, stop: t
 def process_task(client: BridgeClient, task: dict, repo: Path) -> None:
     task_id = task.get("id")
     lease_token = task.get("lease_token")
-    if not isinstance(task_id, str) or not isinstance(lease_token, str):
-        raise AgentError("Claimed task is missing its lease")
+    import re
+    if (
+        not isinstance(task_id, str) or not re.fullmatch(r"[0-9a-f-]{36}", task_id, re.I)
+        or not isinstance(lease_token, str)
+        or not re.fullmatch(r"[0-9a-f-]{36}", lease_token, re.I)
+    ):
+        raise AgentError("Claimed task is missing a valid task ID or lease")
     stop = threading.Event()
     heartbeat = threading.Thread(
         target=heartbeat_loop, args=(client, task_id, lease_token, stop), daemon=True
@@ -185,8 +205,14 @@ def main() -> int:
     base_url = os.environ.get("AUTCLIP_BRIDGE_URL", "").strip()
     secret = os.environ.get("AUTCLIP_BRIDGE_SECRET", "")
     repo_value = os.environ.get("AUTCLIP_REPO_PATH", "").strip()
-    if not base_url.startswith("https://") or not secret or not repo_value:
-        print("Set AUTCLIP_BRIDGE_URL (https), AUTCLIP_BRIDGE_SECRET, and AUTCLIP_REPO_PATH.", file=sys.stderr)
+    parsed_url = urlsplit(base_url)
+    if (
+        parsed_url.scheme != "https" or not parsed_url.hostname
+        or parsed_url.username or parsed_url.password
+        or parsed_url.query or parsed_url.fragment
+        or not secret or not repo_value
+    ):
+        print("Set a valid HTTPS AUTCLIP_BRIDGE_URL, AUTCLIP_BRIDGE_SECRET, and AUTCLIP_REPO_PATH.", file=sys.stderr)
         return 2
 
     repo = Path(repo_value).expanduser().resolve()
@@ -195,8 +221,9 @@ def main() -> int:
         return 2
 
     agent_id = os.environ.get("AUTCLIP_AGENT_ID", "ubuntu-dev-01")
-    if not agent_id.startswith(AGENT_PREFIX):
-        print(f"AUTCLIP_AGENT_ID must start with {AGENT_PREFIX}", file=sys.stderr)
+    import re
+    if not agent_id.startswith(AGENT_PREFIX) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", agent_id):
+        print(f"AUTCLIP_AGENT_ID must be a valid ID starting with {AGENT_PREFIX}", file=sys.stderr)
         return 2
 
     client = BridgeClient(base_url, secret)
