@@ -6,61 +6,36 @@
 
 ## System Overview
 
-Three-tier architecture:
+Cloud-only architecture:
 
-    ┌──────────────┐   ┌──────────────┐   ┌─────────────────┐
-    │  CONTROL     │   │  STORAGE     │   │  COMPUTE        │
-    │  Termux CLI  │──▶│  Google Drive│──▶│  GitHub Actions │
-    │  (Python)    │   │  INPUT/OUTPUT│   │  Ubuntu runner  │
-    └──────────────┘   └──────────────┘   └─────────────────┘
-                                                  │
-                                                  ▼
-                                           ┌─────────────────┐
-                                           │  AI Layer       │
-                                           │  Free providers │
-                                           │  + failover     │
-                                           └─────────────────┘
+    Google Drive INPUT
+           |
+           v
+    GitHub Actions (cloud compute)
+           |
+           +--> Whisper transcription
+           +--> Story Analyzer / HARP v3.2
+           +--> Optional free-provider AI verification
+           +--> FFmpeg rendering
+           |
+           v
+    Google Drive OUTPUT/{job_id}/PIPELINE
 
 **Design principles:**
-1. **Termux = control only** — no heavy processing (Whisper, ffmpeg render happen in cloud)
-2. **Cloud = all compute** — GitHub Actions runner executes all ffmpeg/python work
-3. **Drive = storage bridge** — INPUT (source videos) and OUTPUT (results) in `gdrive:AUTOCLIP_INFINITY/`
-4. **Free AI only** — 3 providers (Groq, Gemini, OpenRouter) with automatic failover
-5. **Graceful degradation** — every AI call has a heuristic fallback
+1. **No Termux dependency** — no phone-side scripts or processing are required.
+2. **Cloud = all compute** — GitHub Actions executes Python, Whisper, and FFmpeg.
+3. **Drive = scoped storage bridge** — workflows use the dedicated `AUTOCLIP_INFINITY` root only.
+4. **Free AI only** — Groq, Gemini, and OpenRouter are optional; heuristic fallback remains available.
+5. **Safe output behavior** — read-only preflight checks quota and required folders; existing job IDs are rejected to prevent overwrites.
 
 ## End-to-End Data Flow
 
-    [User runs CLI]
-           │
-           ├─ 1. autoclip submit video.mp4
-           │     ├── rclone upload → Drive INPUT
-           │     └── GitHub API POST → workflow_dispatch
-           │
-           ├─ 2. cloud-full-pipeline.yml runs (GitHub Actions)
-           │     ├── rclone download video ← Drive INPUT
-           │     ├── ffmpeg extract audio (16kHz mono wav)
-           │     ├── Whisper large-v3-turbo → transcript.srt
-           │     ├── Story Analyzer v3.2 → story_candidates.json
-           │     ├── AI Verifier (via Router) → verified_candidates.json
-           │     ├── Renderer (ffmpeg) → clips/*.mp4
-           │     └── rclone upload → Drive OUTPUT/{job_id}/PIPELINE/
-           │
-           └─ 3. autoclip fetch job_id
-                 └── rclone download ← Drive OUTPUT/{job_id}/PIPELINE/
-
-## Output Structure
-
-    gdrive:AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/
-    ├── transcript.srt              # Whisper output (subtitle file)
-    ├── transcript.txt              # Plain text transcript
-    ├── whisper_report.json         # Whisper metadata (language, segments)
-    ├── story_candidates.json       # v3.2 heuristic candidates
-    ├── verified_candidates.json    # AI-verified + rejected + fallback info
-    ├── pipeline_report.json        # Orchestrator summary (counts, timing, errors)
-    └── clips/                      # Rendered vertical clips (720x1280)
-        ├── HOOK_01_12s.mp4
-        ├── PAYOFF_02_26s.mp4
-        └── ...
+1. Upload a source video to `AUTOCLIP_INFINITY/INPUT/`.
+2. Manually dispatch `AUTOCLIP INFINITY FULL PIPELINE` from GitHub Actions with an exact filename, unique job ID, and language.
+3. The cloud workflow checks OAuth access, Drive quota, INPUT, OUTPUT, and job-ID collision before processing.
+4. GitHub Actions downloads the source, extracts audio, transcribes with Whisper Large-v3-Turbo, analyzes transcript segments with Story Analyzer v3.2, optionally verifies candidates through the AI Router, and renders vertical clips.
+5. The workflow uploads reports and clips to `AUTOCLIP_INFINITY/OUTPUT/{job_id}/PIPELINE/`.
+6. A short-lived GitHub Actions artifact is also retained for troubleshooting.
 
 ## AI Router Architecture
 
@@ -186,27 +161,9 @@ ffmpeg clip cutting:
 - `failed` — input/parse/analyze error
 - `failed_render` — all clips failed to render
 
-## Termux CLI (`scripts/autoclip_cli.py`)
+## Control Plane
 
-    autoclip submit <video> [--job-id ID] [--language id]
-      ├── rclone upload → Drive INPUT
-      ├── GitHub API workflow_dispatch
-      └── record job (~/.autoclip_jobs.json)
-
-    autoclip status [job_id]
-      ├── local job record
-      └── recent GitHub runs (5)
-
-    autoclip fetch <job_id> [--output dir]
-      └── rclone download Drive OUTPUT/{job_id}/PIPELINE → local
-
-    autoclip list
-      └── local jobs view
-
-**Config (env from .env):**
-- `GITHUB_TOKEN` (required) — PAT with `workflow` scope
-- `GITHUB_REPO` — default `zianrm36-netizen/autoclip-infinity`
-- `DRIVE_REMOTE` — default `gdrive:AUTOCLIP_INFINITY`
+The supported operating path is manual GitHub Actions dispatch. Historical local CLI and sync scripts remain in the repository for reference/regression tests only; they are not required, invoked, or part of the cloud-only operating path.
 
 ## Configuration Summary
 

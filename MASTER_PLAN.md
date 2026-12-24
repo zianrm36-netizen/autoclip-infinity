@@ -3,17 +3,21 @@
 **Version:** v3 (approved 2026-12-20) — full cloud strategy
 **Status:** ACTIVE
 
+## Current Operating Constraint (2026-12-24)
+
+This project is operated cloud-only. Do not use Termux, Android scripts, or phone-side processing. The supported control path is manual GitHub Actions dispatch, with Google Drive used as the scoped INPUT/OUTPUT bridge. Older Termux milestones below are historical records, not current operating instructions.
+
 ## Overview
 Automated video clipping pipeline.
 - Heavy processing: cloud (GitHub Actions)
-- Control: Termux (CLI)
+- Control: GitHub Actions manual dispatch (cloud-only)
 - AI: free providers only, automatic failover
 - Storage: Google Drive (gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT})
-- Strategy: FULL CLOUD pipeline. Termux = control only. Legacy local ENGINE/ migrated to cloud (M5) then deleted locally AFTER cloud parity proven (M5.8->M5.9)
+- Strategy: FULL CLOUD pipeline. No Termux dependency. Legacy local ENGINE/ migrated to cloud (M5) then deleted locally AFTER cloud parity proven (M5.8->M5.9)
 
 ## Rules (non-negotiable)
 1. No rebuild of working components (Whisper cloud, HARP parser)
-2. Heavy processing = cloud, Termux = control only
+2. All processing and control are cloud-based; no Termux dependency
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
 5. No delete / commit / secret changes without explicit approval
@@ -75,8 +79,8 @@ Goal: Migrate ALL local pipeline logic to cloud workflows. Termux = control only
   - KEEP: scripts/autoclip_sync.sh (Termux control), output artifacts
 Done: Full cloud pipeline proven, local legacy deleted, Termux = control only.
 
-### M6 — Cloud Orchestration & Termux Control
-Goal: Termux = clean remote control, cloud = executor.
+### M6 — Cloud Orchestration & Remote Control (historical milestone)
+Goal at the time: local CLI remote control with cloud execution. This is historical; the current operating mode is cloud-only.
 - M6.1 Submission format: put file in INPUT/ — either video file, text file with online URL, or Google Drive shared link
   - Online URL (YouTube/TikTok/etc): needs yt-dlp in cloud
   - Google Drive shared link: needs URL parsing + rclone
