@@ -309,7 +309,7 @@ export default {
         }
         if (body.action === "run_tests" &&
             (Object.keys(p).some((key) => key !== "suite") ||
-             !["all", "router", "harp", "pipeline", "cli", "bridge"].includes(p.suite))) {
+             !["all", "router", "harp", "pipeline", "cli", "bridge", "agent"].includes(p.suite))) {
           return json({ ok: false, error: "invalid_run_tests_payload" }, 400);
         }
       }
