@@ -21,7 +21,7 @@ class Statement {
   run() { return this.db.prepare(this.sql).run(...this.values); }
 }
 
-async function setup(t) {
+async function setup(t, options = {}) {
   const sqlite = new DatabaseSync(":memory:");
   t.after(() => sqlite.close());
 
@@ -30,6 +30,7 @@ async function setup(t) {
     "0002_allow_process_action.sql",
     "0003_create_diagnostic_reports.sql",
     "0004_add_task_recovery.sql",
+    "0005_unique_process_job_id.sql",
   ]) {
     sqlite.exec(await readFile(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
   }
@@ -38,6 +39,7 @@ async function setup(t) {
     DB: {
       prepare: (sql) => new Statement(sqlite, sql),
       async batch(statements) {
+        if (options.beforeBatch) await options.beforeBatch();
         sqlite.exec("BEGIN IMMEDIATE");
         try {
           const results = statements.map((statement) => statement.run());
@@ -69,6 +71,75 @@ async function setup(t) {
 
   return { sqlite, call };
 }
+
+test("process job IDs remain unique after task completion", async (t) => {
+  const { sqlite, call } = await setup(t);
+  const first = await call("/v1/tasks", {
+    action: "process",
+    payload: { video: "source.mp4", job_id: "stable-job-001" },
+  });
+  assert.equal(first.status, 201);
+
+  sqlite.prepare(
+    "UPDATE tasks SET status = 'succeeded' WHERE id = ?"
+  ).run(first.body.task.id);
+
+  const duplicate = await call("/v1/tasks", {
+    action: "process",
+    payload: { video: "another-source.mp4", job_id: "stable-job-001" },
+  });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.error, "duplicate_process_job_id");
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS total FROM tasks WHERE action = 'process'").get().total,
+    1,
+  );
+});
+
+test("process tasks without an explicit job ID remain independently enqueueable", async (t) => {
+  const { sqlite, call } = await setup(t);
+  const payload = { video: "source.mp4" };
+  const first = await call("/v1/tasks", { action: "process", payload });
+  const second = await call("/v1/tasks", { action: "process", payload });
+  assert.equal(first.status, 201);
+  assert.equal(second.status, 201);
+  assert.notEqual(first.body.task.id, second.body.task.id);
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS total FROM tasks WHERE action = 'process'").get().total,
+    2,
+  );
+});
+
+test("legacy running task without a lease is recovered instead of stuck forever", async (t) => {
+  const { sqlite, call } = await setup(t);
+  const created = await call("/v1/tasks", { action: "list", payload: {} });
+  assert.equal(created.status, 201);
+  const id = created.body.task.id;
+
+  sqlite.prepare(`
+    UPDATE tasks SET status = 'running', attempt_count = 0,
+      lease_owner = NULL, lease_token = NULL, lease_until = NULL,
+      heartbeat_at = NULL WHERE id = ?
+  `).run(id);
+
+  const poll = await call("/v1/agent/poll", { agent_id: "recovery-agent" });
+  assert.equal(poll.status, 200);
+  assert.equal(poll.body.task, null);
+
+  const row = sqlite.prepare(
+    "SELECT status, lease_token, lease_until, next_retry_at FROM tasks WHERE id = ?"
+  ).get(id);
+  assert.equal(row.status, "queued");
+  assert.equal(row.lease_token, null);
+  assert.equal(row.lease_until, null);
+  assert.ok(Date.parse(row.next_retry_at) > Date.now());
+
+  const events = sqlite.prepare(
+    "SELECT event FROM task_recovery_logs WHERE task_id = ?"
+  ).all(id).map((item) => item.event);
+  assert.ok(events.includes("lease_expired"));
+  assert.ok(events.includes("retry_scheduled"));
+});
 
 test("claim requires a valid agent identity and returns a fencing token", async (t) => {
   const { call } = await setup(t);
@@ -361,6 +432,50 @@ test("retry lifecycle respects backoff and increments attempts exactly once", as
   assert.equal(counts.retry_scheduled, 1);
 });
 
+
+test("concurrent recovery attempts only record and apply one lease expiry", async (t) => {
+  let arrivals = 0;
+  let releaseBarrier;
+  const barrier = new Promise((resolve) => { releaseBarrier = resolve; });
+  const { sqlite, call } = await setup(t, {
+    beforeBatch: async () => {
+      arrivals += 1;
+      if (arrivals === 2) releaseBarrier();
+      await barrier;
+    },
+  });
+
+  await call("/v1/tasks", { action: "list", payload: {} });
+  const claimed = await call("/v1/agent/poll", { agent_id: "recovery-race-owner" });
+  const task = claimed.body.task;
+  assert.ok(task?.lease_token);
+
+  sqlite.prepare("UPDATE tasks SET lease_until = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1000).toISOString(), task.id);
+
+  const responses = await Promise.all([
+    call("/v1/agent/poll", { agent_id: "recovery-race-A" }),
+    call("/v1/agent/poll", { agent_id: "recovery-race-B" }),
+  ]);
+
+  assert.deepEqual(responses.map((response) => response.status), [200, 200]);
+  assert.deepEqual(responses.map((response) => response.body.task), [null, null]);
+
+  const row = sqlite.prepare(
+    "SELECT status, attempt_count, lease_token, next_retry_at FROM tasks WHERE id = ?"
+  ).get(task.id);
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempt_count, 1);
+  assert.equal(row.lease_token, null);
+  assert.ok(Date.parse(row.next_retry_at) > Date.now());
+
+  const events = sqlite.prepare(
+    "SELECT event, COUNT(*) AS total FROM task_recovery_logs WHERE task_id = ? GROUP BY event"
+  ).all(task.id);
+  const counts = Object.fromEntries(events.map((item) => [item.event, item.total]));
+  assert.equal(counts.lease_expired, 1);
+  assert.equal(counts.retry_scheduled, 1);
+});
 
 test("concurrent agents cannot claim the same task", async (t) => {
   const { sqlite, call } = await setup(t);

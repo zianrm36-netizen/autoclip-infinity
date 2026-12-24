@@ -1,0 +1,71 @@
+name: Workflow Quality and Security Audit
+
+on:
+  push:
+    branches:
+      - main
+      - recovery-engine-staging
+      - cloud-agent-integration-staging
+    paths:
+      - ".github/workflows/**"
+      - ".github/actionlint.yaml"
+  pull_request:
+    branches:
+      - main
+      - recovery-engine-staging
+      - cloud-agent-integration-staging
+    paths:
+      - ".github/workflows/**"
+      - ".github/actionlint.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  actionlint:
+    name: Validate workflow syntax and expressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: "1.25.0"
+          cache: false
+
+      - name: Install pinned actionlint
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+      - name: Run actionlint
+        run: '"$(go env GOPATH)/bin/actionlint" -color'
+
+  zizmor:
+    name: Audit workflow security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install pinned zizmor
+        run: |
+          python -m pip install --disable-pip-version-check --no-cache-dir zizmor==1.31.1
+
+      - name: Run zizmor on all workflow files
+        run: zizmor --format=github .github/workflows

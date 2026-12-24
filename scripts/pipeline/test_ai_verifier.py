@@ -96,16 +96,33 @@ class TestParseResponse(unittest.TestCase):
         with self.assertRaises(ValueError):
             V.parse_response('{"other": []}')
 
-    def test_skips_entries_without_index(self):
+    def test_missing_index_raises(self):
         text = '{"results":[{"verified":true,"confidence":8},{"index":1,"verified":true,"confidence":8,"reason":"ok"}]}'
-        parsed = V.parse_response(text)
-        self.assertEqual(len(parsed), 1)
-        self.assertIn(1, parsed)
+        with self.assertRaisesRegex(ValueError, "invalid index"):
+            V.parse_response(text)
 
-    def test_invalid_confidence_defaults_to_zero(self):
-        text = '{"results":[{"index":0,"verified":true,"confidence":"not_a_number","reason":"ok"}]}'
-        parsed = V.parse_response(text)
-        self.assertEqual(parsed[0]["confidence"], 0)
+    def test_non_boolean_verified_raises(self):
+        for value in ('"false"', '"true"', '0', '1', 'null'):
+            text = '{"results":[{"index":0,"verified":' + value + ',"confidence":8,"reason":"ok"}]}'
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "boolean"):
+                V.parse_response(text)
+
+    def test_confidence_must_be_integer_in_range(self):
+        for value in ('"8"', '8.5', '-1', '11', 'true', 'null'):
+            text = '{"results":[{"index":0,"verified":true,"confidence":' + value + ',"reason":"ok"}]}'
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                V.parse_response(text)
+
+    def test_duplicate_indices_raise(self):
+        text = '{"results":[{"index":0,"verified":true,"confidence":8},{"index":0,"verified":false,"confidence":9}]}'
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            V.parse_response(text)
+
+    def test_negative_and_boolean_indices_raise(self):
+        for value in ('-1', 'true', '"0"', '1.0'):
+            text = '{"results":[{"index":' + value + ',"verified":true,"confidence":8}]}'
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "index"):
+                V.parse_response(text)
 
 
 class FakeState:
@@ -174,15 +191,25 @@ class TestVerifyCandidates(unittest.TestCase):
         self.assertEqual(result["candidates_after"], 2)
         self.assertEqual(len(result["rejected_candidates"]), 1)
 
-    def test_missing_index_in_response(self):
+    def test_missing_index_in_response_uses_complete_safe_fallback(self):
         cands = [mk_cand() for _ in range(3)]
         content = '{"results":[{"index":0,"verified":true,"confidence":9,"reason":"ok"}]}'
         r = FakeRouter(response=FakeResponse(ok=True, content=content))
         result = V.verify_candidates(cands, r)
-        self.assertEqual(result["candidates_after"], 1)
-        self.assertEqual(len(result["rejected_candidates"]), 2)
-        missing = [x for x in result["rejected_candidates"] if x["ai_reason"] == "missing_in_ai_response"]
-        self.assertEqual(len(missing), 2)
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("incomplete_response", result["fallback_reason"])
+        self.assertEqual(result["candidates_before"], 3)
+        self.assertEqual(result["candidates_after"], 3)
+        self.assertEqual(len(result["verified_candidates"]), 3)
+        self.assertEqual(result["rejected_candidates"], [])
+        self.assertTrue(all(not item["ai_verified"] for item in result["verified_candidates"]))
+
+    def test_out_of_order_complete_response_is_accepted(self):
+        cands = [mk_cand() for _ in range(2)]
+        content = '{"results":[{"index":1,"verified":true,"confidence":8,"reason":"ok"},{"index":0,"verified":true,"confidence":9,"reason":"ok"}]}'
+        result = V.verify_candidates(cands, FakeRouter(response=FakeResponse(content=content)))
+        self.assertTrue(result["ai_verified"])
+        self.assertEqual(result["candidates_after"], 2)
 
     def test_router_error_fallback(self):
         cands = [mk_cand(), mk_cand("PAYOFF")]
@@ -221,6 +248,20 @@ class TestVerifyCandidates(unittest.TestCase):
         self.assertFalse(result["ai_verified"])
         self.assertIn("no valid entries", result["fallback_reason"])
 
+    def test_out_of_range_index_uses_safe_fallback(self):
+        cands = [mk_cand()]
+        content = '{"results":[{"index":3,"verified":true,"confidence":10,"reason":"ok"}]}'
+        result = V.verify_candidates(cands, FakeRouter(response=FakeResponse(content=content)))
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("index out of range", result["fallback_reason"])
+        self.assertEqual(result["candidates_after"], 1)
+        self.assertFalse(result["verified_candidates"][0]["ai_verified"])
+
+    def test_invalid_min_confidence_raises(self):
+        for value in (-1, 11, 7.5, True, "7"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                V.verify_candidates([mk_cand()], FakeRouter(), min_confidence=value)
+
     def test_custom_threshold(self):
         cands = [mk_cand()]
         content = '{"results":[{"index":0,"verified":true,"confidence":8,"reason":"ok"}]}'
@@ -240,6 +281,24 @@ class TestVerifyCandidates(unittest.TestCase):
         r = FakeRouter(response=FakeResponse(ok=True, content=content), states=states)
         result = V.verify_candidates(cands, r)
         self.assertEqual(result["ai_provider_used"], "groq")
+
+
+class TestVerificationLogging(unittest.TestCase):
+    def test_parse_error_does_not_log_raw_model_response(self):
+        import contextlib
+        import io
+
+        secret_text = "PRIVATE_TRANSCRIPT_SENTINEL_7391"
+        router = FakeRouter(response=FakeResponse(
+            ok=True, content=f"invalid response containing {secret_text}"
+        ))
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            result = V.verify_candidates([mk_cand()], router)
+        self.assertFalse(result["ai_verified"])
+        self.assertIn("parse_error", result["fallback_reason"])
+        self.assertNotIn(secret_text, stderr.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
 
 
 class TestIntegrationWithRouter(unittest.TestCase):

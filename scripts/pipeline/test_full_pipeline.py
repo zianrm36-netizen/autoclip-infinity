@@ -73,6 +73,24 @@ class TestValidateInputs(unittest.TestCase):
             self.assertFalse(ok)
             self.assertIn("video not found", err)
 
+    def test_video_directory_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            video_dir = td_p / "video.mp4"
+            video_dir.mkdir()
+            ok, err = FP.validate_inputs(video_dir, make_srt(td_p))
+            self.assertFalse(ok)
+            self.assertIn("video not found", err)
+
+    def test_empty_video_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            empty_video = td_p / "empty.mp4"
+            empty_video.touch()
+            ok, err = FP.validate_inputs(empty_video, make_srt(td_p))
+            self.assertFalse(ok)
+            self.assertIn("video file is empty", err)
+
     def test_srt_missing(self):
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
@@ -87,7 +105,9 @@ class TestBuildStoryReport(unittest.TestCase):
         cands = [{"category": "HOOK", "rule_score": 35}]
         seqs = [{"stages": {}, "completed_stages": [], "sequence_complete": False}]
         report = FP.build_story_report(segs, cands, seqs, "test.srt")
-        self.assertEqual(report["analyzer_version"], "3.2")
+        self.assertEqual(report["analyzer_version"], "3.3")
+        self.assertEqual(report["quality_gate"]["status"], "applied")
+        self.assertEqual(report["quality_gate"]["accepted"], 1)
         self.assertEqual(report["source"], "test.srt")
         self.assertEqual(report["segment_count"], 1)
         self.assertEqual(report["candidate_count"], 1)
@@ -95,6 +115,65 @@ class TestBuildStoryReport(unittest.TestCase):
         self.assertIn("category_summary", report)
         self.assertEqual(report["category_summary"]["HOOK"], 1)
         self.assertEqual(report["category_summary"]["PAYOFF"], 0)
+
+
+class TestPipelineOptionValidation(unittest.TestCase):
+    def test_invalid_max_clips_rejected_before_output_creation(self):
+        for value in (0, -1, True, 1.5, "3"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "must-not-exist"
+                with self.assertRaisesRegex(ValueError, "max_clips"):
+                    FP.run_pipeline("video.mp4", "transcript.srt", out, max_clips=value)
+                self.assertFalse(out.exists())
+
+    def test_invalid_min_confidence_rejected_even_without_router(self):
+        for value in (-1, 11, 7.5, True, "7"):
+            with self.subTest(value=value), tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "must-not-exist"
+                with self.assertRaisesRegex(ValueError, "min_confidence"):
+                    FP.run_pipeline("video.mp4", "transcript.srt", out, min_confidence=value)
+                self.assertFalse(out.exists())
+
+    def test_valid_options_allow_no_router_fallback(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            with patch.object(FP, "render_all", return_value=_fake_render([True])):
+                report = FP.run_pipeline(
+                    make_video(root), make_srt(root), root / "out",
+                    max_clips=3, min_confidence=8,
+                )
+            self.assertEqual(report["status"], "completed")
+            self.assertEqual(report["min_confidence"], 8)
+
+
+class TestHarpCheckpointReuse(unittest.TestCase):
+    def test_same_checkpoint_directory_reuses_without_overwrite_error(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            video = make_video(root)
+            srt = make_srt(root)
+            checkpoint_dir = root / "checkpoints"
+            identity = {
+                "task_id": "task-1",
+                "source_sha256": "a" * 64,
+            }
+            with patch.object(FP, "render_all", return_value=_fake_render([True])):
+                first = FP.run_pipeline(
+                    video, srt, root / "out-first",
+                    job_id="CHECKPOINT-REUSE-001",
+                    checkpoint_dir=checkpoint_dir,
+                    checkpoint_identity=identity,
+                )
+                second = FP.run_pipeline(
+                    video, srt, root / "out-second",
+                    job_id="CHECKPOINT-REUSE-001",
+                    checkpoint_dir=checkpoint_dir,
+                    checkpoint_identity=identity,
+                )
+            self.assertEqual(first["status"], "completed")
+            self.assertEqual(second["status"], "completed")
+            self.assertTrue(second["harp_checkpoint_restored"])
+            self.assertTrue((checkpoint_dir / "harp_analysis.json").is_file())
 
 
 class TestRunPipelineEarlyFailures(unittest.TestCase):
@@ -185,13 +264,14 @@ class TestRunPipelineFlow(unittest.TestCase):
             srt = make_srt(td_p)
             out = td_p / "out"
             with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
-                 patch.object(FP, "render_all", return_value=_fake_render([True, True])):
+                 patch.object(FP, "render_all", return_value=_fake_render([True, True])) as render_mock:
                 report = FP.run_pipeline(video, srt, out, router=object(), job_id="TEST-001")
             self.assertEqual(report["status"], "completed")
             self.assertEqual(report["counts"]["clips_rendered"], 2)
             self.assertEqual(report["counts"]["clips_failed"], 0)
             self.assertTrue(report["ai_verified"])
             self.assertEqual(report["ai_provider_used"], "groq")
+            self.assertEqual(render_mock.call_args.kwargs["subtitle_segments"], FP.parse_srt(srt))
             self.assertTrue((out / "story_candidates.json").exists())
             self.assertTrue((out / "verified_candidates.json").exists())
             self.assertTrue((out / "pipeline_report.json").exists())

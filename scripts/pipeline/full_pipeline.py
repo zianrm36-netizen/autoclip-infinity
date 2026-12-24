@@ -1,6 +1,7 @@
 """Full pipeline orchestrator — SRT -> Story Analyzer -> AI Verify -> Render."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import time
@@ -17,6 +18,7 @@ if str(HARP_V3_DIR) not in sys.path:
     sys.path.insert(0, str(HARP_V3_DIR))
 
 from srt_parser import parse_srt  # noqa: E402
+from quality_gate import validate_candidates  # noqa: E402
 from story_analyzer import (  # noqa: E402
     HARP_RULES,
     analyze_segments,
@@ -25,15 +27,20 @@ from story_analyzer import (  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
 
-ANALYZER_VERSION = "3.2"
+ANALYZER_VERSION = "3.3"
 DEFAULT_JOB_ID = "PIPELINE-001"
 
 
 def validate_inputs(video_path: Path, srt_path: Path) -> tuple[bool, str]:
     """Validate required inputs exist."""
-    if not video_path.exists():
-        return False, f"video not found: {video_path}"
-    if not srt_path.exists():
+    if not video_path.is_file():
+        return False, f"video not found or not a regular file: {video_path}"
+    try:
+        if video_path.stat().st_size <= 0:
+            return False, f"video file is empty: {video_path}"
+    except OSError as exc:
+        return False, f"cannot inspect video file: {type(exc).__name__}: {exc}"
+    if not srt_path.is_file():
         return False, f"transcript SRT not found: {srt_path}"
     return True, ""
 
@@ -43,8 +50,10 @@ def build_story_report(
     candidates: list[dict[str, Any]],
     sequences: list[dict[str, Any]],
     source_name: str,
+    rejected_candidates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build story analyzer report (mirrors story_analyzer.main() output)."""
+    rejected_candidates = rejected_candidates or []
     summary = {
         category: sum(1 for c in candidates if c["category"] == category)
         for category in HARP_RULES
@@ -54,6 +63,14 @@ def build_story_report(
         "source": source_name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
+        "quality_gate": {
+            "status": "applied",
+            "accepted": len(candidates),
+            "rejected": len(rejected_candidates),
+            "max_candidate_duration_seconds": 90,
+            "max_same_category_overlap_ratio": 0.30,
+        },
+        "rejected_candidates": rejected_candidates,
         "sequence_count": len(sequences),
         "method": (
             "Indonesian contextual lexical heuristics, "
@@ -85,11 +102,23 @@ def run_pipeline(
     job_id: str = DEFAULT_JOB_ID,
     max_clips: int = 5,
     min_confidence: int = 7,
+    checkpoint_dir: Path | str | None = None,
+    checkpoint_restore_dir: Path | str | None = None,
+    checkpoint_identity: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run full pipeline: analyze -> verify (optional) -> render.
 
     Returns pipeline report dict (also written to output_dir/pipeline_report.json).
     """
+    if isinstance(max_clips, bool) or not isinstance(max_clips, int) or max_clips <= 0:
+        raise ValueError("max_clips must be a positive integer")
+    if (
+        isinstance(min_confidence, bool)
+        or not isinstance(min_confidence, int)
+        or not 0 <= min_confidence <= 10
+    ):
+        raise ValueError("min_confidence must be an integer between 0 and 10")
+
     started_ts = time.time()
     started_at = datetime.now(timezone.utc).isoformat()
 
@@ -138,19 +167,88 @@ def run_pipeline(
 
     report["counts"]["segments"] = len(segments)
 
-    # 3. Story analyze
-    try:
-        candidates = analyze_segments(segments)
-        sequences = build_story_sequences(candidates)
-    except Exception as exc:
-        report["status"] = "failed"
-        report["errors"].append(f"story_analyze_error: {type(exc).__name__}: {exc}")
-        _write_report(output_dir, report, started_ts)
-        return report
+    # 3. Story analyze (reuse only an identity- and checksum-matched HARP cache).
+    cached_harp = None
+    harp_checkpoint_path = None
+    if checkpoint_dir is not None and checkpoint_identity is not None:
+        from scripts.pipeline.stage_checkpoint import load_harp_checkpoint
+        harp_checkpoint_path = Path(checkpoint_dir) / "harp_analysis.json"
+        restore_harp_path = (
+            Path(checkpoint_restore_dir) / "harp_analysis.json"
+            if checkpoint_restore_dir is not None
+            else harp_checkpoint_path
+        )
+        transcript_sha256 = hashlib.sha256(
+            transcript_srt_path.read_bytes()
+        ).hexdigest()
+        cached_harp = load_harp_checkpoint(
+            restore_harp_path,
+            task_id=checkpoint_identity["task_id"],
+            job_id=job_id,
+            source_sha256=checkpoint_identity["source_sha256"],
+            transcript_sha256=transcript_sha256,
+            analyzer_version=ANALYZER_VERSION,
+        )
 
-    story_report = build_story_report(
-        segments, candidates, sequences, transcript_srt_path.name
-    )
+    if cached_harp is not None:
+        candidates, rejected_candidates = validate_candidates(
+            cached_harp["candidates"], max(segment["end"] for segment in segments)
+        )
+        sequences = build_story_sequences(candidates)
+        story_report = build_story_report(
+            segments, candidates, sequences, transcript_srt_path.name, rejected_candidates
+        )
+        report["harp_checkpoint_restored"] = True
+        if (
+            harp_checkpoint_path is not None
+            and checkpoint_identity is not None
+            and restore_harp_path.resolve() != harp_checkpoint_path.resolve()
+        ):
+            # Copy a restored artifact into this run's checkpoint directory only
+            # when source and destination differ. Re-saving to the same path
+            # would correctly fail because checkpoint writes never overwrite.
+            from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
+            save_harp_checkpoint(
+                harp_checkpoint_path,
+                cached_harp,
+                task_id=checkpoint_identity["task_id"],
+                job_id=job_id,
+                source_sha256=checkpoint_identity["source_sha256"],
+                transcript_sha256=transcript_sha256,
+                analyzer_version=ANALYZER_VERSION,
+            )
+    else:
+        try:
+            candidates = analyze_segments(segments)
+            candidates, rejected_candidates = validate_candidates(
+                candidates, max(segment["end"] for segment in segments)
+            )
+            sequences = build_story_sequences(candidates)
+        except Exception as exc:
+            report["status"] = "failed"
+            report["errors"].append(f"story_analyze_error: {type(exc).__name__}: {exc}")
+            _write_report(output_dir, report, started_ts)
+            return report
+
+        story_report = build_story_report(
+            segments, candidates, sequences, transcript_srt_path.name, rejected_candidates
+        )
+        report["harp_checkpoint_restored"] = False
+        if harp_checkpoint_path is not None and checkpoint_identity is not None:
+            from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
+            save_harp_checkpoint(
+                harp_checkpoint_path,
+                {
+                    "candidates": candidates,
+                    "sequences": sequences,
+                    "story_report": story_report,
+                },
+                task_id=checkpoint_identity["task_id"],
+                job_id=job_id,
+                source_sha256=checkpoint_identity["source_sha256"],
+                transcript_sha256=transcript_sha256,
+                analyzer_version=ANALYZER_VERSION,
+            )
     story_path = output_dir / "story_candidates.json"
     story_path.write_text(
         json.dumps(story_report, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -224,6 +322,7 @@ def run_pipeline(
             candidates_for_render,
             clips_dir,
             max_clips=max_clips,
+            subtitle_segments=segments,
         )
     except Exception as exc:
         report["status"] = "failed"

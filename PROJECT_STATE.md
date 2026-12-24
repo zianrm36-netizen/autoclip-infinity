@@ -1,3 +1,84 @@
+# AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
+
+> **Operating-model clarification (2026-12-23):** The historical milestone notes below may mention Termux, Android paths, or local device setup. Those entries record past work only; they are not current instructions. Normal AUTOCLIP operation is cloud-only and must not depend on Termux or any process running on the user's phone. Optional CLI compatibility may remain for supported computers.
+
+## Latest verified staging state — 2026-12-24
+
+- PR [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34) merged with integration hardening. PR [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43) merged with CI path-filter corrections and status documentation. Current staging head: `67701e2d46c79c27c67c0829349cbbd040b19427`.
+- PR #43 validation: Pipeline Tests [run #51424614906](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51424614906) **PASS**; Workflow Quality/Security [run #51424614957](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51424614957) **PASS**, including Zizmor and Actionlint.
+- Staging branch validation before PR #43: Pipeline Tests [run #51423064446](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423064446) **PASS**; Bridge Tests [run #51423064658](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423064658) **PASS**; Workflow Quality/Security [run #51423064468](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423064468) **PASS**.
+- Drive inventory workflow [run #51423048260](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51423048260) **PASS**. It authenticated to the dedicated Drive root and found `tikmate.app_7713142697971797268.mp4` (14,459,004 bytes) in INPUT. This check was read-only; no source or output file was changed.
+- Current staging code includes HARP v3.3 deterministic quality gate, FFprobe source-media preflight, transcription checkpoint validation, Bridge retry/lease safeguards, read-only dashboard/API, generic consent-gated E2E, and corrected CI path filters.
+- Generic staging E2E is manual-dispatch only and requires `confirm_processing=true` and `confirm_drive_upload=true`. The user approved processing the named MP4 and uploading its results to the dedicated Drive OUTPUT, but the workflow has not yet been dispatched and no clips have been generated.
+- Staging Worker deployment, Cloudflare Access routing, and remote D1 migration remain unverified. No production deployment is authorized.
+- Keep Drive access limited to the dedicated account's `AUTOCLIP_INFINITY` root. Preserve INPUT and existing final OUTPUT. Do not introduce Termux or Android runtime dependencies.
+
+> The dated status snapshots and milestone history below are historical records. This latest section supersedes older statements about PR #34 being open or unmerged.
+
+**Status date:** 2026-12-23  
+**Latest verified functional staging code:** `5259d4d9807056cfdb8693e5fa71fb0bdbcf7821` (Cloud Runner, Bridge Tests, Pipeline Tests, workflow syntax, and workflow security checks passed)  
+**Latest branch head:** `1f79e02130e1296394ca649510d50c1d07e29070` (documentation-only README refresh; no new CI checks were reported for this commit)
+
+## Verified CI and workflow-audit status
+- AUTOCLIP Pipeline Tests run [#51252730647](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51252730647) on the latest validated code/workflow commit: **PASS**. This includes AI Router (43 tests), HARP Story Analyzer (26), pipeline/verifier/renderer (73), Termux CLI (36), and Cloud Runner/QC (43).
+- New Cloud Runner local-output QC validates expected MP4 count, non-empty files, ffprobe metadata, a video stream, positive dimensions, and finite positive duration before any Drive upload. Regression tests cover valid clips, missing/extra clips, empty files, malformed metadata, missing video streams, invalid dimensions/durations, and invalid expected counts.
+- AI Verifier now rejects non-boolean `verified` values, non-integer/out-of-range confidence, negative/boolean/duplicate indices, out-of-range candidate indices, and invalid confidence thresholds. Malformed AI responses take the existing explicitly labeled heuristic fallback path; fallback candidates remain marked `ai_verified: false`.
+- Workflow Quality & Security run [#51252730865](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51252730865): **PASS**. Both Actionlint and Zizmor jobs started and completed successfully. This supersedes the earlier zero-job audit failures; their original startup cause remains unconfirmed.
+- The audit workflow is present on both the default branch and staging. Manual dispatch is no longer blocked by the previously documented missing-default-branch-file condition. The connected GitHub tools still do not expose a workflow-dispatch action.
+- Latest comparison against PR base `recovery-engine-staging`: staging is 191 commits ahead and 0 behind (verified 2026-12-23).
+- PR [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) remains Draft / Open / Not merged.
+- No Worker/D1 deployment, migration, queue enqueue, real video processing, or Google Drive changes were performed during this work.
+- The full-pipeline workflow now requires explicit `confirm_processing=true`; Google Drive output writes separately require `confirm_drive_upload=true`. It validates the exact source filename and job ID, refuses existing OUTPUT job directories, preserves an Actions artifact before optional Drive upload, checks Drive free space with a 256 MiB reserve, and rejects unsuccessful pipeline terminal states before upload. Workflow Quality & Security (Actionlint + Zizmor) passed on this functional change in run [#51294216707](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51294216707).
+- Removed `.github/workflows/cloud-job.yml`, a placeholder that only generated synthetic success. The CLI default remains `cloud-full-pipeline.yml`.
+- Latest CI on `cb5dabe4514c7c3a564b2b973e5fd39ee4b4ae09`: Cloud Runner [#51295396473](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51295396473), Pipeline Tests [#51295398083](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51295398083), Bridge Tests [#51295401755](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51295401755), and Workflow Quality & Security [#51295401808](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51295401808) all **PASS**.
+- Hardened the full-pipeline OUTPUT collision check and serialized manual full-pipeline runs (`cancel-in-progress: false`); regression tests cover exact folder matching and run serialization.
+- Removed five unused/obsolete items after dependency review: `cloud-clip-engine.yml` (legacy three-test-clip path), `cloud-transcription.yml` (frozen duplicate of full pipeline), `cloud-test.yml` plus `provider_scanner.py` (endpoint-only pings, not actual compute-provider health), and `trigger-smoke.yml` (no-op trigger echo). Active pipeline, Bridge, test, security, diagnostic, and guarded deployment workflows were retained.
+- Updated README workflow inventory to 14 workflows. No GitHub account-level App installation or permission was changed.
+- Termux CLI now targets `cloud-agent-integration-staging`, requires three explicit flags (`--confirm-source-upload`, `--confirm-processing`, `--confirm-drive-upload`) before any side effect, and passes the two workflow consent inputs. It refuses to overwrite an existing Drive INPUT filename and uses rclone `--immutable` as a race-condition backstop; an unreadable destination listing fails closed.
+- CLI regression tests cover missing consent, workflow inputs, strict job-ID validation, existing INPUT files, and failed destination preflight. Pipeline Tests push run [#51296628050](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51296628050) **PASS** on exact commit `e39bd0a8bee5ddce36972eb2a230301029e5c981`; Bridge Tests [#51296633328](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51296633328) and Workflow Quality & Security [#51296633153](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51296633153) also **PASS**. The matching PR Pipeline run was still completing at the time of this update.
+- The staging D1 deployment workflow now inspects the remote schema before migrations and validates it again afterward. No remote D1 query, migration, or deployment was executed as part of this code change.
+- Latest PR head `704a79aae65d7f26726c38e9cdb8e547d56093d4` passed Pipeline Tests in run [#51294340842](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51294340842) and Bridge Tests in run [#51294340904](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51294340904). CodeRabbit was skipped because the PR base is not the repository default branch; no independent CodeRabbit review is available.
+- Production readiness is NOT CLAIMED.
+
+## Current safety controls
+- Staging E2E queue preflight fails closed when the task-list endpoint reaches its 100-item visibility cap.
+- Task snapshot validation rejects malformed snapshots, active queued/running tasks, and missing or unknown statuses; only `queued`, `running`, `succeeded`, and `failed` are accepted as known Worker statuses.
+- Staging D1 inventory selection fails closed on unsuccessful/malformed responses, a full 100-item page, duplicate target names, or missing UUIDs. A confirmed absent database is the only case that permits creation.
+- Staging setup documentation now points to the hardcoded Worker URL in both relevant workflows rather than a nonexistent Actions variable.
+- No E2E task has been enqueued.
+
+**Active branch:** `cloud-agent-integration-staging`  
+**Last confirmed Bridge CI safety commit:** `e44bd9681b32914244be133d2bd12551c6948f96`  
+**PR:** [#18](https://github.com/zianrm36-netizen/autoclip-infinity/pull/18) — Draft / Open / Not merged  
+**Production readiness:** NOT CLAIMED
+
+## Current verified facts
+
+- The v1.0.0 release notes and historical component roadmap below describe the earlier baseline; they do not mean the new Bridge/Cloud Runner integration is deployed or production-ready.
+- Bridge recovery concurrency regression test was added in commit `446062e359eaaf9eb9e02931049d6f7f4c9dba73`; both push run [#51197748943](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51197748943) and PR run [#51197758584](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51197758584) passed.
+- Renderer selection now validates `max_clips` and `min_gap_seconds`, and skips malformed/non-finite candidates. Regression tests cover invalid limits and malformed values. These changes are in commits `b396c154e4a22da35cb0dc110512a28c54741506` and `5df00d0bc1d6c837c02b08692e94809eadeb9fe0`.
+- Dedicated Pipeline Tests workflow was added in commit `64ab6ce1de8ca419f45e0f66c017908e4a18a140`. Its PR run [#51198239300](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51198239300) completed PASS, including AI Router, HARP Story Analyzer, pipeline/verifier/renderer, and Termux CLI suites. Its push run [#51198228157](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51198228157) was still running at the time of this update.
+- Bridge Tests PR run [#51198239307](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51198239307) was still running at the time of this update. Do not mark it passed until its final conclusion is success.
+- The new pipeline CI makes the historical 169-test baseline repeatable in GitHub Actions. Only the current PR pipeline run is confirmed PASS here; do not generalize to all CI until the remaining runs finish.
+
+## Deployment and data safety
+
+- No staging Worker deployment or D1 migration has been performed in this update.
+- No production Worker, production D1, repository secrets, or account settings were changed.
+- No queue task was claimed, no new video was processed, and no Google Drive files were changed.
+- Google Drive INPUT and final OUTPUT must be preserved. No automatic cleanup of source or final deliverables.
+- Phone-side Termux is not part of the supported operating model and must never be required for normal use. Preserve optional CLI/legacy code only when useful, but do not depend on Android shell, local Python, local rclone, or a phone-side agent.
+- Staging deployment remains blocked on an explicit GitHub Actions workflow dispatch. The current GitHub connection can inspect runs and modify repository files but does not expose workflow dispatch. If login or interactive authorization is required, request it from the user; never request passwords or OTPs in chat.
+
+## Next safe steps
+
+1. Continue isolated tests for renderer, HARP, output integrity, cloud retry/recovery, and workflow contracts without claiming a real task.
+2. Keep normal operations on GitHub Actions + Google Drive; never require Termux or manual commands on the user's phone.
+3. Keep Bridge queue execution staging-only and disabled by default until the Worker/D1 deployment and staging health checks are explicitly approved and verified.
+4. Request explicit approval before any Worker/D1 deployment, migration, queue claim, real video processing, or Drive write; never run against production during staging validation.
+
+---
+
 # AUTOCLIP INFINITY — PROJECT STATE
 
 **Last Updated:** 2026-12-20
@@ -8,22 +89,22 @@
 - Repository: zianrm36-netizen/autoclip-infinity
 - Local (Termux): ~/autoclip-infinity
 - Branch: main (synced with origin/main)
-- Google Drive: gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT}
+- Google Drive: gdrive:/{INPUT,OUTPUT}
 - Sync script: scripts/autoclip_sync.sh
 
 ## Component Status
 | Component | Location | Status | Notes |
 |---|---|---|---|
-| Cloud Whisper L-v3-Turbo | .github/workflows/cloud-transcription.yml | WORKING | FROZEN |
+| Cloud Whisper L-v3-Turbo | .github/workflows/cloud-full-pipeline.yml | WORKING | Integrated into canonical pipeline |
 | HARP parser | scripts/harp/analyzer.py | WORKING | FROZEN, UNTRACKED |
 | Story Analyzer v3.1 | scripts/harp_v3/story_analyzer.py | NEEDS FIX | UNTRACKED, backup exists |
 | SRT parser | scripts/harp_v3/srt_parser.py | PRESENT | UNTRACKED |
 | AI Router | infinity_core.py (stub) | NOT BUILT | skeleton only, no failover |
-| Provider scanner | provider_scanner.py | PRESENT | connectivity check only |
-| Cloud clip engine | .github/workflows/cloud-clip-engine.yml | WORKING | |
+| Provider scanner | provider_scanner.py | REMOVED | Endpoint-only checks did not measure provider inference health |
+| Cloud clip engine | .github/workflows/cloud-clip-engine.yml | REMOVED | Superseded by HARP + full pipeline |
 | Cloud drive test | .github/workflows/cloud-drive-test.yml | WORKING | |
-| Cloud job worker | .github/workflows/cloud-job.yml | WORKING | |
-| Cloud test | .github/workflows/cloud-test.yml | WORKING | calls provider_scanner |
+| Cloud job worker | .github/workflows/cloud-job.yml | REMOVED | Synthetic-success placeholder |
+| Cloud test | .github/workflows/cloud-test.yml | REMOVED | Endpoint-only scanner wrapper |
 | FFmpeg test | .github/workflows/ffmpeg-test.yml | WORKING | |
 
 ## Known Gaps / Issues
@@ -456,3 +537,24 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Drift: sync script only syncs INPUT & OUTPUT
 - Anomaly: local weird file 'autoclip.pypython autoclip.py' (identical to autoclip.py) — untouched
 - Anomaly: local CLIP_ENGINE_004 (underscore) vs Drive CLIP-ENGINE-004 (dash)
+
+
+## Cloud-only operation — no Termux on phone required (2026-12-23)
+
+- Clarified the supported operating path: upload the source to Google Drive `AUTOCLIP_INFINITY/INPUT`, then run the guarded `AUTOCLIP INFINITY FULL PIPELINE` workflow from GitHub Actions.
+- Normal cloud operation does not require Termux, an Android shell, a phone-side background process, local Python, or a local rclone installation.
+- `scripts/autoclip_cli.py` and its tests remain as optional convenience tooling for users who prefer a command-line controller on a supported computer. They are not a prerequisite for cloud processing.
+- Updated README and ARCHITECTURE to describe this cloud-first operating path and separate processing approval from Drive-upload approval.
+- Restored CI coverage for the optional CLI after confirming that “no Termux on the phone” does not mean deleting or disabling useful optional tooling. The CLI test suite remains triggered when its code changes.
+- The cloud queue runner remains a separate staging integration; it is not yet deployed or production-ready. No queue task was claimed, no real video was processed, and no Google Drive files were changed during this documentation/CI work.
+- CI for commit `bc0ede611d7df9175402c9bc16379b7bf46e6da9` was still in progress at the time of this note; do not mark it passed until the final run conclusion is successful.
+
+
+## Cloud runner validation update (2026-12-23)
+
+- Fixed the Cloud Runner workflow bootstrap order: install `rclone` on the ephemeral GitHub-hosted runner before validating the `gdrive:` remote configuration, and do both before the optional queue-claim step.
+- Added workflow-contract tests proving the rclone install precedes Drive configuration, and Drive configuration precedes any task claim; the task claim remains manual, staging-only, and gated by `run_queue=true`.
+- Corrected a test assertion to match the actual fail-closed shell guard.
+- GitHub Actions run `51301263523` (AUTOCLIP Cloud Runner) completed successfully. Its validation step passed. Queue polling, Drive setup, and real processing were intentionally skipped because this was a push validation run, not an approved manual queue run.
+- GitHub Actions run `51301263519` (AUTOCLIP Pipeline Tests) was still in progress at the time of this update; do not mark it passed until its final conclusion is successful.
+- No task was claimed, no real video was processed, no Drive files were read or changed, and no deployment or merge occurred.

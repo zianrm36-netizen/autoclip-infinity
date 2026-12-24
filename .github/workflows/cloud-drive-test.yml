@@ -32,13 +32,14 @@ jobs:
           printf '%s' "$RCLONE_CONFIG_CONTENT" \
             > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
+          python scripts/verify_drive_root.py
           rclone listremotes
 
       - name: Find and Download Source Video
         run: |
           set -euo pipefail
 
-          REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
+          REMOTE="gdrive:INPUT"
 
           SOURCE_FILE="$(
             rclone lsf "$REMOTE" --files-only |
@@ -99,7 +100,7 @@ jobs:
           PY
 
       - name: Upload Analysis Report
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: autoclip-drive-test-result
           path: reports/

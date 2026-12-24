@@ -1,80 +1,83 @@
 # AUTOCLIP INFINITY
 
-Automated video clipping pipeline — cloud-first, Termux-controlled, free-AI only.
+Automated video clipping pipeline — cloud-operated, no Termux-on-phone dependency, free-AI only.
 
-**Version:** v1.0 (release candidate)
-**Status:** Production ready — 169 tests passing, 3 AI providers live
+**Release baseline:** v1.0.0 (historical release baseline; see current integration status below)
+**Current staging status (2026-12-24):** PRs [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34) and [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43) are merged into `cloud-agent-integration-staging`. The staging branch includes HARP v3.3 quality validation, FFprobe source-media preflight, Bridge retry/lease safeguards, read-only dashboard API, and corrected CI path filters. **Production readiness is not claimed.**
+**Staging branch head:** `67701e2d46c79c27c67c0829349cbbd040b19427`.
+**Latest verified checks:** Pipeline Tests, Bridge Tests, Workflow Security Audit, and Actionlint have passed on the recent staging integration sequence. Drive INPUT inventory found `tikmate.app_7713142697971797268.mp4` (14,459,004 bytes) using a read-only preflight. Real-video E2E has not yet been dispatched; staging deployment, Cloudflare Access routing, and remote D1 migration remain unverified.
+**Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
-**Current state:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
 **Runbook:** [RUNBOOK.md](RUNBOOK.md)
 
+Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on the current staging branch and its associated pull requests as the integration gate. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
+
 ## What It Does
 
-Send a video via Termux CLI → cloud GitHub Actions runs the full pipeline → clips land in Google Drive.
+Upload a source video to Google Drive `INPUT`, then start the cloud workflow from GitHub Actions (or use the optional CLI from any supported computer). GitHub Actions runs the full pipeline and stores approved results in Google Drive.
 
 Pipeline stages (all in cloud):
 1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
-2. **Story Analyzer v3.2** — heuristic candidate detection (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
+2. **Story Analyzer v3.3 + Quality Gate** — heuristic candidate detection (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
 3. **AI Verifier** — batch verify candidates via free AI providers with failover (Groq → Gemini → OpenRouter)
 4. **Renderer** — ffmpeg clip cuts (720x1280 vertical, H.264 + AAC)
 5. **Output** — uploads to Drive `OUTPUT/{job_id}/PIPELINE/`
 
-## Quick Start (Termux)
+## Quick Start (Cloud — no Termux required)
 
-    # 1. Submit a video (upload + trigger cloud workflow)
-    python3 scripts/autoclip_cli.py submit ~/storage/shared/AUTOCLIP/INPUT/video.mov
+1. Upload the source video to Google Drive: `AUTOCLIP_INFINITY/INPUT/`.
+2. Open the repository on GitHub and select **Actions → AUTOCLIP INFINITY FULL PIPELINE**.
+3. Choose **Run workflow**, enter the exact source filename and a unique job ID.
+4. Explicitly enable `confirm_processing` to approve downloading and processing the real video.
+5. Enable `confirm_drive_upload` only if you also approve writing the generated output to `AUTOCLIP_INFINITY/OUTPUT/{job_id}/`.
+6. Start the workflow and follow its run logs. Results are also preserved as a GitHub Actions artifact.
 
-    # 2. Check status (local record + recent GitHub runs)
-    python3 scripts/autoclip_cli.py status
+The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the source exists, refuses an existing output job directory, and checks available Drive space before upload.
 
-    # 3. Fetch results when done
-    python3 scripts/autoclip_cli.py fetch <job_id>
+### Optional local CLI (not required)
 
-    # 4. List all local jobs
-    python3 scripts/autoclip_cli.py list
+`scripts/autoclip_cli.py` remains available for users who prefer a command-line controller on a supported computer. It is optional; the cloud workflow can be started directly from GitHub Actions without installing Termux or running commands on an Android phone. Its tests remain in CI.
 
 ## Prerequisites
 
-**Termux (local):**
-- Python 3.11+, git, rclone, ffmpeg
-- `.env` with API keys:
-  - `GROQ_API_KEY` (required for AI verify)
-  - `GEMINI_API_KEY` (optional, failover)
-  - `OPENROUTER_API_KEY` (optional, failover)
-  - `GITHUB_TOKEN` (required — GitHub PAT with `workflow` scope for CLI trigger)
-- rclone configured for Drive (`gdrive:` remote)
-
 **Cloud (GitHub Actions):**
-- Repo secrets: `RCLONE_CONFIG_CONTENT` (existing) + `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` (AI verify — workflow falls back to heuristic-only if missing)
+- Repository secrets: `RCLONE_CONFIG_CONTENT` for Google Drive access.
+- `GROQ_API_KEY`, `GEMINI_API_KEY`, and `OPENROUTER_API_KEY` are optional AI verification providers; the pipeline can fall back to heuristic-only mode if unavailable.
+- Access to the repository's Actions tab and permission to run the workflow.
+
+**Source storage:**
+- The selected source video must already exist in `AUTOCLIP_INFINITY/INPUT/` on the configured Google Drive remote.
+- No Termux installation, Android shell, local Python environment, or phone-side background process is required for the cloud workflow.
 
 ## Architecture
 
-    +------------------+     +----------------------+     +-----------------------+
-    |  Termux (local)  | --> |  Google Drive        | --> |  GitHub Actions       |
-    |  CLI + control   |     |  AUTOCLIP_INFINITY/  |     |  (cloud heavy)        |
-    |  no heavy proc.  |     |  INPUT / OUTPUT      |     |  Whisper + ffmpeg     |
-    +------------------+     +----------------------+     +-----------------------+
-                                                                  |
-                                                                  v
-                                                          +-----------------------+
-                                                          |  AI Router (failover) |
-                                                          |  Groq -> Gemini ->    |
-                                                          |  OpenRouter           |
-                                                          +-----------------------+
+    +----------------------+     +----------------------+     +-----------------------+
+    |  GitHub Actions UI   | --> |  Google Drive        | --> |  GitHub Actions       |
+    |  Manual cloud trigger|     |  AUTOCLIP_INFINITY/  |     |  (cloud processing)   |
+    |  no phone agent      |     |  INPUT / OUTPUT      |     |  Whisper + HARP +     |
+    +----------------------+     +----------------------+     |  AI verify + ffmpeg   |
+                                                               +-----------------------+
+                                                                          |
+                                                                          v
+                                                               +-----------------------+
+                                                               |  Approved output      |
+                                                               |  Drive OUTPUT +       |
+                                                               |  Actions artifact     |
+                                                               +-----------------------+
 
 ## Directory Structure
 
     autoclip-infinity/
-    |-- .github/workflows/        Cloud workflows (8 total, workflow_dispatch only)
+    |-- .github/workflows/        Cloud, CI, and staging automation (14 workflows)
     |   |-- cloud-full-pipeline.yml       MAIN: Whisper -> analyze -> verify -> render
-    |   |-- cloud-transcription.yml       Whisper-only (frozen)
     |   |-- cloud-router-health.yml       AI provider health check
-    |   |-- cloud-clip-engine.yml         Test clip engine (3x30s)
     |   |-- cloud-drive-test.yml          Drive connectivity test
-    |   |-- cloud-job.yml                 Generic worker
-    |   |-- cloud-test.yml                Sanity + provider scanner
-    |   `-- ffmpeg-test.yml               FFmpeg sanity
+    |   |-- cloud-agent-runner.yml         Staging queue runner (manual opt-in)
+    |   |-- ffmpeg-test.yml               FFmpeg sanity
+    |   |-- pipeline-tests.yml            Core pipeline and CLI tests
+    |   |-- bridge-tests.yml              Bridge/recovery tests
+    |   `-- workflow-quality-security.yml  Actionlint + Zizmor audit
     |-- router/                  AI Router package (failover, circuit breaker)
     |   |-- core.py              AIClipRouter + route_call + backoff
     |   |-- state.py             ProviderState (HEALTHY/DEGRADED/OPEN/DISABLED)
@@ -85,10 +88,10 @@ Pipeline stages (all in cloud):
     |   |-- adapters/            Groq, Gemini, OpenRouter + MockAdapter + registry
     |   `-- tests/               43 tests
     |-- scripts/
-    |   |-- autoclip_cli.py      Termux CLI (submit/status/fetch/list)
+    |   |-- autoclip_cli.py      Optional local CLI (not needed for cloud operation)
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
-    |   |-- autoclip_sync.sh     rclone INPUT/OUTPUT sync
+    |   |-- autoclip_sync.sh     Optional local rclone sync helper (not required)
     |   |-- harp_v3/             Story Analyzer v3.2 + tests + fixtures
     |   `-- pipeline/            Cloud pipeline modules (renderer, ai_verifier, full_pipeline)
     |-- legacy/engine/           Archived legacy ENGINE scripts (8 files + README)
@@ -97,22 +100,24 @@ Pipeline stages (all in cloud):
     |-- PROJECT_STATE.md         Current milestone + audit findings + closure summaries
     |-- ARCHITECTURE.md          Detailed architecture doc
     |-- RUNBOOK.md               Operations guide
-    |-- requirements.txt         Termux deps (requests)
+    |-- requirements.txt         Optional local CLI deps (requests)
     |-- requirements-cloud.txt   Cloud deps (faster-whisper, av, requests)
     `-- .env.example             API key template (actual .env gitignored)
+
+The former `cloud-job.yml` placeholder, frozen duplicate `cloud-transcription.yml`, legacy `cloud-clip-engine.yml`, endpoint-only `cloud-test.yml`/`provider_scanner.py`, and no-op `trigger-smoke.yml` were removed after checking that the supported pipeline, tests, and queue runner do not depend on them. The supported CLI submits to `cloud-full-pipeline.yml`; the Bridge queue worker is isolated in `cloud-agent-runner.yml`.
 
 ## Component Status
 
 | Component | Location | Status |
 |---|---|---|
-| Whisper Large-v3-Turbo | .github/workflows/cloud-transcription.yml | WORKING (frozen) |
+| Whisper Large-v3-Turbo | .github/workflows/cloud-full-pipeline.yml | WORKING (integrated) |
 | Story Analyzer v3.2 (HARP) | scripts/harp_v3/story_analyzer.py | WORKING (26 tests) |
 | AI Router (failover) | router/ | WORKING (43 tests) |
 | Cloud renderer (ffmpeg) | scripts/pipeline/renderer.py | WORKING (20 tests) |
 | AI verifier (batch) | scripts/pipeline/ai_verifier.py | WORKING (28 tests) |
 | Pipeline orchestrator | scripts/pipeline/full_pipeline.py | WORKING (17 tests) |
 | Unified workflow | .github/workflows/cloud-full-pipeline.yml | WORKING (11 steps) |
-| Termux CLI | scripts/autoclip_cli.py | WORKING (35 tests) |
+| Optional local CLI | scripts/autoclip_cli.py | AVAILABLE (not required for cloud operation) |
 | Legacy ENGINE | legacy/engine/ | ARCHIVED (deleted from local, kept in repo) |
 
 ## Testing
@@ -138,8 +143,8 @@ Live smoke tests (require `.env` keys):
 
 ## Rules (non-negotiable)
 
-1. No rebuild of working components (Whisper cloud, HARP visual, cloud-clip-engine)
-2. Heavy processing = cloud. Termux = control only.
+1. No rebuild of working components (Whisper cloud, HARP visual)
+2. All heavy processing and normal operation = cloud. A local CLI is optional, never required.
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
 5. No delete / commit / secret changes without explicit approval
@@ -156,14 +161,14 @@ Full detail: [MASTER_PLAN.md](MASTER_PLAN.md)
 - M3  AI Router — Failover & Observability — CLOSED
 - M4  Story Analyzer v3.2 Stabilization — CLOSED
 - M5  Full Cloud Migration — CLOSED (legacy deleted)
-- M6  Cloud Orchestration & Termux CLI — CLOSED
+- M6  Cloud Orchestration & Optional Local CLI — CLOSED
 - M7  End-to-End Testing — CLOSED (169 tests, real AI verified)
 - M8  Production Hardening & Handoff — CURRENT (docs + release)
 
 ## Known Gaps / Backlog (post-v1.0)
 
 - YouTube/TikTok URL support (yt-dlp) — deferred to v1.1
-- Cloud workflow real execution — needs GitHub Secrets (GROQ/GEMINI/OPENROUTER_API_KEY) + GITHUB_TOKEN for CLI
+- Cloud workflow real execution — needs GitHub Secrets (`RCLONE_CONFIG_CONTENT`; optional AI provider keys); run directly from GitHub Actions
 - Subtitle burn-in — currently clips are raw ffmpeg cut (no burned-in subtitle). Legacy renderer had it, removed for v1.0 simplicity
 - Visual scene detector (scripts/harp/analyzer.py) — present in repo but not wired to pipeline (text-based v3.2 sufficient for v1.0)
 - Monitoring & alerting — GitHub Actions notifications / log aggregation deferred to v1.1

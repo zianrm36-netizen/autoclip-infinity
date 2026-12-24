@@ -8,6 +8,75 @@ sys.path.insert(0, str(Path(__file__).parent))
 import bridge_agent as Agent
 
 
+class TestBridgeEndpointConfiguration(unittest.TestCase):
+    def test_default_endpoint_is_production(self):
+        self.assertEqual(Agent.DEFAULT_BASE_URL, "https://autoclip-bridge.zianrm36.workers.dev")
+
+    def test_staging_endpoint_is_explicitly_allowed(self):
+        with patch.object(
+            Agent, "BASE_URL",
+            "https://autoclip-bridge-staging.zianrm36.workers.dev",
+        ):
+            self.assertEqual(
+                Agent.bridge_base_url(),
+                "https://autoclip-bridge-staging.zianrm36.workers.dev",
+            )
+
+    def test_untrusted_or_non_https_endpoint_is_rejected(self):
+        for value in (
+            "http://autoclip-bridge-staging.zianrm36.workers.dev",
+            "https://attacker.example",
+            "https://autoclip-bridge-staging.zianrm36.workers.dev.evil.example",
+        ):
+            with self.subTest(value=value), patch.object(Agent, "BASE_URL", value):
+                with self.assertRaisesRegex(Agent.FatalAgentError, "approved"):
+                    Agent.bridge_base_url()
+
+
+class TestSubmitConsent(unittest.TestCase):
+    def test_legacy_submit_requires_all_three_explicit_consents(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            video = root / "source.mp4"
+            video.write_bytes(b"video")
+            with patch.object(Agent, "INPUT_DIR", root):
+                for missing in (
+                    "confirm_source_upload",
+                    "confirm_processing",
+                    "confirm_drive_upload",
+                ):
+                    payload = {
+                        "video": video.name,
+                        "confirm_source_upload": True,
+                        "confirm_processing": True,
+                        "confirm_drive_upload": True,
+                    }
+                    payload[missing] = False
+                    with self.subTest(missing=missing):
+                        with self.assertRaisesRegex(ValueError, "explicit.*consent"):
+                            Agent.build_command({"action": "submit", "payload": payload})
+
+    def test_legacy_submit_passes_only_explicitly_approved_flags(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            video = root / "source.mp4"
+            video.write_bytes(b"video")
+            payload = {
+                "video": video.name,
+                "confirm_source_upload": True,
+                "confirm_processing": True,
+                "confirm_drive_upload": True,
+            }
+            with patch.object(Agent, "INPUT_DIR", root):
+                command = Agent.build_command({"action": "submit", "payload": payload})
+        self.assertEqual(command[:2], ["submit", str(video)])
+        self.assertEqual(command[2:], [
+            "--confirm-source-upload",
+            "--confirm-processing",
+            "--confirm-drive-upload",
+        ])
+
+
 class TestAgentIdentity(unittest.TestCase):
     def test_identity_persists(self):
         with tempfile.TemporaryDirectory() as td:

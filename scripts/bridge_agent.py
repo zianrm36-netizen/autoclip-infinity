@@ -15,7 +15,21 @@ import uuid
 import urllib.error
 import urllib.request
 
-BASE_URL = "https://autoclip-bridge.zianrm36.workers.dev"
+DEFAULT_BASE_URL = "https://autoclip-bridge.zianrm36.workers.dev"
+ALLOWED_BASE_URLS = {
+    DEFAULT_BASE_URL,
+    "https://autoclip-bridge-staging.zianrm36.workers.dev",
+}
+BASE_URL = os.environ.get("BRIDGE_BASE_URL", DEFAULT_BASE_URL).strip().rstrip("/")
+
+
+def bridge_base_url():
+    """Allow only the known production or isolated staging Bridge endpoints."""
+    if BASE_URL not in ALLOWED_BASE_URLS:
+        raise FatalAgentError(
+            "BRIDGE_BASE_URL must match an approved AUTOCLIP Bridge endpoint"
+        )
+    return BASE_URL
 SECRET_FILE = pathlib.Path.home() / ".bridge_shared_secret"
 AGENT_ID_FILE = pathlib.Path.home() / ".autoclip_agent_id"
 LOG_DIR = pathlib.Path.home() / ".autoclip_agent_logs"
@@ -92,7 +106,7 @@ def request(method, path, body=None):
 
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(
-        BASE_URL + path,
+        bridge_base_url() + path,
         data=data,
         headers={
             "Authorization": "Bearer " + secret,
@@ -130,12 +144,32 @@ def build_command(task):
         raise ValueError("Invalid task payload")
 
     if action == "submit":
-        if set(payload) - {"video", "job_id", "language"}:
+        allowed = {
+            "video", "job_id", "language",
+            "confirm_source_upload", "confirm_processing",
+            "confirm_drive_upload",
+        }
+        if set(payload) - allowed:
             raise ValueError("Unsupported submit parameter")
+        required_consents = (
+            "confirm_source_upload",
+            "confirm_processing",
+            "confirm_drive_upload",
+        )
+        if any(payload.get(key) is not True for key in required_consents):
+            raise ValueError(
+                "Submit task requires explicit source-upload, processing, "
+                "and Drive-output consent"
+            )
         video = inside(payload.get("video", ""), INPUT_DIR)
         if not video.is_file():
             raise ValueError("Video file does not exist in AUTOCLIP/INPUT")
-        args = ["submit", str(video)]
+        args = [
+            "submit", str(video),
+            "--confirm-source-upload",
+            "--confirm-processing",
+            "--confirm-drive-upload",
+        ]
         if payload.get("job_id"):
             args += ["--job-id", str(payload["job_id"])]
         if payload.get("language"):

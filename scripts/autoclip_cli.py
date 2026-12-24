@@ -15,7 +15,7 @@ import requests
 
 DEFAULT_REPO = "zianrm36-netizen/autoclip-infinity"
 DEFAULT_WORKFLOW = "cloud-full-pipeline.yml"
-DEFAULT_REF = "main"
+DEFAULT_REF = "cloud-agent-integration-staging"
 DEFAULT_LANGUAGE = "id"
 DRIVE_REMOTE = "gdrive:AUTOCLIP_INFINITY"
 JOBS_FILE = Path.home() / ".autoclip_jobs.json"
@@ -178,12 +178,31 @@ def github_list_runs(
 
 
 def rclone_upload(local_path: Path, drive_target: str) -> tuple[bool, str]:
-    """Upload local file to Drive target. Returns (ok, message)."""
+    """Upload only to a verified-empty Drive destination; never overwrite."""
     if not local_path.exists():
         return False, f"local file not found: {local_path}"
+    target = str(drive_target).rstrip("/")
+    if "/" not in target:
+        return False, "Drive destination must include an explicit parent folder"
+    parent, filename = target.rsplit("/", 1)
+    if not parent or not filename:
+        return False, "invalid Drive destination; refusing upload"
+    try:
+        listing = subprocess.run(
+            ["rclone", "lsf", parent, "--files-only"],
+            capture_output=True, text=True, timeout=60,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "Drive destination preflight timeout; refusing upload"
+    except FileNotFoundError:
+        return False, "rclone not found in PATH"
+    if listing.returncode != 0:
+        return False, (listing.stderr or "Drive destination preflight failed; refusing upload")[:300]
+    if filename in listing.stdout.splitlines():
+        return False, f"Drive destination already exists: {target}; refusing to overwrite"
     try:
         result = subprocess.run(
-            ["rclone", "copyto", str(local_path), drive_target],
+            ["rclone", "copyto", "--immutable", str(local_path), target],
             capture_output=True, text=True, timeout=300,
         )
     except subprocess.TimeoutExpired:
@@ -213,9 +232,9 @@ def rclone_download(drive_source: str, local_dir: Path) -> tuple[bool, str]:
 
 
 def _validate_job_id(job_id: str) -> bool:
-    """Validate job_id chars (must match workflow SAFE_ID regex)."""
+    """Match the full-pipeline workflow's bounded, path-safe job ID rule."""
     import re
-    return bool(re.match(r"^[A-Za-z0-9._-]+$", job_id))
+    return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id))
 
 
 def _generate_job_id() -> str:
@@ -224,6 +243,16 @@ def _generate_job_id() -> str:
 
 
 def cmd_submit(args) -> int:
+    if getattr(args, "confirm_source_upload", False) is not True:
+        print("ERROR: source upload not approved; pass --confirm-source-upload.")
+        return 1
+    if getattr(args, "confirm_processing", False) is not True:
+        print("ERROR: video processing not approved; pass --confirm-processing.")
+        return 1
+    if getattr(args, "confirm_drive_upload", False) is not True:
+        print("ERROR: Drive OUTPUT upload not approved; pass --confirm-drive-upload.")
+        return 1
+
     video_path = Path(args.video).expanduser().resolve()
     if not video_path.exists():
         print(f"ERROR: video not found: {video_path}")
@@ -248,6 +277,8 @@ def cmd_submit(args) -> int:
         "job_id": job_id,
         "video_file": video_path.name,
         "language": args.language,
+        "confirm_processing": "true",
+        "confirm_drive_upload": "true",
     }
     ok, err = github_trigger_workflow(
         cfg["github_token"], cfg["github_repo"], DEFAULT_WORKFLOW, DEFAULT_REF, inputs,
@@ -356,6 +387,18 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("video", help="Path to local video file")
     sp.add_argument("--job-id", help="Custom job ID (default: AUTO-YYYYMMDD-HHMMSS)")
     sp.add_argument("--language", default=DEFAULT_LANGUAGE, help="Whisper language (default: id)")
+    sp.add_argument(
+        "--confirm-source-upload", action="store_true",
+        help="Explicitly allow uploading the source video to Google Drive INPUT",
+    )
+    sp.add_argument(
+        "--confirm-processing", action="store_true",
+        help="Explicitly allow cloud video processing",
+    )
+    sp.add_argument(
+        "--confirm-drive-upload", action="store_true",
+        help="Explicitly allow generated results to be written to Google Drive OUTPUT",
+    )
     sp.set_defaults(func=cmd_submit)
 
     st = sub.add_parser("status", help="Check job status + recent GitHub runs")

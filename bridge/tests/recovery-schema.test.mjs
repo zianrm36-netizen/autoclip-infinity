@@ -13,6 +13,7 @@ async function createDatabase() {
     "0002_allow_process_action.sql",
     "0003_create_diagnostic_reports.sql",
     "0004_add_task_recovery.sql",
+    "0005_unique_process_job_id.sql",
   ]) {
     db.exec(await readFile(new URL(`../migrations/${file}`, import.meta.url), "utf8"));
   }
@@ -112,4 +113,32 @@ test("recovery schema rejects invalid retry limits and unknown events", async (t
       ) VALUES (?, ?, ?, ?)
     `).run("bad-log", "task-1", "unknown_event", "now");
   });
+});
+
+test("process job IDs are unique without blocking unrelated tasks", async (t) => {
+  const db = await createDatabase();
+  t.after(() => db.close());
+
+  const insert = db.prepare(`
+    INSERT INTO tasks (id, action, payload_json, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  const now = "2026-01-01T00:00:00.000Z";
+
+  insert.run("process-1", "process", JSON.stringify({ job_id: "job-shared" }), now, now);
+  assert.throws(() => {
+    insert.run("process-2", "process", JSON.stringify({ job_id: "job-shared" }), now, now);
+  }, /UNIQUE constraint failed/);
+
+  // A matching job_id on a non-process action is outside the partial index.
+  insert.run("status-1", "status", JSON.stringify({ job_id: "job-shared" }), now, now);
+
+  // Tasks without an explicit job_id retain their task-ID fallback behavior.
+  insert.run("process-no-job-1", "process", "{}", now, now);
+  insert.run("process-no-job-2", "process", "{}", now, now);
+
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM tasks").get().count,
+    4
+  );
 });
