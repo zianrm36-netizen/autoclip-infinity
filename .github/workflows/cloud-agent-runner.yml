@@ -7,6 +7,8 @@ on:
     paths:
       - "scripts/cloud_runner.py"
       - "scripts/test_cloud_runner.py"
+      - "scripts/verify_drive_root.py"
+      - "scripts/test_verify_drive_root.py"
       - "scripts/pipeline/full_pipeline.py"
       - "scripts/pipeline/stage_checkpoint.py"
       - "scripts/transcription_checkpoint.py"
@@ -62,8 +64,8 @@ jobs:
         run: |
           set -euo pipefail
           {
-            python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py
-            python -m unittest scripts.test_cloud_runner -v
+            python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py scripts/verify_drive_root.py scripts/test_verify_drive_root.py
+            python -m unittest scripts.test_verify_drive_root scripts.test_cloud_runner -v
           } 2>&1 | tee cloud-runner-work/reports/validation.log
           # Includes Drive completion-manifest reconciliation and remote SHA-256 integrity tests.
 
