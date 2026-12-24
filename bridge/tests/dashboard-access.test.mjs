@@ -200,6 +200,65 @@ test("dashboard API remains read-only for POST, PUT, and DELETE", async (t) => {
   assert.equal(after, before, "read-only dashboard requests must not mutate task data");
 });
 
+test("Access-protected job lookup returns metadata for one exact process job_id", async (t) => {
+  const { sqlite, pair, env } = await setup(t);
+  const now = "2026-12-24T00:00:00.000Z";
+  sqlite.prepare(`
+    INSERT INTO tasks
+      (id, action, payload_json, status, created_at, updated_at, attempt_count, max_attempts)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    "task-job-lookup-01", "process",
+    JSON.stringify({ video: "private-source.mov", job_id: "JOB-2026-001", language: "id" }),
+    "running", now, now, 1, 3
+  );
+  const jwt = await token(pair, env);
+  const response = await worker.fetch(
+    request("/v1/dashboard/jobs/JOB-2026-001", jwt), env
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.job_id, "JOB-2026-001");
+  assert.deepEqual(body.task, {
+    id: "task-job-lookup-01", action: "process", status: "running",
+    created_at: now, updated_at: now, attempt_count: 1, max_attempts: 3,
+  });
+  assert.equal(JSON.stringify(body).includes("private-source.mov"), false);
+  assert.equal(JSON.stringify(body).includes("language"), false);
+});
+
+test("job lookup does not match task IDs, other actions, or malformed job IDs", async (t) => {
+  const { sqlite, pair, env } = await setup(t);
+  const now = "2026-12-24T00:00:00.000Z";
+  sqlite.prepare(`
+    INSERT INTO tasks (id, action, payload_json, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(
+    "task-id-is-not-job-id", "process",
+    JSON.stringify({ video: "input.mp4" }), "queued", now, now
+  );
+  sqlite.prepare(`
+    INSERT INTO tasks (id, action, payload_json, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(
+    "task-fetch-action", "fetch",
+    JSON.stringify({ job_id: "JOB-OTHER-002" }), "queued", now, now
+  );
+  const jwt = await token(pair, env);
+  const byTaskId = await worker.fetch(
+    request("/v1/dashboard/jobs/task-id-is-not-job-id", jwt), env
+  );
+  assert.equal(byTaskId.status, 404);
+  const wrongAction = await worker.fetch(
+    request("/v1/dashboard/jobs/JOB-OTHER-002", jwt), env
+  );
+  assert.equal(wrongAction.status, 404);
+  const malformed = await worker.fetch(
+    request("/v1/dashboard/jobs/../private", jwt), env
+  );
+  assert.equal(malformed.status, 400);
+});
+
 test("dashboard API rejects a correctly signed token from the wrong issuer", async (t) => {
   const { pair, env } = await setup(t);
   const jwt = await token(pair, env, { iss: "https://attacker.cloudflareaccess.com" });
