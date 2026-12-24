@@ -20,6 +20,10 @@ or Termux in production.
 - The Bridge shared secret is read from the local environment and is never
   printed. Do not paste it into chat, commit it, or put it in shell history.
 
+## Deployment note
+
+The Worker code and D1 schema change are staged only. Before using the agent, an authorized deployment must apply migration `0005_allow_ubuntu_agent_actions.sql` and deploy the matching Worker revision. Neither action is performed by this branch setup.
+
 ## Configuration
 
 Requires Python 3.10+ and an existing clone of this repository. Configure
