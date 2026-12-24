@@ -55,6 +55,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Run Ubuntu agent preflight
+        run: bash bridge/agent/preflight.sh
+
       - name: Check Worker syntax
         run: node --check bridge/src/worker.js
 
