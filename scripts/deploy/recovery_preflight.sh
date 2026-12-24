@@ -39,6 +39,7 @@ validate_recovery_schema() {
     d1_query "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks';" |
       jq -er '.result[0].results[0].sql // empty'
   )" || return 1
+  validate_task_action_constraint "$task_sql" || return 1
 
   log_sql="$(
     d1_query "SELECT sql FROM sqlite_master WHERE type='table' AND name='task_recovery_logs';" |
@@ -201,7 +202,8 @@ checks = re.findall(
     flags=re.IGNORECASE,
 )
 
-expected = {"submit", "status", "fetch", "list", "process"}
+legacy_actions = {"submit", "status", "fetch", "list", "process"}
+agent_actions = legacy_actions | {"agent_diagnostics", "repo_status", "run_tests"}
 
 if len(checks) != 1:
     raise SystemExit("Preflight failed: tasks action CHECK constraint is missing or ambiguous.")
@@ -211,8 +213,9 @@ if not re.fullmatch(r"\s*'[a-z_]+'\s*(?:,\s*'[a-z_]+'\s*)*", values):
     raise SystemExit("Preflight failed: tasks action CHECK constraint is malformed.")
 
 actions = re.findall(r"'([a-z_]+)'", values)
-if len(actions) != len(expected) or set(actions) != expected:
-    raise SystemExit("Preflight failed: tasks action CHECK constraint does not exactly match the supported actions.")
+actual = set(actions)
+if len(actions) != len(actual) or actual not in (legacy_actions, agent_actions):
+    raise SystemExit("Preflight failed: tasks action CHECK constraint does not exactly match a supported schema.")
 
 print("Task action constraint verified.")
 PYTHON
