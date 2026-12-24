@@ -39,10 +39,8 @@ HEARTBEAT_RETRY_DELAY_SECONDS = 5
 COMMAND_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_COMMAND_TIMEOUT_SECONDS", "900"))
 TRANSCRIBE_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_TRANSCRIBE_TIMEOUT_SECONDS", "3600"))
 PIPELINE_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_PIPELINE_TIMEOUT_SECONDS", "2400"))
-SUCCESS_PIPELINE_STATES = {
-    "completed", "completed_partial",
-    "completed_no_candidates", "completed_no_verified_candidates",
-}
+# Only a fully completed render is eligible for Drive publication or reuse.
+SUCCESS_PIPELINE_STATES = {"completed"}
 
 
 class LeaseLost(RuntimeError):
@@ -514,7 +512,7 @@ def require_successful_pipeline(report: dict) -> str:
     if not isinstance(report, dict):
         raise RuntimeError("Pipeline returned a malformed report")
     status = report.get("status", "failed")
-    if status not in {"completed", "completed_partial"}:
+    if status != "completed":
         raise RuntimeError(f"Pipeline ended with status: {status}")
     counts = report.get("counts")
     if not isinstance(counts, dict):
