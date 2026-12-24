@@ -41,6 +41,7 @@ def login(c):
  c["token"]=r["token"];c["username"]=r.get("user",{}).get("username",name);save_config(c);print(f"\nLogin berhasil. Halo, {c['username']}!\n")
 def bootstrap(c):
  configure(c);secret=getpass.getpass("Bootstrap secret (tidak disimpan): ");name=input("ID AUTOCLIP baru: ").strip();pw=getpass.getpass("Password baru (min. 12 karakter): ")
+ if len(pw)<12:raise RuntimeError("Password minimal 12 karakter.")
  headers={"X-Bootstrap-Secret":secret}
  challenge=request(c,"POST","/v1/auth/bootstrap/challenge",{"username":name},False,headers)
  derived=hashlib.pbkdf2_hmac("sha256",pw.encode("utf-8"),bytes.fromhex(challenge["salt"]),int(challenge["iterations"]),dklen=32).hex()
