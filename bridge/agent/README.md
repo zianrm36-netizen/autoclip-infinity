@@ -24,6 +24,16 @@ or Termux in production.
 
 The Worker code and D1 schema change are staged only. Before using the agent, an authorized deployment must apply migration `0005_allow_ubuntu_agent_actions.sql` and deploy the matching Worker revision. Neither action is performed by this branch setup.
 
+## Preflight
+
+From the repository root, run:
+
+```sh
+bash bridge/agent/preflight.sh
+```
+
+This checks Python, Node.js, Git, the staged migration and Worker files, then runs the local agent unit tests and Bridge tests. It does not contact the live Worker, access Drive, modify repository files, or process videos. Python 3.10+ and Node.js 22.5+ are required for the full test preflight; Node.js 24 is recommended to match CI.
+
 ## Configuration
 
 Requires Python 3.10+ and an existing clone of this repository. Configure
@@ -36,12 +46,26 @@ file with restrictive permissions if desired):
 - `AUTCLIP_AGENT_ID`: optional; must start with `ubuntu-dev-` (default
   `ubuntu-dev-01`).
 
+Set the secret interactively so it is not written into shell history:
+
+```sh
+export AUTCLIP_BRIDGE_URL="https://YOUR-WORKER.workers.dev"
+export AUTCLIP_REPO_PATH="$PWD"
+read -rsp "Bridge shared secret: " AUTCLIP_BRIDGE_SECRET
+export AUTCLIP_BRIDGE_SECRET
+echo
+```
+
+Do not paste the secret into chat, a command line, a synced file, or Git. After use, clear it with `unset AUTCLIP_BRIDGE_SECRET`.
+
 Run:
 
 ```sh
 python3 bridge/agent/agent.py --once
 python3 bridge/agent/agent.py
 ```
+
+The live agent can only connect after the matching Worker revision and D1 migration `0005_allow_ubuntu_agent_actions.sql` have been deployed with explicit approval. Do not attempt a live connection before that step.
 
 The one-shot mode checks connectivity and handles at most one task. The
 continuous mode polls every 15 seconds by default. It sends a lease heartbeat
