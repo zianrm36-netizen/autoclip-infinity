@@ -12,72 +12,119 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: autoclip-clip-engine-${{ inputs.job_id }}
+  cancel-in-progress: false
+
 jobs:
   clip-engine:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    env:
+      RCLONE_CLIENT_ID: ${{ secrets.RCLONE_CLIENT_ID }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
+      RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
       - name: Install FFmpeg and Rclone
         run: |
+          set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y ffmpeg rclone
 
-      - name: Configure Google Drive
-        env:
-          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+      - name: Configure protected Google Drive access
+        shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$HOME/.config/rclone"
-          chmod 700 "$HOME/.config/rclone"
-          printf '%s' "$RCLONE_CONFIG_CONTENT" \
-            > "$HOME/.config/rclone/rclone.conf"
-          chmod 600 "$HOME/.config/rclone/rclone.conf"
+          python - <<'PY'
+          import configparser
+          import json
+          import os
+          from pathlib import Path
+
+          names = ("RCLONE_CLIENT_ID", "RCLONE_CLIENT_SECRET", "RCLONE_REFRESH_TOKEN")
+          values = {name: os.environ.get(name, "").strip() for name in names}
+          missing = [name for name, value in values.items() if not value]
+          if missing:
+              raise SystemExit("Missing required repository secrets: " + ", ".join(missing))
+
+          token = {
+              "access_token": "EXPIRED_PLACEHOLDER",
+              "token_type": "Bearer",
+              "refresh_token": values["RCLONE_REFRESH_TOKEN"],
+              "expiry": "2000-01-01T00:00:00Z",
+          }
+          config = configparser.RawConfigParser(interpolation=None)
+          config["gdrive"] = {
+              "type": "drive",
+              "client_id": values["RCLONE_CLIENT_ID"],
+              "client_secret": values["RCLONE_CLIENT_SECRET"],
+              "scope": "drive",
+              "root_folder_id": "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8",
+              "token": json.dumps(token, separators=(",", ":")),
+          }
+          directory = Path.home() / ".config" / "rclone"
+          directory.mkdir(parents=True, exist_ok=True)
+          path = directory / "rclone.conf"
+          with path.open("w", encoding="utf-8") as handle:
+              config.write(handle)
+          path.chmod(0o600)
+          directory.chmod(0o700)
+
+          # Verify the saved configuration without printing credential values.
+          check = configparser.RawConfigParser(interpolation=None)
+          check.read(path, encoding="utf-8")
+          saved = json.loads(check.get("gdrive", "token"))
+          assert saved.get("refresh_token")
+          assert check.get("gdrive", "root_folder_id") == "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"
+          print("RCLONE_CONFIG_READY: dedicated AUTOCLIP_INFINITY root is configured.")
+          PY
           rclone listremotes
 
-      - name: Download Source Video
+      - name: Preflight Drive quota and INPUT (read-only)
+        shell: bash
         run: |
           set -euo pipefail
+          rclone about gdrive: --json
+          rclone lsjson gdrive:INPUT
+          echo "DRIVE_PREFLIGHT_PASSED"
 
-          REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
-
+      - name: Download Source Video
+        shell: bash
+        run: |
+          set -euo pipefail
+          REMOTE="gdrive:INPUT"
           SOURCE_FILE="$(
             rclone lsf "$REMOTE" --files-only |
-            grep -Ei '\.(mov|mp4|mkv|webm|m4v)$' |
+            grep -Ei '\\.(mov|mp4|mkv|webm|m4v)$' |
             head -n 1 || true
           )"
-
           if [ -z "$SOURCE_FILE" ]; then
-            echo "No supported video found."
+            echo "No supported video found in dedicated INPUT."
             exit 1
           fi
-
-          mkdir -p "$RUNNER_TEMP/autoclip/input"
-          mkdir -p clips reports
-
-          rclone copyto \
-            "$REMOTE/$SOURCE_FILE" \
-            "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
-
+          mkdir -p "$RUNNER_TEMP/autoclip/input" clips reports
+          rclone copyto "$REMOTE/$SOURCE_FILE" "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
           echo "SOURCE_FILE=$SOURCE_FILE" >> "$GITHUB_ENV"
 
       - name: Generate Three Test Clips
         env:
           JOB_ID: ${{ inputs.job_id }}
+        shell: bash
         run: |
           set -euo pipefail
-
           VIDEO="$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
-
           DURATION="$(
-            ffprobe -v error \
-              -show_entries format=duration \
-              -of default=noprint_wrappers=1:nokey=1 \
-              "$VIDEO"
+            ffprobe -v error -show_entries format=duration \
+              -of default=noprint_wrappers=1:nokey=1 "$VIDEO"
           )"
-
           echo "Source duration: $DURATION seconds"
-
           python - "$DURATION" <<'PY'
           import os
           import subprocess
@@ -86,46 +133,26 @@ jobs:
 
           duration = float(sys.argv[1])
           clip_length = 30
-
           if duration < clip_length:
               raise SystemExit("Source video is shorter than 30 seconds.")
 
           video = Path(os.environ["RUNNER_TEMP"]) / "autoclip" / "input" / os.environ["SOURCE_FILE"]
-
           Path("clips").mkdir(exist_ok=True)
-
-          starts = [
-              0,
-              int((duration - clip_length) / 2),
-              int(duration - clip_length)
-          ]
-
+          starts = [0, int((duration - clip_length) / 2), int(duration - clip_length)]
           for index, start in enumerate(starts, 1):
               output = f"clips/clip_{index:02d}.mp4"
               print(f"Creating {output} from {start}s", flush=True)
-
               subprocess.run([
-                  "ffmpeg", "-y",
-                  "-ss", str(start),
-                  "-i", str(video),
-                  "-t", str(clip_length),
-                  "-map", "0:v:0",
-                  "-map", "0:a?",
-                  "-c:v", "libx264",
-                  "-preset", "veryfast",
-                  "-crf", "23",
-                  "-pix_fmt", "yuv420p",
-                  "-c:a", "aac",
-                  "-b:a", "128k",
-                  "-movflags", "+faststart",
-                  output
+                  "ffmpeg", "-y", "-ss", str(start), "-i", str(video),
+                  "-t", str(clip_length), "-map", "0:v:0", "-map", "0:a?",
+                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                  "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
+                  "-movflags", "+faststart", output
               ], check=True)
           PY
-
           python - <<'PY'
           import json, os
           from datetime import datetime, timezone
-
           report = {
               "job_id": os.environ["JOB_ID"],
               "task": "three_test_clips",
@@ -136,33 +163,24 @@ jobs:
               "provider": "github_actions",
               "completed_at": datetime.now(timezone.utc).isoformat()
           }
-
-          with open("reports/job_result.json", "w") as f:
-              json.dump(report, f, indent=2)
+          with open("reports/job_result.json", "w", encoding="utf-8") as handle:
+              json.dump(report, handle, indent=2)
           PY
 
-      - name: Upload Clips to Google Drive
+      - name: Upload Clips to Dedicated OUTPUT
         env:
           JOB_ID: ${{ inputs.job_id }}
+        shell: bash
         run: |
           set -euo pipefail
-
-          SAFE_JOB_ID="$(
-            printf '%s' "$JOB_ID" |
-            tr -cd 'A-Za-z0-9._-'
-          )"
-
-          if [ -z "$SAFE_JOB_ID" ]; then
-            echo "Invalid job ID."
+          SAFE_JOB_ID="$(printf '%s' "$JOB_ID" | tr -cd 'A-Za-z0-9._-')"
+          if [ -z "$SAFE_JOB_ID" ] || [ "$SAFE_JOB_ID" != "$JOB_ID" ]; then
+            echo "Invalid job ID; use only letters, numbers, dot, underscore, and hyphen."
             exit 1
           fi
-
-          DEST="gdrive:AUTOCLIP_INFINITY/OUTPUT/$SAFE_JOB_ID"
-
+          DEST="gdrive:OUTPUT/$SAFE_JOB_ID"
           rclone copy clips "$DEST" --stats 10s
           rclone copy reports "$DEST/reports" --stats 10s
-
-          echo "Uploaded files:"
           rclone lsf "$DEST" --recursive
 
       - name: Save Processing Artifact
