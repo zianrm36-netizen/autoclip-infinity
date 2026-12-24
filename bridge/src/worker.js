@@ -292,7 +292,22 @@ export default {
       if (body === BODY_TOO_LARGE) {
         return json({ ok: false, error: "task_payload_too_large" }, 413);
       }
-      const allowed = ["submit", "status", "fetch", "list", "process"];
+      const allowed = ["submit", "status", "fetch", "list", "process", "agent_diagnostics", "repo_status", "run_tests"];
+      const agentActions = ["agent_diagnostics", "repo_status", "run_tests"];
+      if (agentActions.includes(body?.action)) {
+        const p = body.payload;
+        if (body.action === "agent_diagnostics" && Object.keys(p).length !== 0) {
+          return json({ ok: false, error: "invalid_agent_diagnostics_payload" }, 400);
+        }
+        if (body.action === "repo_status" && Object.keys(p).length !== 0) {
+          return json({ ok: false, error: "invalid_repo_status_payload" }, 400);
+        }
+        if (body.action === "run_tests" &&
+            (Object.keys(p).some((key) => key !== "suite") ||
+             !["all", "router", "harp", "pipeline", "cli", "bridge"].includes(p.suite))) {
+          return json({ ok: false, error: "invalid_run_tests_payload" }, 400);
+        }
+      }
       if (!body || !allowed.includes(body.action) ||
           typeof body.payload !== "object" || body.payload === null ||
           Array.isArray(body.payload)) {
