@@ -1484,7 +1484,7 @@ class DestinationPreflightOrderTests(unittest.TestCase):
         ).read_text(encoding="utf-8")
         triggers = workflow.split("permissions:", 1)[0]
         self.assertIn("workflow_dispatch:", triggers)
-        self.assertNotIn("\\n  push:", triggers)
+        self.assertNotIn("  push:", triggers)
         job = workflow.split("process-approved-source:", 1)[1].split("runs-on:", 1)[0]
         self.assertIn("inputs.confirm_processing == true", job)
         self.assertIn("inputs.confirm_drive_upload == true", job)
