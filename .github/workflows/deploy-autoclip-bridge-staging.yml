@@ -103,8 +103,8 @@ jobs:
           set -euo pipefail
           SUBDOMAIN="$(curl --silent --show-error --fail-with-body -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain" | jq -r '.result.subdomain // empty')"
           if [[ -z "$SUBDOMAIN" ]]; then
-            echo "Could not determine Workers subdomain; deployment completed but health URL needs manual verification."
-            exit 0
+            echo "Cannot verify staging health: Workers subdomain is unavailable." >&2
+            exit 1
           fi
           URL="https://autoclip-bridge-staging.${SUBDOMAIN}.workers.dev/health"
           curl --silent --show-error --fail "$URL" | tee /tmp/health.json
