@@ -35,7 +35,7 @@ async function handle(r,e){
   return json({ok:true,username:b.username},201);
  }
  if(m==="GET"&&p==="/v1/auth/challenge"){
-  if(!e.PASSWORD_PEPPER)return json({ok:false,error:"password_pepper_not_configured"},503);
+  if(typeof e.PASSWORD_PEPPER!=="string"||e.PASSWORD_PEPPER.length<32)return json({ok:false,error:"password_pepper_not_configured"},503);
   const name=u.searchParams.get("username")||"";if(!validId(name))return json({ok:false,error:"invalid_credentials"},401);
   const account=await e.DB.prepare("SELECT password_salt,password_iterations FROM terminal_users WHERE username=? COLLATE NOCASE AND disabled=0").bind(name).first();
   if(!account)return json({ok:false,error:"invalid_credentials"},401);
@@ -68,7 +68,7 @@ async function handle(r,e){
   if(!e.AI)return json({ok:false,error:"ai_not_configured"},503);
   const hist=await e.DB.prepare("SELECT role,content FROM terminal_chat_messages WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
   const messages=[{role:"system",content:"Kamu AUTOCLIP INFINITY AI Terminal. Jawab Bahasa Indonesia santai dan jujur. Saat ini hanya chat dan baca status. Jangan mengaku mengubah kode, menjalankan job, memproses video, atau mengakses Drive. Perintah tulis dan pemrosesan belum aktif. Jangan meminta password, token, atau API key."},...((hist.results||[]).reverse()),{role:"user",content:msg}];
-  const out=await e.AI.run(e.AI_MODEL||"@cf/zai-org/glm-4.7-flash",{messages,max_tokens:700}),reply=out?.response||"AI tidak mengembalikan jawaban.";
+  const out=await e.AI.run(e.AI_MODEL||"@cf/zai-org/glm-4.7-flash",{messages,max_completion_tokens:700}),reply=out?.response||"AI tidak mengembalikan jawaban.";
   await e.DB.prepare("INSERT INTO terminal_chat_messages(id,user_id,role,content,created_at) VALUES(?,?, 'user',?,?)").bind(crypto.randomUUID(),user.id,msg,now).run();
   await e.DB.prepare("INSERT INTO terminal_chat_messages(id,user_id,role,content,created_at) VALUES(?,?, 'assistant',?,?)").bind(crypto.randomUUID(),user.id,reply,now).run();return json({ok:true,reply});
  }
