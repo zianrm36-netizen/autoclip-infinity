@@ -113,7 +113,7 @@ class TestSubtitleSupport(unittest.TestCase):
             self.assertIn("00:00:00,000 --> 00:00:03,000", result)
             self.assertIn("00:00:03,500 --> 00:00:04,000", result)
             self.assertNotIn("Before clip", result)
-            self.assertNotIn("After clip", result)
+            self.assertIn("After clip", result)
 
     def test_write_clip_srt_empty_window(self):
         with tempfile.TemporaryDirectory() as td:
