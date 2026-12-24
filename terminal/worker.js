@@ -1,14 +1,14 @@
 const json = (d,s=200)=>new Response(JSON.stringify(d),{status:s,headers:{"content-type":"application/json","cache-control":"no-store"}});
-const enc=new TextEncoder(),ITER=120000;
+const enc=new TextEncoder(),PASSWORD_ITERATIONS=600000;
 const hex=a=>Array.from(new Uint8Array(a),b=>b.toString(16).padStart(2,"0")).join("");
 const unhex=s=>new Uint8Array((s.match(/.{2}/g)||[]).map(x=>parseInt(x,16)));
 const sha=async s=>hex(await crypto.subtle.digest("SHA-256",enc.encode(s)));
 const rand=(n=32)=>hex(crypto.getRandomValues(new Uint8Array(n)));
 const eq=(a,b)=>{if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0;};
 const validId=x=>typeof x==="string"&&/^[A-Za-z0-9._-]{3,32}$/.test(x);
-const validPw=x=>typeof x==="string"&&x.length>=12&&x.length<=128;
-async function read(req){try{const b=await req.arrayBuffer();if(b.byteLength>8192)return null;return JSON.parse(new TextDecoder().decode(b));}catch{return null;}}
-async function pwHash(p,s,n=ITER){const k=await crypto.subtle.importKey("raw",enc.encode(p),"PBKDF2",false,["deriveBits"]);return hex(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:unhex(s),iterations:n},k,256));}
+const validHex=x=>typeof x==="string"&&/^[0-9a-f]{64}$/i.test(x);
+async function read(req){try{const b=await req.arrayBuffer();if(b.byteLength>8192)return null;return JSON.parse(new TextDecoder().decode(b));}}
+async function verifier(derivedKey,pepper){const key=await crypto.subtle.importKey("raw",enc.encode(pepper),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return hex(await crypto.subtle.sign("HMAC",key,enc.encode(derivedKey)));}
 const bearer=r=>{const h=r.headers.get("authorization")||"";return h.startsWith("Bearer ")?h.slice(7):"";};
 async function userFor(r,e){const t=bearer(r);if(!/^[0-9a-f]{64}$/i.test(t))return null;return e.DB.prepare("SELECT u.id,u.username FROM terminal_sessions s JOIN terminal_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.disabled=0").bind(await sha(t),new Date().toISOString()).first();}
 async function bridge(e,p){if(!e.BRIDGE_URL||!e.BRIDGE_SHARED_SECRET)return {ok:false};try{const r=await fetch(String(e.BRIDGE_URL).replace(/\/+$/,"")+p,{headers:{Authorization:"Bearer "+e.BRIDGE_SHARED_SECRET}});const d=await r.json();return r.ok&&d.ok?d:{ok:false};}catch{return {ok:false};}}
@@ -16,27 +16,42 @@ async function handle(r,e){
  const u=new URL(r.url),p=u.pathname,m=r.method;
  if(m==="GET"&&p==="/health")return json({ok:true,service:"autoclip-terminal"});
  if(!e.DB)return json({ok:false,error:"database_not_configured"},503);
+ if(m==="POST"&&p==="/v1/auth/bootstrap/challenge"){
+  if(!e.BOOTSTRAP_SECRET||!eq(r.headers.get("x-bootstrap-secret")||"",e.BOOTSTRAP_SECRET))return json({ok:false,error:"bootstrap_forbidden"},403);
+  if(!e.PASSWORD_PEPPER)return json({ok:false,error:"password_pepper_not_configured"},503);
+  const b=await read(r);if(!validId(b?.username))return json({ok:false,error:"invalid_username"},400);
+  const count=await e.DB.prepare("SELECT COUNT(*) AS n FROM terminal_users").first();if((count?.n||0)!==0)return json({ok:false,error:"bootstrap_used"},409);
+  return json({ok:true,salt:rand(16),iterations:PASSWORD_ITERATIONS});
+ }
  if(m==="POST"&&p==="/v1/auth/bootstrap"){
   if(!e.BOOTSTRAP_SECRET||!eq(r.headers.get("x-bootstrap-secret")||"",e.BOOTSTRAP_SECRET))return json({ok:false,error:"bootstrap_forbidden"},403);
-  const b=await read(r);if(!validId(b?.username)||!validPw(b?.password))return json({ok:false,error:"invalid_account_fields"},400);
-  const s=rand(16),h=await pwHash(b.password,s),now=new Date().toISOString();
-  try {
-   await e.DB.batch([
-    e.DB.prepare("INSERT INTO terminal_bootstrap_lock(id,created_at) VALUES('owner',?)").bind(now),
-    e.DB.prepare("INSERT INTO terminal_users(id,username,password_salt,password_hash,password_iterations,created_at) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),b.username,s,h,ITER,now)
-   ]);
-  } catch { return json({ok:false,error:"bootstrap_used_or_account_conflict"},409); }
+  if(!e.PASSWORD_PEPPER)return json({ok:false,error:"password_pepper_not_configured"},503);
+  const b=await read(r);if(!validId(b?.username)||! /^[0-9a-f]{32}$/i.test(b?.salt||"")||!validHex(b?.derived_key))return json({ok:false,error:"invalid_account_fields"},400);
+  const now=new Date().toISOString(),v=await verifier(b.derived_key,e.PASSWORD_PEPPER);
+  try{await e.DB.batch([
+   e.DB.prepare("INSERT INTO terminal_bootstrap_lock(id,created_at) VALUES('owner',?)").bind(now),
+   e.DB.prepare("INSERT INTO terminal_users(id,username,password_salt,password_verifier,password_iterations,created_at) VALUES(?,?,?,?,?,?)").bind(crypto.randomUUID(),b.username,b.salt,v,PASSWORD_ITERATIONS,now)
+  ]);}catch{return json({ok:false,error:"bootstrap_used_or_account_conflict"},409);}
   return json({ok:true,username:b.username},201);
  }
+ if(m==="GET"&&p==="/v1/auth/challenge"){
+  if(!e.PASSWORD_PEPPER)return json({ok:false,error:"password_pepper_not_configured"},503);
+  const name=u.searchParams.get("username")||"";if(!validId(name))return json({ok:false,error:"invalid_credentials"},401);
+  const account=await e.DB.prepare("SELECT password_salt,password_iterations FROM terminal_users WHERE username=? COLLATE NOCASE AND disabled=0").bind(name).first();
+  if(!account)return json({ok:false,error:"invalid_credentials"},401);
+  return json({ok:true,salt:account.password_salt,iterations:account.password_iterations});
+ }
  if(m==="POST"&&p==="/v1/auth/login"){
-  const b=await read(r),name=b?.username||"",pass=b?.password||"";if(!validId(name)||!pass||pass.length>128)return json({ok:false,error:"invalid_credentials"},401);
+  if(!e.PASSWORD_PEPPER)return json({ok:false,error:"password_pepper_not_configured"},503);
+  const b=await read(r),name=b?.username||"";if(!validId(name)||!validHex(b?.derived_key))return json({ok:false,error:"invalid_credentials"},401);
   const now=new Date(),ip=await sha(r.headers.get("cf-connecting-ip")||"unknown"),uh=await sha(name.toLowerCase()),cut=new Date(now.getTime()-900000).toISOString();
   await e.DB.prepare("DELETE FROM terminal_login_attempts WHERE attempted_at<?").bind(cut).run();
   const a=await e.DB.prepare("SELECT COUNT(*) AS n FROM terminal_login_attempts WHERE ip_hash=? OR username_hash=?").bind(ip,uh).first();if((a?.n||0)>=8)return json({ok:false,error:"too_many_attempts"},429);
   await e.DB.prepare("INSERT INTO terminal_login_attempts(id,ip_hash,username_hash,attempted_at) VALUES(?,?,?,?)").bind(crypto.randomUUID(),ip,uh,now.toISOString()).run();
-  const u=await e.DB.prepare("SELECT * FROM terminal_users WHERE username=? COLLATE NOCASE AND disabled=0").bind(name).first();if(!u||!eq(await pwHash(pass,u.password_salt,u.password_iterations),u.password_hash))return json({ok:false,error:"invalid_credentials"},401);
-  const t=rand(),expires=new Date(now.getTime()+30*86400000).toISOString();await e.DB.prepare("INSERT INTO terminal_sessions(id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),u.id,await sha(t),now.toISOString(),expires).run();
-  return json({ok:true,token:t,expires_at:expires,user:{id:u.id,username:u.username}});
+  const account=await e.DB.prepare("SELECT * FROM terminal_users WHERE username=? COLLATE NOCASE AND disabled=0").bind(name).first();
+  if(!account||!eq(await verifier(b.derived_key,e.PASSWORD_PEPPER),account.password_verifier))return json({ok:false,error:"invalid_credentials"},401);
+  const t=rand(),expires=new Date(now.getTime()+30*86400000).toISOString();await e.DB.prepare("INSERT INTO terminal_sessions(id,user_id,token_hash,created_at,expires_at) VALUES(?,?,?,?,?)").bind(crypto.randomUUID(),account.id,await sha(t),now.toISOString(),expires).run();
+  return json({ok:true,token:t,expires_at:expires,user:{id:account.id,username:account.username}});
  }
  const user=await userFor(r,e);if(!user)return json({ok:false,error:"unauthorized"},401);
  if(m==="POST"&&p==="/v1/auth/logout"){await e.DB.prepare("UPDATE terminal_sessions SET revoked_at=? WHERE token_hash=? AND revoked_at IS NULL").bind(new Date().toISOString(),await sha(bearer(r))).run();return json({ok:true});}
