@@ -21,7 +21,7 @@ GitHub, Cloudflare, and Drive remain infrastructure behind the scenes.
 - Media execution: existing cloud pipeline and GitHub Actions runner until a separately reviewed worker migration is justified.
 - Storage: only the existing dedicated Google Drive root AUTOCLIP_INFINITY.
 
-Switchboard is not an official LibreChat app and does not provide a hosted LibreChat server. It is a client that connects to an operator-managed LibreChat server. Verify current release compatibility before adopting it.
+Switchboard is a third-party LibreChat client and does not provide a hosted LibreChat server. F-Droid currently lists version 2026.12.0 (added Dec 20, 2026), requiring Android 8.0+ and describing compatibility with LibreChat v0.8.9+dev.0688779b; earlier v0.8.x servers are expected to work with feature gating. The user's Android 8.1 device meets the stated minimum. Sources: [Switchboard on F-Droid](https://f-droid.org/en/packages/com.garfiec.librechat/) and [LibreChat MCP stdio configuration](https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/mcp_servers).
 
 ## User experience
 
@@ -122,3 +122,23 @@ The design must fail closed before invoking any paid service. No automatic billi
 - INPUT and existing OUTPUT are preserved.
 - Synthetic end-to-end test passes before any real video is processed.
 - No production endpoint, credentials, OAuth scopes, or permissions are changed without explicit approval.
+
+
+## Implementation checkpoint — 2026-12-24
+
+Completed in repository proposals (not deployed):
+- Read-only adapter service layer with synthetic access-control, scope, redaction, and job-status tests.
+- Dependency-free MCP stdio transport exposing only four read-only tools.
+- Private runtime entry point and server-side Google Drive/Bridge provider implementations; secrets are read only from environment variables and never printed.
+- Single-operator identity gate: LibreChat's server-resolved user ID must match one configured allowed operator ID; other users fail closed.
+- Separate Bridge PR #55 proposes an Access-protected exact job_id lookup endpoint. Its Bridge CI passed on the tested code commit.
+
+Still not complete:
+- Latest full Python suite for the provider/MCP changes must pass on the final commit.
+- Bridge PR #55 and adapter PR #54 remain drafts and need review/integration.
+- No LibreChat host, database, model provider, or Switchboard connection has been provisioned.
+- No Google OAuth refresh token, Cloudflare Access service token, secret manager, or production URL has been configured.
+- No per-user job ownership model exists; the current design is private single-operator only.
+- Write operations (job creation/cancellation) remain disabled.
+
+A real deployment requires explicit approval for credentials/OAuth, Cloudflare Access and hosting configuration, endpoint exposure, and deployment. The user must also select an available host and acceptable inference option; a free unlimited hosted LibreChat/model service is not assumed.
