@@ -1305,6 +1305,10 @@ def main() -> int:
     response = api("POST", "/v1/agent/poll", poll_payload)
     task = response.get("task")
     if not task:
+        if expected_task_id:
+            raise RuntimeError(
+                f"Requested task {expected_task_id} was not available to claim; refusing to report a false success."
+            )
         print("Queue empty; no process task claimed.")
         return 0
 
