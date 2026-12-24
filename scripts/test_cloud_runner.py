@@ -1475,3 +1475,32 @@ class DestinationPreflightOrderTests(unittest.TestCase):
                     )
 
         self.assertEqual(events, ["destination_preflight", "source_capacity_check"])
+
+
+    def test_adv150_one_off_e2e_is_manual_and_double_gated(self):
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github" / "workflows" / "cloud-runner-adv150-staging.yml"
+        ).read_text(encoding="utf-8")
+        triggers = workflow.split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", triggers)
+        self.assertNotIn("\\n  push:", triggers)
+        job = workflow.split("process-approved-source:", 1)[1].split("runs-on:", 1)[0]
+        self.assertIn("inputs.confirm_processing == true", job)
+        self.assertIn("inputs.confirm_drive_upload == true", job)
+        self.assertNotIn("secrets.RCLONE_CONFIG_CONTENT", workflow)
+        self.assertIn("secrets.RCLONE_CLIENT_ID", workflow)
+        self.assertIn("secrets.RCLONE_CLIENT_SECRET", workflow)
+        self.assertIn("secrets.RCLONE_REFRESH_TOKEN", workflow)
+
+    def test_generic_staging_e2e_uses_validated_scoped_oauth_config(self):
+        workflow = (
+            Path(__file__).resolve().parents[1]
+            / ".github" / "workflows" / "staging-e2e-adv150.yml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("secrets.RCLONE_CONFIG_CONTENT", workflow)
+        self.assertIn("secrets.RCLONE_CLIENT_ID", workflow)
+        self.assertIn("secrets.RCLONE_CLIENT_SECRET", workflow)
+        self.assertIn("secrets.RCLONE_REFRESH_TOKEN", workflow)
+        self.assertIn('root_folder_id": "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"', workflow)
+        self.assertIn("python scripts/verify_drive_root.py", workflow)
