@@ -23,6 +23,7 @@ on:
       - cloud-agent-integration-staging
       - main
       - recovery-engine-staging
+      - cloud-agent-integration-staging
     paths:
       - "router/**"
       - "scripts/harp_v3/**"
@@ -85,6 +86,9 @@ jobs:
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
+
+      - name: Test transcription checkpoint path safety
+        run: python -m unittest scripts.test_transcription_checkpoint -v
 
       - name: Test optional local CLI (not required for cloud operation)
         run: python -m unittest scripts.test_autoclip_cli -v
