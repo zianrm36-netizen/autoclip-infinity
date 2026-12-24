@@ -102,7 +102,7 @@ jobs:
           REMOTE="gdrive:INPUT"
           SOURCE_FILE="$(
             rclone lsf "$REMOTE" --files-only |
-            grep -Ei '\\.(mov|mp4|mkv|webm|m4v)$' |
+            grep -Ei '\.(mov|mp4|mkv|webm|m4v)$' |
             head -n 1 || true
           )"
           if [ -z "$SOURCE_FILE" ]; then
