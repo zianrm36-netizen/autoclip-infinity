@@ -525,9 +525,24 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 6. Review the release candidate before merge or production deployment; those actions remain approval-gated.
 
 
-### Pipeline failure-handling fix — 2026-12-24
+### Verified changes — 2026-12-24 (latest)
 
-- PR #56 adds a fail-closed check after `run_pipeline()`: statuses beginning with `failed` now exit the GitHub Actions job before the Drive upload step. This prevents failed/partial pipeline output from being published as a successful Drive job.
-- PR #56 CI on head `78b765b7adbb59b913d0912cf95c89c73eec43f1`: Full Test Suite run `51535989901` passed; Cloud Workflow Lint run `51535990031` passed; HARP Unit Tests run `51535989890` passed.
-- The separate Workflow Quality/Security run `51535956816` still reports failure with zero jobs in the GitHub Jobs API. This appears isolated from the three passing CI workflows, but its root cause remains unverified.
-- PR #56 remains draft/unmerged. No deployment, secret changes, real-video run, or Drive writes were performed.
+- PR #58 merged to `main` as `15205a327018c1c9a07abc232c936e3aaca15a74`: the existing Whisper SRT is now passed to the renderer and burned into each clip. Clip timestamps are shifted to the source timeline for subtitle selection, then reset for the encoded clip. FFmpeg filter paths are escaped and a missing subtitle file fails closed.
+- PR #58 added a synthetic FFmpeg integration test that generates a source video, renders a vertical clip with subtitles, and verifies dimensions, audio, and duration using ffprobe. Full Test Suite, HARP Unit Tests, and actionlint passed on the PR and on main after merge.
+- PR #56 merged to `main` as `748f61a5ac66cddbbb8ba8c45c11f5d74b91d0f2`: Drive publication now requires pipeline status exactly `completed` and a positive integer `clips_rendered`; partial, empty, or failed results are blocked. Main Full Test Suite, HARP Unit Tests, and actionlint passed after merge.
+- PR #18 merged to `recovery-engine-staging` as `ca3f33f23327cc2fc7258126772f559b1e202354`. Before merge, its head passed Pipeline Tests, Cloud Runner validation (22 tests), Bridge Tests, workflow syntax validation, and workflow security audit.
+- PR #18 fixes the Cloud Runner Drive path composition for the immutable dedicated root: `gdrive:` is the configured root, with `INPUT` and `OUTPUT` directly beneath it. The previous `gdrive:/OUTPUT` composition was invalid and is now covered by the expected remote-path tests.
+- Staging workflows now construct the rclone config from existing OAuth client ID, client secret, and refresh-token secrets; validate the serialized token and immutable root folder ID; and keep config files private. No secret values or permissions were changed.
+- The legacy one-off ADV150 workflow no longer triggers on pushes. Processing and Drive publication require manual dispatch with separate `confirm_processing` and `confirm_drive_upload` inputs, both defaulting to false.
+- No real source video was processed and no Drive INPUT/OUTPUT was changed during these code changes. No Cloudflare Worker/D1 deployment was run.
+
+### Current release gates
+
+1. Deploy the isolated Bridge staging Worker from the approved staging branch after its exact-commit CI is green.
+2. Run one controlled real-video E2E only after the exact source, unique job ID, and Drive OUTPUT write are explicitly approved.
+3. Inspect clip content, subtitle timing/readability, HARP selection, reports, success manifest, and remote SHA-256 checksums.
+4. Resolve any real-media defects and repeat until the complete path passes without overwriting existing Drive data.
+5. Finish Personal Workplace dashboard/read-only API/MCP integration after the core MVP is proven.
+6. Production deployment remains separate from staging and requires a final release review.
+
+**Readiness decision:** main has the subtitle and publication-safety fixes; the Cloud Runner is merged into the staging recovery branch. Production readiness is not claimed until staging deployment and real-video E2E validation pass.

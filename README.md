@@ -155,7 +155,7 @@ Full detail: [MASTER_PLAN.md](MASTER_PLAN.md)
 
 - YouTube/TikTok URL support (yt-dlp) — deferred to v1.1
 - Cloud workflow real execution — needs GitHub Secrets (GROQ/GEMINI/OPENROUTER_API_KEY) + GITHUB_TOKEN for CLI
-- Subtitle burn-in — currently clips are raw ffmpeg cut (no burned-in subtitle). Legacy renderer had it, removed for v1.0 simplicity
+- Subtitle burn-in — implemented in the cloud renderer; synthetic FFmpeg render + ffprobe integration test passes. Real-source timing/appearance still awaits controlled E2E validation.
 - Visual scene detector (scripts/harp/analyzer.py) — present in repo but not wired to pipeline (text-based v3.2 sufficient for v1.0)
 - Monitoring & alerting — GitHub Actions notifications / log aggregation deferred to v1.1
 - Multi-language Story Analyzer rules — currently Indonesian-focused
@@ -172,22 +172,24 @@ Personal project — see repo owner. No external license declared.
 
 ## Current Readiness — 2026-12-24
 
-**Important:** the project is not yet a one-tap, end-to-end production app. The verified operating path is still manual GitHub Actions dispatch. The Android chat/PWA, remote MCP connection, and automatic job submission are proposals or staging work, not deployed features.
+**Status:** the cloud MVP has passed automated CI and the critical staging Cloud Runner integration has been merged into the recovery staging branch. It is not yet a verified real-video production service.
 
-- The main cloud pipeline is present in the repository and has unit-test coverage, but the current full Whisper → HARP → render → Drive workflow has not been verified end-to-end with a real source video in this readiness checkpoint.
-- The latest PR #54 head passed the Full Test Suite, HARP Unit Tests, and Cloud Workflow Lint on GitHub Actions. PR #55 Bridge tests also passed on its own branch. These are synthetic/CI checks, not proof of a live deployment.
-- The Cloudflare PWA/Workers AI design is a proposal only. Workers AI free allowance is finite and may be exhausted; the application must stop clearly at quota exhaustion and must never upgrade or fall back to paid services.
-- Optional Groq, Gemini, and OpenRouter credentials are not bundled. Their free-tier availability, model access, rate limits, and signup requirements can change. No paid key or billing fallback is permitted.
-- GitHub Actions, Google Drive, and Cloudflare are external services with their own terms and changing free limits. 'Free' means no paid plan or billing is intentionally configured; it does not mean unlimited capacity or guaranteed availability.
-- Do not run real-media processing, change Drive data, configure OAuth/secrets, alter Cloudflare Access, expose endpoints, merge PRs, or deploy without the required explicit approval.
+- Main now includes synchronized subtitle burn-in (PR #58) and a fail-closed publication gate that blocks failed, partial, or empty outputs (PR #56).
+- Main Full Test Suite, HARP Unit Tests, and actionlint all passed after those merges. The renderer also passed a synthetic FFmpeg render checked by ffprobe.
+- Cloud Runner staging integration (PR #18) passed Pipeline Tests, Cloud Runner validation, Bridge Tests, workflow syntax checks, and workflow security audit before merging into `recovery-engine-staging`.
+- Staging Drive configuration now builds from the existing `RCLONE_CLIENT_ID`, `RCLONE_CLIENT_SECRET`, and `RCLONE_REFRESH_TOKEN` secrets, validates the immutable AUTOCLIP_INFINITY root, and uses `gdrive:INPUT` / `gdrive:OUTPUT`. No secrets were changed.
+- The legacy ADV150 workflow no longer runs on branch pushes. Real processing and Drive upload require a manual dispatch with two explicit confirmations, both defaulting to false.
+- No real video was processed during these changes, no Drive INPUT/OUTPUT was written, and no Cloudflare Worker/D1 deployment was executed.
+- The dashboard/PWA and remote MCP control surface remain staging/design work, not a deployed Personal Workplace.
+- Free provider quotas are finite; no paid API fallback or automatic billing is permitted.
 
-### Next release gates
+### Remaining release gates
 
-1. Resolve and explain the separate Workflow Quality/Security run anomaly; do not treat missing job details as a pass.
-2. Reconcile the staging PR dependencies and run all relevant tests against the final combined branch head.
-3. Build and test the installable PWA + Worker + read-only MCP prototype using synthetic data only.
-4. Verify no paid provider, paid hosting, card requirement, automatic billing, or paid fallback exists in the chosen configuration.
-5. Obtain approval for account authentication/secrets and then verify read-only scoped Drive connectivity.
-6. Obtain separate approval for one controlled real-video end-to-end test; preserve INPUT and existing OUTPUT.
-7. Only after all gates pass, prepare a release candidate and request merge/deployment approval.
+1. Deploy the isolated Bridge staging Worker from the approved staging branch after its exact-commit CI is green.
+2. Run one controlled real-video E2E only after confirming the source video, job ID, and Drive OUTPUT write approval.
+3. Inspect the resulting clips, subtitle synchronization, HARP selection, reports, manifest, and remote checksums.
+4. Fix any defects found in that real E2E and repeat until the complete path passes without overwriting existing Drive data.
+5. Complete the Personal Workplace dashboard/read-only API/MCP integration after the core MVP is proven.
+6. Only then prepare and approve a production release.
 
+The main code changes are merged, but **production readiness is not claimed** until the real-video E2E and deployment gates pass.
