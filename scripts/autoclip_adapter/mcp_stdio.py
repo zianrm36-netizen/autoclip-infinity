@@ -59,12 +59,15 @@ class MCPStdioServer:
     def __init__(self, adapter: ReadOnlyAutoClipAdapter, context: AdapterContext):
         if not isinstance(adapter, ReadOnlyAutoClipAdapter):
             raise TypeError("read_only_adapter_required")
-        if not isinstance(context, AdapterContext) or not context.user_id.strip():
+        if (not isinstance(context, AdapterContext) or
+                not isinstance(context.user_id, str) or not context.user_id.strip()):
             raise ValueError("trusted_authenticated_context_required")
         self._adapter = adapter
         self._context = context
 
     def _tool_call(self, params: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(params, dict):
+            raise AdapterError("invalid_arguments")
         name = params.get("name")
         arguments = params.get("arguments", {})
         if not isinstance(arguments, dict):
@@ -100,6 +103,9 @@ class MCPStdioServer:
             return None
         if method == "initialize":
             params = message.get("params") or {}
+            if not isinstance(params, dict):
+                return {"jsonrpc": "2.0", "id": request_id,
+                        "error": {"code": -32602, "message": "invalid_params"}}
             requested = params.get("protocolVersion", PROTOCOL_VERSION)
             version = requested if requested == PROTOCOL_VERSION else PROTOCOL_VERSION
             return {"jsonrpc": "2.0", "id": request_id, "result": {
