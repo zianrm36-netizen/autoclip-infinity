@@ -23,6 +23,7 @@ on:
       - cloud-agent-integration-staging
       - main
       - recovery-engine-staging
+      - cloud-agent-integration-staging
     paths:
       - "router/**"
       - "scripts/harp_v3/**"
@@ -44,9 +45,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  pipeline-tests:
+  syntax:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+      - name: Compile Python packages
+        run: python -m compileall -q router scripts
+
+  suite:
+    name: ${{ matrix.suite }} tests
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [router, harp, pipeline, cloud-runner, cli]
     steps:
       - name: Checkout repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -60,31 +81,40 @@ jobs:
           cache: "pip"
           cache-dependency-path: requirements.txt
 
-      - name: Install lightweight test dependencies
+      - name: Install test dependencies
         run: |
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
 
-      - name: Install FFmpeg for real renderer integration tests
+      - name: Install FFmpeg for renderer integration tests
+        if: matrix.suite == 'pipeline'
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
           ffmpeg -filters | grep -E ' subtitles '
-      - name: Compile Python packages
+
+      - name: Run selected test suite
+        env:
+          TEST_SUITE: ${{ matrix.suite }}
         run: |
-          python -m compileall -q router scripts
-
-      - name: Test AI Router
-        run: python -m unittest discover -s router/tests -t . -v
-
-      - name: Test HARP Story Analyzer
-        run: python -m unittest discover -s scripts/harp_v3 -t . -v
-
-      - name: Test pipeline, verifier, and renderer
-        run: python -m unittest discover -s scripts/pipeline -t . -v
-
-      - name: Test cloud runner and rendered-output QC
-        run: python -m unittest scripts.test_cloud_runner -v
-
-      - name: Test optional local CLI (not required for cloud operation)
-        run: python -m unittest scripts.test_autoclip_cli -v
+          case "$TEST_SUITE" in
+            router)
+              python -m unittest discover -s router/tests -t . -v
+              ;;
+            harp)
+              python -m unittest discover -s scripts/harp_v3 -t . -v
+              ;;
+            pipeline)
+              python -m unittest discover -s scripts/pipeline -t . -v
+              ;;
+            cloud-runner)
+              python -m unittest scripts.test_cloud_runner -v
+              ;;
+            cli)
+              python -m unittest scripts.test_autoclip_cli -v
+              ;;
+            *)
+              echo "Unknown test suite: $TEST_SUITE" >&2
+              exit 2
+              ;;
+          esac
