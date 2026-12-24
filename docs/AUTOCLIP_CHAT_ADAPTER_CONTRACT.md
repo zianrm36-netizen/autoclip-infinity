@@ -165,3 +165,21 @@ All tests use in-memory/mock Drive, mock Bridge responses, synthetic IDs, and fa
 - New paid dependencies or paid fallback.
 - Automatic processing of all uploads.
 - Production deployment, OAuth, secret or permission changes.
+
+
+## 9. Implementation checkpoint (2026-12-24)
+
+A dependency-free Python service layer now exists at `scripts/autoclip_adapter/readonly.py`, with synthetic tests at `scripts/test_autoclip_adapter.py`. The full test workflow includes that test module.
+
+Implemented in this checkpoint:
+- authenticated host context is required before any operation;
+- INPUT listing is pinned to the configured INPUT folder, verifies returned parent membership, filters folders/shortcuts/non-video files, and returns metadata only;
+- result listing filters to the exact job and configured OUTPUT root and never returns arbitrary download URLs;
+- status mapping is conservative and rejects unknown states;
+- reports must match the requested job and are redacted before returning;
+- job ownership is checked before backend lookup;
+- no create/cancel/write method exists in this read-only service layer.
+
+**Important integration gap:** this is a tested service-layer boundary, not a deployed HTTP or MCP server. The current main-branch Bridge API exposes authenticated task list/detail routes, but its task summary omits the process payload's `job_id`, and it has no per-user ownership contract or Drive INPUT listing endpoint. Therefore the adapter's provider contract deliberately requires `get_task_by_job_id` and `user_can_access_job`; those cannot be honestly wired to the current main Bridge without a separately reviewed Bridge API addition and a defined ownership policy. Do not pass a model-supplied task ID as if it were a job ID.
+
+The new synthetic suite is running in GitHub Actions on the PR branch. Its result must be checked before calling this checkpoint verified. No production provider, Drive credentials, Bridge secret, external endpoint, or real data was used.
