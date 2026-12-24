@@ -180,6 +180,13 @@ Implemented in this checkpoint:
 - job ownership is checked before backend lookup;
 - no create/cancel/write method exists in this read-only service layer.
 
-**Important integration gap:** this is a tested service-layer boundary, not a deployed HTTP or MCP server. The current main-branch Bridge API exposes authenticated task list/detail routes, but its task summary omits the process payload's `job_id`, and it has no per-user ownership contract or Drive INPUT listing endpoint. Therefore the adapter's provider contract deliberately requires `get_task_by_job_id` and `user_can_access_job`; those cannot be honestly wired to the current main Bridge without a separately reviewed Bridge API addition and a defined ownership policy. Do not pass a model-supplied task ID as if it were a job ID.
+**Important integration gap:** this is a tested service-layer boundary, not a deployed HTTP or MCP server. The current main-branch Bridge API exposes authenticated task list/detail routes, but its task summary omits the process payload's `job_id`. A proposed staging-only endpoint `GET /v1/dashboard/jobs/{job_id}` is now in separate draft PR #55; it returns only sanitized task metadata and is not deployed or merged. It is protected by the existing Cloudflare Access operator allow-list, not by per-user LibreChat ownership. Therefore the adapter's provider contract deliberately requires `get_task_by_job_id` and `user_can_access_job`; do not wire the latter to a model-supplied user ID or treat operator authentication as per-user ownership. Keep the adapter private/single-operator until an explicit identity mapping is designed and tested.
 
 The new synthetic suite is running in GitHub Actions on the PR branch. Its result must be checked before calling this checkpoint verified. No production provider, Drive credentials, Bridge secret, external endpoint, or real data was used.
+
+
+## 10. Bridge lookup implementation proposal
+
+A separate draft PR proposes the narrow, read-only Bridge endpoint `GET /v1/dashboard/jobs/{job_id}` on `cloud-agent-integration-staging`. It queries only `process` tasks by exact persisted `job_id` and returns task metadata without the source filename, task payload, result, error text, or lease fields. Synthetic D1/Cloudflare Access tests cover exact lookup, action filtering, invalid identifiers, and redaction.
+
+PR #55 is intentionally separate from this adapter PR because its base is the staging Bridge foundation. It is not merged or deployed. Cloudflare Access authenticates the approved operator, not each LibreChat user. Until a real user-to-job ownership mapping exists, any connected MCP adapter must remain private and single-operator, and all ownership checks must fail closed.
