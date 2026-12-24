@@ -129,9 +129,9 @@ d1_query() {
 
   case "$1" in
     "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks';"*)
-      local sql="CREATE TABLE tasks (attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0), max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts > 0))"
-      [[ "$MODE" == "bad_attempt_check" ]] && sql="CREATE TABLE tasks (attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts > 0))"
-      [[ "$MODE" == "bad_max_check" ]] && sql="CREATE TABLE tasks (attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0), max_attempts INTEGER NOT NULL DEFAULT 3)"
+      local sql="CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list','process','agent_diagnostics','repo_status','run_tests')), attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0), max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts > 0))"
+      [[ "$MODE" == "bad_attempt_check" ]] && sql="CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list','process','agent_diagnostics','repo_status','run_tests')), attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts > 0))"
+      [[ "$MODE" == "bad_max_check" ]] && sql="CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list','process','agent_diagnostics','repo_status','run_tests')), attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0), max_attempts INTEGER NOT NULL DEFAULT 3)"
       jq -cn --arg sql "$sql" '{success:true,result:[{success:true,results:[{sql:$sql}]}]}'
       ;;
     "PRAGMA table_info(tasks);"*)
