@@ -86,7 +86,6 @@ No local phone compute or Termux process is part of the operating path.
     |   |-- autoclip_cli.py      Legacy local CLI (not required for cloud-only operation)
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
-    |   |-- autoclip_sync.sh     rclone INPUT/OUTPUT sync
     |   |-- harp_v3/             Story Analyzer v3.2 + tests + fixtures
     |   `-- pipeline/            Cloud pipeline modules (renderer, ai_verifier, full_pipeline)
     |-- legacy/engine/           Archived legacy ENGINE scripts (8 files + README)
