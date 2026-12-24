@@ -22,6 +22,7 @@ VERSION = "0.1.0"
 AGENT_PREFIX = "ubuntu-dev-"
 MAX_OUTPUT = 8000
 TEST_COMMANDS = {
+    "all": [],  # handled as an explicit sequence below
     "router": [sys.executable, "-m", "unittest", "discover", "-s", "router/tests", "-t", ".", "-b"],
     "harp": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/harp_v3", "-t", ".", "-b"],
     "pipeline": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/pipeline", "-t", ".", "-b"],
