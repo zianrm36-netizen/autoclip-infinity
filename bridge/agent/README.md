@@ -79,5 +79,5 @@ Create tasks through the authenticated Bridge API:
 - `{"action":"repo_status","payload":{}}`
 - `{"action":"run_tests","payload":{"suite":"router"}}`
 
-Allowed test suites: `all`, `router`, `harp`, `pipeline`, `cli`, `bridge`.
+Allowed test suites: `all`, `router`, `harp`, `pipeline`, `cli`, `bridge`, `agent`.
 Only use a suite after its dependencies are installed in the Ubuntu clone.
