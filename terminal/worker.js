@@ -7,7 +7,7 @@ const rand=(n=32)=>hex(crypto.getRandomValues(new Uint8Array(n)));
 const eq=(a,b)=>{if(typeof a!=="string"||typeof b!=="string"||a.length!==b.length)return false;let x=0;for(let i=0;i<a.length;i++)x|=a.charCodeAt(i)^b.charCodeAt(i);return x===0;};
 const validId=x=>typeof x==="string"&&/^[A-Za-z0-9._-]{3,32}$/.test(x);
 const validHex=x=>typeof x==="string"&&/^[0-9a-f]{64}$/i.test(x);
-async function read(req){try{const b=await req.arrayBuffer();if(b.byteLength>8192)return null;return JSON.parse(new TextDecoder().decode(b));}}
+async function read(req){try{const b=await req.arrayBuffer();if(b.byteLength>8192)return null;return JSON.parse(new TextDecoder().decode(b));}catch{return null;}}
 async function verifier(derivedKey,pepper){const key=await crypto.subtle.importKey("raw",enc.encode(pepper),{name:"HMAC",hash:"SHA-256"},false,["sign"]);return hex(await crypto.subtle.sign("HMAC",key,enc.encode(derivedKey)));}
 const bearer=r=>{const h=r.headers.get("authorization")||"";return h.startsWith("Bearer ")?h.slice(7):"";};
 async function userFor(r,e){const t=bearer(r);if(!/^[0-9a-f]{64}$/i.test(t))return null;return e.DB.prepare("SELECT u.id,u.username FROM terminal_sessions s JOIN terminal_users u ON u.id=s.user_id WHERE s.token_hash=? AND s.revoked_at IS NULL AND s.expires_at>? AND u.disabled=0").bind(await sha(t),new Date().toISOString()).first();}
