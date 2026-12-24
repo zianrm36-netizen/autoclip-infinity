@@ -54,8 +54,9 @@ def select_clips(
 def _escape_filter_path(path: Path) -> str:
     """Escape a path for FFmpeg's filtergraph option parser."""
     value = str(path.resolve())
-    for char in ("\\\\", ":", "'", ",", "[", "]"):
-        value = value.replace(char, "\\\\" + char)
+    slash = chr(92)
+    for char in (slash, ":", "'", ",", "[", "]"):
+        value = value.replace(char, slash + char)
     return value
 
 
