@@ -182,7 +182,7 @@ jobs:
         run: |
           set -euo pipefail
           SAFE_JOB_ID="$(printf '%s' "$JOB_ID" | tr -cd 'A-Za-z0-9._-')"
-          if [ -z "$SAFE_JOB_ID" ] || [ "$SAFE_JOB_ID" != "$JOB_ID" ]; then
+          if [ -z "$SAFE_JOB_ID" ] || [ "$SAFE_JOB_ID" != "$JOB_ID" ] || [ "$SAFE_JOB_ID" = "." ] || [ "$SAFE_JOB_ID" = ".." ]; then
             echo "Invalid job ID; use only letters, numbers, dot, underscore, and hyphen."
             exit 1
           fi
