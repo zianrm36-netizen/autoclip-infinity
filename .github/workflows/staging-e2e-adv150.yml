@@ -39,7 +39,9 @@ jobs:
     env:
       BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
       BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
-      RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+      RCLONE_CLIENT_ID: ${{ secrets.RCLONE_CLIENT_ID }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
+      RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -62,12 +64,47 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -n "$RCLONE_CONFIG_CONTENT"
           test -n "$BRIDGE_SHARED_SECRET"
-          mkdir -p "$HOME/.config/rclone"
-          chmod 700 "$HOME/.config/rclone"
-          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
-          chmod 600 "$HOME/.config/rclone/rclone.conf"
+          python - <<'PY'
+          import configparser
+          import json
+          import os
+          from pathlib import Path
+
+          names = ("RCLONE_CLIENT_ID", "RCLONE_CLIENT_SECRET", "RCLONE_REFRESH_TOKEN")
+          values = {name: os.environ.get(name, "").strip() for name in names}
+          missing = [name for name, value in values.items() if not value]
+          if missing:
+              raise SystemExit("Missing required OAuth configuration: " + ", ".join(missing))
+          token = {
+              "access_token": "EXPIRED_PLACEHOLDER",
+              "token_type": "Bearer",
+              "refresh_token": values["RCLONE_REFRESH_TOKEN"],
+              "expiry": "2000-01-01T00:00:00Z",
+          }
+          config = configparser.RawConfigParser(interpolation=None)
+          config["gdrive"] = {
+              "type": "drive",
+              "client_id": values["RCLONE_CLIENT_ID"],
+              "client_secret": values["RCLONE_CLIENT_SECRET"],
+              "scope": "drive",
+              "root_folder_id": "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8",
+              "token": json.dumps(token, separators=(",", ":")),
+          }
+          directory = Path.home() / ".config" / "rclone"
+          directory.mkdir(parents=True, exist_ok=True)
+          path = directory / "rclone.conf"
+          with path.open("w", encoding="utf-8") as handle:
+              config.write(handle)
+          path.chmod(0o600)
+          directory.chmod(0o700)
+          check = configparser.RawConfigParser(interpolation=None)
+          check.read(path, encoding="utf-8")
+          saved = json.loads(check.get("gdrive", "token"))
+          assert saved.get("refresh_token")
+          assert check.get("gdrive", "root_folder_id") == "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"
+          print("RCLONE_CONFIG_VALID: dedicated AUTOCLIP_INFINITY root configured.")
+          PY
           python scripts/verify_drive_root.py
 
       - name: Install rclone
@@ -76,6 +113,7 @@ jobs:
           sudo -v
           curl -fsSL https://rclone.org/install.sh | sudo bash
           rclone version
+          rclone listremotes | grep -Fx 'gdrive:'
 
       - name: Preflight and enqueue exactly one staging task
         id: enqueue
@@ -115,21 +153,61 @@ jobs:
                   raise SystemExit(f"Bridge HTTP {exc.code}: {detail}") from None
 
           # Confirm source exists and Drive has a conservative 2 GiB free-space reserve.
-          source_path = f"gdrive:INPUT/{video}"
-          stat = subprocess.run(
-              ["rclone", "lsjson", source_path, "--stat"],
-              check=True, capture_output=True, text=True, timeout=120,
+          # List the dedicated INPUT directory first, then select the exact basename.
+          # This avoids provider-specific --stat behavior on a single Google Drive object.
+          listing = subprocess.run(
+              ["rclone", "lsjson", "gdrive:INPUT"],
+              capture_output=True, text=True, timeout=120,
           )
-          source = json.loads(stat.stdout)
-          if not isinstance(source.get("Size"), int) or source["Size"] <= 0:
-              raise SystemExit("Source size unavailable; refusing to enqueue.")
-          # Google Drive does not expose SHA-256 as a native remote hash.
-          # Stream the source through rclone and calculate SHA-256 locally.
-          with tempfile.TemporaryFile() as source_tmp:
-              subprocess.run(
-                  ["rclone", "cat", source_path],
-                  check=True, stdout=source_tmp, stderr=subprocess.PIPE, timeout=900,
+          if listing.returncode:
+              detail = (listing.stderr or listing.stdout or "no rclone diagnostic").strip()
+              # Preserve the provider's actual HTTP status/reason in Actions logs.
+              # Do not print rclone.conf, OAuth tokens, or environment secrets.
+              raise SystemExit(
+                  "Could not list dedicated Drive INPUT (read-only); "
+                  f"rclone exit={listing.returncode}. "
+                  "No task was enqueued. Google Drive diagnostic follows:\\n"
+                  f"{detail[:3000]}"
               )
+          try:
+              entries = json.loads(listing.stdout)
+          except json.JSONDecodeError:
+              raise SystemExit("Drive INPUT listing returned invalid JSON; refusing to enqueue.") from None
+          if not isinstance(entries, list):
+              raise SystemExit("Drive INPUT listing was not a JSON list; refusing to enqueue.")
+          matches = [
+              item for item in entries
+              if isinstance(item, dict) and item.get("Name") == video
+              and item.get("IsDir") is not True
+          ]
+          if len(matches) != 1:
+              names = [
+                  item.get("Name") for item in entries
+                  if isinstance(item, dict) and isinstance(item.get("Name"), str)
+              ]
+              raise SystemExit(
+                  f"Expected exactly one INPUT file named {video!r}; found {len(matches)}. "
+                  f"Visible INPUT entries: {names[:30]!r}"
+              )
+          source = matches[0]
+          source_size = source.get("Size")
+          if isinstance(source_size, bool) or not isinstance(source_size, int) or source_size <= 0:
+              raise SystemExit("Source size unavailable or invalid; refusing to enqueue.")
+          source_path = f"gdrive:INPUT/{video}"
+
+          # Google Drive does not expose SHA-256 as a native remote hash.
+          # Stream the exact source through rclone and calculate SHA-256 locally.
+          with tempfile.TemporaryFile() as source_tmp:
+              streamed = subprocess.run(
+                  ["rclone", "cat", source_path],
+                  stdout=source_tmp, stderr=subprocess.PIPE, timeout=900,
+              )
+              if streamed.returncode:
+                  detail = (streamed.stderr or b"").decode("utf-8", "replace").strip()
+                  raise SystemExit(
+                      f"Could not read exact Drive INPUT source (rclone exit={streamed.returncode}): "
+                      f"{detail[:500]}"
+                  )
               source_tmp.seek(0)
               source_digest = hashlib.sha256()
               for chunk in iter(lambda: source_tmp.read(1024 * 1024), b""):
