@@ -15,6 +15,9 @@ on:
       - ".github/workflows/cloud-agent-runner.yml"
       - ".github/workflows/bridge-tests.yml"
       - ".github/workflows/pipeline-tests.yml"
+      - ".github/workflows/deploy-autoclip-bridge-staging.yml"
+      - ".github/workflows/staging-e2e-adv150.yml"
+      - ".github/workflows/cloud-runner-adv150-staging.yml"
   workflow_dispatch:
     inputs:
       run_queue:
