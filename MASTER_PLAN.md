@@ -3,13 +3,17 @@
 **Version:** v3 (approved 2026-12-20) — full cloud strategy
 **Status:** ACTIVE
 
+## Current Operating Constraint (2026-12-24)
+
+This project is operated cloud-only. Do not use Termux, Android scripts, or phone-side processing. The supported control path is manual GitHub Actions dispatch, with Google Drive used as the scoped INPUT/OUTPUT bridge. Older Termux milestones below are historical records, not current operating instructions.
+
 ## Overview
 Automated video clipping pipeline.
 - Heavy processing: cloud (GitHub Actions)
-- Control: Termux (CLI)
+- Control: GitHub Actions manual dispatch (cloud-only)
 - AI: free providers only, automatic failover
 - Storage: Google Drive (gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT})
-- Strategy: FULL CLOUD pipeline. Termux = control only. Legacy local ENGINE/ migrated to cloud (M5) then deleted locally AFTER cloud parity proven (M5.8->M5.9)
+- Strategy: FULL CLOUD pipeline. No Termux dependency. Legacy local ENGINE/ migrated to cloud (M5) then deleted locally AFTER cloud parity proven (M5.8->M5.9)
 
 ## Rules (non-negotiable)
 1. No rebuild of working components (Whisper cloud, HARP parser)
