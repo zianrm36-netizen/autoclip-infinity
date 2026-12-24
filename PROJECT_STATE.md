@@ -456,3 +456,23 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Drift: sync script only syncs INPUT & OUTPUT
 - Anomaly: local weird file 'autoclip.pypython autoclip.py' (identical to autoclip.py) — untouched
 - Anomaly: local CLIP_ENGINE_004 (underscore) vs Drive CLIP-ENGINE-004 (dash)
+
+
+---
+
+## Current Cloud-Only Status — 2026-12-24 (supersedes older operational notes)
+
+- **Operating constraint:** no Termux, Android scripts, or phone-side processing. Control and compute remain in cloud/GitHub Actions.
+- **PR #52 merged:** `5a632eed5130538f97ccfc11cd386ba5edabbc4b` (cloud clip-engine OAuth hardening, preliminary HARP v2 ranking, OUTPUT overwrite guard, HARP unit tests).
+- **Drive OAuth:** the three repository secrets `RCLONE_CLIENT_ID`, `RCLONE_CLIENT_SECRET`, and `RCLONE_REFRESH_TOKEN` were validated by a read-only rclone quota/INPUT check. Dedicated root folder is `AUTOCLIP_INFINITY`.
+- **Follow-up hardening branch:** `cloud-only-drive-hardening-20261224`.
+  - Updates the primary `cloud-full-pipeline.yml` to use the validated OAuth secret set and the dedicated Drive root.
+  - Adds read-only quota/INPUT/OUTPUT preflight and rejects an existing OUTPUT job ID before processing.
+  - Keeps a second collision guard immediately before upload.
+  - Pins checkout to a reviewed commit and disables persisted checkout credentials.
+  - Updates README instructions to a cloud-only GitHub Actions operating path.
+- **Not yet merged:** follow-up branch above requires review/PR before it reaches `main`.
+- **Not run:** no source video has been processed by the updated full pipeline; no OUTPUT has been written or modified by these changes.
+- **Validation boundary:** HARP v2 unit tests pass, but the full Whisper → HARP v3.2 → optional AI Router → renderer → Drive path has not yet had a real-video end-to-end run.
+- **HARP limitation:** visual HARP v2 is preliminary signal ranking (scene-change density + active-audio ratio), not semantic HOOK/ATTENTION/REVEAL/PAYOFF understanding.
+- **Next safe steps:** validate workflow syntax and inspect the final diff, then open a review PR. Real-video execution and Drive output require separate explicit approval.
