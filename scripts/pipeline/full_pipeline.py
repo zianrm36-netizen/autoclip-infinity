@@ -106,6 +106,7 @@ def run_pipeline(
         "analyzer_version": ANALYZER_VERSION,
         "max_clips": max_clips,
         "min_confidence": min_confidence,
+        "subtitle_burn_in": True,
         "router_provided": router is not None,
         "status": "in_progress",
         "errors": [],
@@ -224,6 +225,7 @@ def run_pipeline(
             candidates_for_render,
             clips_dir,
             max_clips=max_clips,
+            subtitle_path=transcript_srt_path,
         )
     except Exception as exc:
         report["status"] = "failed"
