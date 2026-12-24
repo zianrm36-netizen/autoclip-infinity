@@ -33,7 +33,7 @@ This code is proposed for the existing staging branch only. It has not been depl
 
 ## Verification checkpoint
 
-GitHub Actions run 51531513501 completed successfully on commit `7d2c1e01f8f98dd510a1a1f0ef8f087b4ce6e76e`. The full Bridge test workflow passed, including Worker syntax, all Worker/recovery/dashboard tests, D1 recovery preflight, staging inventory/queue safety tests, and Bridge Agent tests. This is synthetic/in-memory verification only; it does not mean the endpoint is deployed.
+GitHub Actions run 51532926610 completed successfully on commit `ab46ce92816de95f2e6525c6509475e232c1a766`. The full Bridge test workflow passed, including Worker syntax, all Worker/recovery/dashboard tests (including allow-listed service-token JWTs), D1 recovery preflight, staging inventory/queue safety tests, and Bridge Agent tests. This is synthetic/in-memory verification only; it does not mean the endpoint is deployed.
 
 
 ## Server-to-server MCP authentication
