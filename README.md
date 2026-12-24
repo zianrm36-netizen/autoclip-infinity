@@ -35,6 +35,10 @@ Pipeline stages (all in cloud):
 
 The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the source exists, refuses an existing output job directory, and checks available Drive space before upload.
 
+### Optional Termux remote terminal
+
+A lightweight Termux bootstrap is documented in [docs/TERMUX_BOOTSTRAP.md](docs/TERMUX_BOOTSTRAP.md). It installs GitHub CLI and creates an `autoclip` command that SSHes into an existing Codespace. Termux is only a remote control terminal; video processing and project execution remain in the cloud. It does not install Python, FFmpeg, rclone, or a phone-side background service.
+
 ### Optional local CLI (not required)
 
 `scripts/autoclip_cli.py` remains available for users who prefer a command-line controller on a supported computer. It is optional; the cloud workflow can be started directly from GitHub Actions without installing Termux or running commands on an Android phone. Its tests remain in CI.
@@ -89,6 +93,7 @@ The separate approvals are intentional: processing and writing to Drive are dist
     |   `-- tests/               43 tests
     |-- scripts/
     |   |-- autoclip_cli.py      Optional local CLI (not needed for cloud operation)
+    |   |-- termux/install.sh    Optional phone bootstrap for remote Codespaces SSH
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
     |   |-- autoclip_sync.sh     Optional local rclone sync helper (not required)
@@ -118,6 +123,7 @@ The former `cloud-job.yml` placeholder, frozen duplicate `cloud-transcription.ym
 | Pipeline orchestrator | scripts/pipeline/full_pipeline.py | WORKING (17 tests) |
 | Unified workflow | .github/workflows/cloud-full-pipeline.yml | WORKING (11 steps) |
 | Optional local CLI | scripts/autoclip_cli.py | AVAILABLE (not required for cloud operation) |
+| Termux bootstrap | scripts/termux/install.sh | PROPOSED (remote terminal only) |
 | Legacy ENGINE | legacy/engine/ | ARCHIVED (deleted from local, kept in repo) |
 
 ## Testing
