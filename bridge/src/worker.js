@@ -141,6 +141,8 @@ function dashboardAccessConfig(env) {
   const audience = String(env.CF_ACCESS_AUD || "").trim();
   const allowedEmails = String(env.CF_ACCESS_ALLOWED_EMAILS || "")
     .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const allowedServiceTokenIds = String(env.CF_ACCESS_ALLOWED_SERVICE_TOKEN_IDS || "")
+    .split(",").map((value) => value.trim()).filter(Boolean);
 
   let parsed;
   try {
@@ -149,8 +151,8 @@ function dashboardAccessConfig(env) {
     return null;
   }
   if (parsed.protocol !== "https:" || parsed.pathname !== "/" ||
-      parsed.search || parsed.hash || !audience || !allowedEmails.length) return null;
-  return { issuer: teamDomain, jwksUrl: teamDomain + "/cdn-cgi/access/certs", audience, allowedEmails };
+      parsed.search || parsed.hash || !audience || (!allowedEmails.length && !allowedServiceTokenIds.length)) return null;
+  return { issuer: teamDomain, jwksUrl: teamDomain + "/cdn-cgi/access/certs", audience, allowedEmails, allowedServiceTokenIds };
 }
 
 function decodeBase64Url(value) {
@@ -200,9 +202,12 @@ async function verifyDashboardAccess(request, env) {
     }
 
     const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (!audiences.includes(config.audience) ||
-        typeof claims.email !== "string" ||
-        !config.allowedEmails.includes(claims.email.trim().toLowerCase())) {
+    const emailAllowed = typeof claims.email === "string" &&
+      config.allowedEmails.includes(claims.email.trim().toLowerCase());
+    const serviceTokenAllowed = claims.type === "app" && claims.sub === "" &&
+      typeof claims.common_name === "string" &&
+      config.allowedServiceTokenIds.includes(claims.common_name);
+    if (!audiences.includes(config.audience) || (!emailAllowed && !serviceTokenAllowed)) {
       return { configured: true, valid: false };
     }
 
