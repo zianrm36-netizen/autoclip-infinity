@@ -1,5 +1,6 @@
 """Regression tests for the dedicated AUTOCLIP_INFINITY Drive-root guard."""
 import configparser
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,6 +46,13 @@ class VerifyDriveRootTests(unittest.TestCase):
                 verify_drive_root, "EXPECTED_ROOT_ID", "dedicated-root"
             ):
                 self.assertEqual(verify_drive_root.main(), 2)
+
+    def test_environment_cannot_override_the_approved_root(self):
+        with patch.dict(os.environ, {"AUTOCLIP_DRIVE_ROOT_FOLDER_ID": "personal-drive-root"}):
+            self.assertEqual(
+                verify_drive_root.EXPECTED_ROOT_ID,
+                "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8",
+            )
 
     def test_rejects_missing_config(self):
         with tempfile.TemporaryDirectory() as temporary:
