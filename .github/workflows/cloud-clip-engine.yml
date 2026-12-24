@@ -142,7 +142,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VIDEO="$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
           python - <<'PY'
           import json
           from pathlib import Path
