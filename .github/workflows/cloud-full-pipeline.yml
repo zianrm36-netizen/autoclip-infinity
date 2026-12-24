@@ -57,6 +57,16 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --upgrade faster-whisper av requests
 
+      - name: Verify FFmpeg subtitle filter support
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! ffmpeg -hide_banner -filters 2>/dev/null | grep -Eq '[[:space:]]subtitles[[:space:]]'; then
+            echo "FFmpeg subtitles filter is unavailable (libass support required)."
+            exit 1
+          fi
+          echo "FFMPEG_SUBTITLES_FILTER_READY"
+
       - name: Validate job ID
         env:
           JOB_ID: ${{ inputs.job_id }}
