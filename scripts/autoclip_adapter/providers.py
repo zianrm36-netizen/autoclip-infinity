@@ -214,13 +214,13 @@ class GoogleDriveReader:
         listing = self._list(f"'{self._escape_query(pipeline['id'])}' in parents and trashed = false", page_size=100)
         items: list[dict[str, Any]] = []
         for raw in listing["files"]:
-            if not isinstance(raw, dict):
+            if not isinstance(raw, dict) or pipeline["id"] not in raw.get("parents", []):
                 continue
             normalized = self._normalize_item(raw)
             if normalized["is_folder"] and normalized["name"] == "clips":
                 clips = self._list(f"'{self._escape_query(str(normalized['id']))}' in parents and trashed = false", page_size=100)
                 for clip in clips["files"]:
-                    if isinstance(clip, dict):
+                    if isinstance(clip, dict) and normalized["id"] in clip.get("parents", []):
                         items.append(self._artifact(clip, job_id))
             elif not normalized["is_folder"] and not normalized["is_shortcut"]:
                 items.append(self._artifact(raw, job_id))
