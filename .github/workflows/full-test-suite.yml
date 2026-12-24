@@ -51,3 +51,12 @@ jobs:
 
       - name: Run visual HARP v2 tests
         run: python -m unittest scripts.harp.test_analyzer -b
+
+      - name: Run AUTOCLIP read-only adapter synthetic tests
+        run: python -m unittest -b scripts.test_autoclip_adapter
+
+      - name: Run AUTOCLIP MCP stdio transport tests
+        run: python -m unittest -b scripts.test_autoclip_mcp_stdio
+
+      - name: Run AUTOCLIP provider scope tests
+        run: python -m unittest -b scripts.test_autoclip_providers
