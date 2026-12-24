@@ -843,16 +843,21 @@ class LocalSourceSpacePreflightTests(unittest.TestCase):
 
 
 class PipelineUploadGuardTests(unittest.TestCase):
-    def test_allows_only_deliverable_states_with_rendered_clips(self):
-        for status in ("completed", "completed_partial"):
-            with self.subTest(status=status):
-                self.assertEqual(
-                    require_successful_pipeline({
-                        "status": status,
-                        "counts": {"clips_rendered": 1},
-                    }),
-                    status,
-                )
+    def test_allows_only_fully_completed_state_with_rendered_clips(self):
+        self.assertEqual(
+            require_successful_pipeline({
+                "status": "completed",
+                "counts": {"clips_rendered": 1},
+            }),
+            "completed",
+        )
+
+    def test_blocks_partial_render_even_when_some_clips_succeeded(self):
+        with self.assertRaisesRegex(RuntimeError, "Pipeline ended with status"):
+            require_successful_pipeline({
+                "status": "completed_partial",
+                "counts": {"clips_rendered": 1, "clips_failed": 1},
+            })
 
     def test_blocks_analysis_only_and_failed_states(self):
         for status in (
