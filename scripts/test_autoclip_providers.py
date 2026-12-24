@@ -9,6 +9,7 @@ from scripts.autoclip_adapter.providers import (
     GoogleDriveReader,
     GoogleOAuthTokenProvider,
     ProviderError,
+    build_runtime,
     RuntimeConfig,
     _NoRedirect,
 )
@@ -124,6 +125,40 @@ class ProviderTests(unittest.TestCase):
             for name, value in old.items():
                 if value is not None:
                     os.environ[name] = value
+
+    def test_runtime_binds_dynamic_request_user_to_one_allowed_operator(self):
+        values = {
+            "AUTOCLIP_DRIVE_INPUT_FOLDER_ID": "input-root",
+            "AUTOCLIP_DRIVE_OUTPUT_FOLDER_ID": "output-root",
+            "AUTOCLIP_ALLOWED_USER_ID": "owner-user",
+            "AUTOCLIP_REQUEST_USER_ID": "different-user",
+            "AUTOCLIP_BRIDGE_BASE_URL": "https://bridge.example.com",
+            "GOOGLE_OAUTH_CLIENT_ID": "client-id",
+            "GOOGLE_OAUTH_CLIENT_SECRET": "client-secret",
+            "GOOGLE_OAUTH_REFRESH_TOKEN": "refresh-token",
+            "CF_ACCESS_CLIENT_ID": "access-id",
+            "CF_ACCESS_CLIENT_SECRET": "access-secret",
+        }
+        old = {name: os.environ.get(name) for name in values}
+        try:
+            os.environ.update(values)
+            config = RuntimeConfig.from_env()
+            drive, jobs, request_user_id = build_runtime(config)
+            self.assertEqual(request_user_id, "different-user")
+            self.assertFalse(jobs.user_can_access_job(request_user_id, "job-1"))
+            self.assertTrue(jobs.user_can_access_job("owner-user", "job-1"))
+            self.assertEqual(drive.input_folder_id, "input-root")
+        finally:
+            for name, value in old.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    def test_bridge_404_is_mapped_to_missing_job(self):
+        bridge = BridgeAccessJobReader("https://bridge.example.com", "id", "secret")
+        with patch("scripts.autoclip_adapter.providers._read_response", side_effect=ProviderError("provider_not_found")):
+            self.assertIsNone(bridge.get_task_by_job_id("job-missing"))
 
     def test_redirects_are_never_followed_by_provider_http_client(self):
         handler = _NoRedirect()
