@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify latest staging CI
+      - name: Verify all staging CI for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -30,14 +30,37 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          RUNS="$(gh api "repos/${GH_REPO}/actions/workflows/bridge-tests.yml/runs?head_sha=${TARGET_SHA}&per_page=100")"
-          MATCH="$(jq -r '[.workflow_runs[] | select(.head_sha == env.TARGET_SHA and .name == "AUTOCLIP Bridge Tests" and (.event == "push" or .event == "workflow_dispatch"))] | sort_by(.run_number) | last // empty' <<< "$RUNS")"
-          STATUS="$(jq -r '.status // "missing"' <<< "$MATCH")"
-          CONCLUSION="$(jq -r '.conclusion // "missing"' <<< "$MATCH")"
-          if [[ "$STATUS" != "completed" || "$CONCLUSION" != "success" ]]; then
-            echo "Staging Bridge CI must pass for this exact commit before deployment." >&2
-            exit 1
-          fi
+
+          check_workflow() {
+            local workflow_file="$1"
+            local expected_name="$2"
+            local runs match status conclusion
+            runs="$(gh api "repos/${GH_REPO}/actions/workflows/${workflow_file}/runs?head_sha=${TARGET_SHA}&per_page=100")"
+            match="$(jq -c --arg sha "$TARGET_SHA" --arg name "$expected_name" '
+              [.workflow_runs[]
+                | select(
+                    .head_sha == $sha
+                    and .head_branch == "cloud-agent-integration-staging"
+                    and .name == $name
+                    and (.event == "push" or .event == "workflow_dispatch")
+                  )
+              ]
+              | sort_by(.run_number)
+              | last // empty
+            ' <<< "$runs")"
+            status="$(jq -r '.status // "missing"' <<< "${match:-{}}")"
+            conclusion="$(jq -r '.conclusion // "missing"' <<< "${match:-{}}")"
+            if [[ "$status" != "completed" || "$conclusion" != "success" ]]; then
+              echo "Required staging CI failed or is missing: ${workflow_file} (${status}/${conclusion})" >&2
+              exit 1
+            fi
+            echo "PASS: ${workflow_file} (${TARGET_SHA})"
+          }
+
+          check_workflow "bridge-tests.yml" "AUTOCLIP Bridge Tests"
+          check_workflow "pipeline-tests.yml" "AUTOCLIP Pipeline Tests"
+          check_workflow "cloud-agent-runner.yml" "AUTOCLIP Cloud Runner"
+          check_workflow "workflow-quality-security.yml" "Workflow Quality and Security Audit"
 
       - name: Set up Node.js
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
