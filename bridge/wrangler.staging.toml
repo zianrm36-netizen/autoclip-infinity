@@ -1,0 +1,10 @@
+name = "autoclip-bridge-staging"
+main = "src/worker.js"
+compatibility_date = "2026-12-21"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "autoclip-bridge-staging-db"
+database_id = "REPLACE_DURING_STAGING_DEPLOY"
+migrations_dir = "migrations"
