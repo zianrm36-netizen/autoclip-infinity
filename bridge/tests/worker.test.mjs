@@ -263,3 +263,59 @@ test("oversized task request is rejected without inserting a task", async (t) =>
 });
 
 console.log("Bridge test harness: SQLite in-memory D1 adapter");
+
+
+test("Ubuntu development tasks are allowlisted and validated", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  for (const [action, payload] of [
+    ["agent_diagnostics", {}],
+    ["repo_status", {}],
+    ["run_tests", { suite: "router" }],
+  ]) {
+    const response = await worker.fetch(
+      request("/v1/tasks", "POST", { action, payload }), env
+    );
+    assert.equal(response.status, 201, action);
+  }
+
+  const invalid = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "run_tests", payload: { suite: "arbitrary", command: "rm -rf /" },
+    }), env
+  );
+  assert.equal(invalid.status, 400);
+});
+
+test("Ubuntu development agent cannot claim ordinary video-processing tasks", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const processResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "sample.mp4", job_id: "JOB-001" },
+    }), env
+  );
+  assert.equal(processResponse.status, 201);
+
+  const devResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "repo_status", payload: {},
+    }), env
+  );
+  assert.equal(devResponse.status, 201);
+
+  const devPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "ubuntu-dev-01" }), env
+  );
+  const devClaim = await devPoll.json();
+  assert.equal(devClaim.task.action, "repo_status");
+
+  const regularPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "cloud-worker-01" }), env
+  );
+  const regularClaim = await regularPoll.json();
+  assert.equal(regularClaim.task.action, "process");
+});
