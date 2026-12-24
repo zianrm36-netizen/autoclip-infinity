@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """AUTOCLIP INFINITY terminal client. Python standard library only."""
-import getpass,json,os,sys,urllib.error,urllib.parse,urllib.request
+import getpass,hashlib,json,os,sys,urllib.error,urllib.parse,urllib.request
 from pathlib import Path
 CONFIG_DIR=Path.home()/".config"/"autoclip"
 CONFIG_FILE=CONFIG_DIR/"config.json"
@@ -11,11 +11,12 @@ def load_config():
  except (OSError,ValueError):return {}
 def save_config(c):
  CONFIG_DIR.mkdir(parents=True,exist_ok=True);t=CONFIG_FILE.with_suffix(".tmp");t.write_text(json.dumps(c,indent=2),encoding="utf-8");os.chmod(t,0o600);t.replace(CONFIG_FILE);os.chmod(CONFIG_FILE,0o600)
-def request(c,m,p,data=None,auth=True):
+def request(c,m,p,data=None,auth=True,extra_headers=None):
  base=c.get("server") or DEFAULT_SERVER
  if not base:raise RuntimeError("URL server AUTOCLIP belum dikonfigurasi.")
  h={"Accept":"application/json","Content-Type":"application/json"}
  if auth and c.get("token"):h["Authorization"]="Bearer "+c["token"]
+ if extra_headers:h.update(extra_headers)
  body=None if data is None else json.dumps(data).encode()
  q=urllib.request.Request(base.rstrip("/")+p,data=body,headers=h,method=m)
  try:
@@ -34,8 +35,18 @@ def configure(c):
  c["server"]=s.rstrip("/");save_config(c)
 def login(c):
  configure(c);name=input("ID AUTOCLIP: ").strip();pw=getpass.getpass("Password: ")
- r=request(c,"POST","/v1/auth/login",{"username":name,"password":pw},False)
+ challenge=request(c,"GET","/v1/auth/challenge?username="+urllib.parse.quote(name,safe=""),None,False)
+ derived=hashlib.pbkdf2_hmac("sha256",pw.encode("utf-8"),bytes.fromhex(challenge["salt"]),int(challenge["iterations"]),dklen=32).hex()
+ r=request(c,"POST","/v1/auth/login",{"username":name,"derived_key":derived},False)
  c["token"]=r["token"];c["username"]=r.get("user",{}).get("username",name);save_config(c);print(f"\nLogin berhasil. Halo, {c['username']}!\n")
+def bootstrap(c):
+ configure(c);secret=getpass.getpass("Bootstrap secret (tidak disimpan): ");name=input("ID AUTOCLIP baru: ").strip();pw=getpass.getpass("Password baru (min. 12 karakter): ")
+ headers={"X-Bootstrap-Secret":secret}
+ challenge=request(c,"POST","/v1/auth/bootstrap/challenge",{"username":name},False,headers)
+ derived=hashlib.pbkdf2_hmac("sha256",pw.encode("utf-8"),bytes.fromhex(challenge["salt"]),int(challenge["iterations"]),dklen=32).hex()
+ result=request(c,"POST","/v1/auth/bootstrap",{"username":name,"salt":challenge["salt"],"derived_key":derived},False,headers)
+ print("Akun berhasil dibuat. Hapus secret bootstrap dari server, lalu jalankan autoclip untuk login.")
+
 def ensure(c):
  if c.get("token"):
   try:request(c,"GET","/v1/system/status");return
@@ -55,6 +66,9 @@ Mode awal hanya chat dan baca status; submit job/pemrosesan video belum aktif.
 """)
 def main():
  c=load_config()
+ if len(sys.argv)>1 and sys.argv[1]=="bootstrap":
+  try:bootstrap(c);return 0
+  except (RuntimeError,KeyError) as e:print("Bootstrap gagal:",e,file=sys.stderr);return 1
  try:ensure(c)
  except (RuntimeError,KeyError) as e:print("Gagal masuk:",e,file=sys.stderr);return 1
  print("AUTOCLIP INFINITY — AI TERMINAL\nKetik /help untuk bantuan.")
