@@ -26,7 +26,14 @@ The Worker code and D1 schema change are staged only. Before using the agent, an
 
 ## Bootstrap and preflight
 
-From the repository root, prepare the isolated Python environment:
+Clone the dedicated staging branch into a separate directory (do not overwrite an existing AUTOCLIP folder):
+
+```sh
+git clone --branch bridge/ubuntu-termux-agent-staging --single-branch https://github.com/zianrm36-netizen/autoclip-infinity.git ~/AUTOCLIP_INFINITY_AGENT
+cd ~/AUTOCLIP_INFINITY_AGENT
+```
+
+Prepare the isolated Python environment:
 
 ```sh
 bash bridge/agent/bootstrap.sh
