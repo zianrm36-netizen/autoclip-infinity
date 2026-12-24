@@ -1,6 +1,6 @@
 # AUTOCLIP INFINITY — Operations Runbook
 
-**Operating model:** cloud-first. Normal operation requires no Termux, Android shell, local Python, local rclone, or phone-side background process.
+**Operating model:** cloud-first. Normal pipeline operation requires no Termux, Android shell, local Python, local rclone, or phone-side background process.
 **Audience:** repository operator.
 **Related:** [README.md](README.md), [ARCHITECTURE.md](ARCHITECTURE.md), [PROJECT_STATE.md](PROJECT_STATE.md).
 
@@ -44,7 +44,11 @@ Processing and Drive upload are separate approvals. If processing is not explici
 
 ## Optional developer tooling (not required)
 
-`scripts/autoclip_cli.py` and local test commands remain optional for use on a supported computer. They are not required to upload a source, run the cloud pipeline, or retrieve cloud results. Do not install or run Termux on the user's phone for AUTOCLIP operation.
+`scripts/autoclip_cli.py` and local test commands remain optional for use on a supported computer. They are not required to upload a source, run the cloud pipeline, or retrieve cloud results.
+
+### Optional Termux remote terminal
+
+See [docs/TERMUX_BOOTSTRAP.md](docs/TERMUX_BOOTSTRAP.md) for the proposed installer and setup. Termux is only a remote SSH control terminal for the existing GitHub Codespace; the clipping engine, Python, FFmpeg, and video processing remain in the cloud. The installer does not create or delete Codespaces and does not configure Cloudflare, D1, or payment services. The current `autoclip` command only connects to the remote shell; status/job subcommands are a separate future task.
 
 ## Automated validation
 
@@ -63,7 +67,6 @@ GitHub Actions runs the relevant suites for changes to the router, HARP, pipelin
 - Confirm `confirm_drive_upload` was explicitly enabled if a Drive write was intended.
 - Check the workflow's Drive-space preflight and destination-conflict messages.
 - Never delete INPUT or completed OUTPUT files just to make a retry succeed. Use a new unique job ID only after confirming that doing so will not create an unwanted duplicate job or output.
-
 
 ### Transcription checkpoint recovery (staging Cloud Runner)
 
@@ -94,6 +97,7 @@ A Bridge lease expiry can make a task eligible for retry, but it does not make a
 - This is currently an explicit safety trade-off: do not add automatic checkpoint uploads to Drive, artifact retention of rendered videos, or cross-run restore without a separate storage/retention design and explicit approval. Such changes affect storage cost, user video privacy, and Drive usage.
 - Recovery decision by failure boundary: (1) before output upload, retry may recompute from the preserved INPUT source; (2) during output upload, treat the existing job folder as partial and stop for manual reconciliation; (3) after all output files are verified but before the success manifest is published, stop because the folder lacks a trusted completion marker; (4) after manifest publication but before Bridge acknowledgement, retry may reuse output only after the manifest identity, inventory, and remote hashes all verify.
 - No recovery path may delete, rename, or overwrite INPUT/OUTPUT automatically. Keep the same job ID blocked while an incomplete output folder exists; an authorized operator must approve any manual remediation.
+
 ### AI verification falls back
 
 The pipeline may finish with heuristic-only verification when free AI providers are unavailable or return malformed responses. Check the workflow report's `ai_verified` and fallback reason fields. Do not interpret a successful render as proof that AI verification succeeded.
