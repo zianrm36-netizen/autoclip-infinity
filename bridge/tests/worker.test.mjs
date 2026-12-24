@@ -294,6 +294,13 @@ test("Ubuntu development agent cannot claim ordinary video-processing tasks", as
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
 
+  const devResponse = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "repo_status", payload: {},
+    }), env
+  );
+  assert.equal(devResponse.status, 201);
+
   const processResponse = await worker.fetch(
     request("/v1/tasks", "POST", {
       action: "process",
@@ -302,22 +309,17 @@ test("Ubuntu development agent cannot claim ordinary video-processing tasks", as
   );
   assert.equal(processResponse.status, 201);
 
-  const devResponse = await worker.fetch(
-    request("/v1/tasks", "POST", {
-      action: "repo_status", payload: {},
-    }), env
-  );
-  assert.equal(devResponse.status, 201);
-
-  const devPoll = await worker.fetch(
-    request("/v1/agent/poll", "POST", { agent_id: "ubuntu-dev-01" }), env
-  );
-  const devClaim = await devPoll.json();
-  assert.equal(devClaim.task.action, "repo_status");
-
+  // A regular cloud worker must skip the older development-only task.
   const regularPoll = await worker.fetch(
     request("/v1/agent/poll", "POST", { agent_id: "cloud-worker-01" }), env
   );
   const regularClaim = await regularPoll.json();
   assert.equal(regularClaim.task.action, "process");
+
+  // The Ubuntu development agent receives only the dedicated task.
+  const devPoll = await worker.fetch(
+    request("/v1/agent/poll", "POST", { agent_id: "ubuntu-dev-01" }), env
+  );
+  const devClaim = await devPoll.json();
+  assert.equal(devClaim.task.action, "repo_status");
 });
