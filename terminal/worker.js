@@ -18,14 +18,14 @@ async function handle(r,e){
  if(!e.DB)return json({ok:false,error:"database_not_configured"},503);
  if(m==="POST"&&p==="/v1/auth/bootstrap/challenge"){
   if(!e.BOOTSTRAP_SECRET||!eq(r.headers.get("x-bootstrap-secret")||"",e.BOOTSTRAP_SECRET))return json({ok:false,error:"bootstrap_forbidden"},403);
-  if(!e.PASSWORD_PEPPER)return json({ok:false,error:"password_pepper_not_configured"},503);
+  if(typeof e.PASSWORD_PEPPER!=="string"||e.PASSWORD_PEPPER.length<32)return json({ok:false,error:"password_pepper_not_configured"},503);
   const b=await read(r);if(!validId(b?.username))return json({ok:false,error:"invalid_username"},400);
   const count=await e.DB.prepare("SELECT COUNT(*) AS n FROM terminal_users").first();if((count?.n||0)!==0)return json({ok:false,error:"bootstrap_used"},409);
   return json({ok:true,salt:rand(16),iterations:PASSWORD_ITERATIONS});
  }
  if(m==="POST"&&p==="/v1/auth/bootstrap"){
   if(!e.BOOTSTRAP_SECRET||!eq(r.headers.get("x-bootstrap-secret")||"",e.BOOTSTRAP_SECRET))return json({ok:false,error:"bootstrap_forbidden"},403);
-  if(!e.PASSWORD_PEPPER)return json({ok:false,error:"password_pepper_not_configured"},503);
+  if(typeof e.PASSWORD_PEPPER!=="string"||e.PASSWORD_PEPPER.length<32)return json({ok:false,error:"password_pepper_not_configured"},503);
   const b=await read(r);if(!validId(b?.username)||! /^[0-9a-f]{32}$/i.test(b?.salt||"")||!validHex(b?.derived_key))return json({ok:false,error:"invalid_account_fields"},400);
   const now=new Date().toISOString(),v=await verifier(b.derived_key,e.PASSWORD_PEPPER);
   try{await e.DB.batch([
@@ -62,6 +62,9 @@ async function handle(r,e){
   const b=await read(r),msg=typeof b?.message==="string"?b.message.trim():"";if(!msg||msg.length>4000)return json({ok:false,error:"invalid_message"},400);
   const now=new Date().toISOString();
   if(/\b(status|progres|progress|cek sistem|kondisi sistem)\b/i.test(msg)){const br=await bridge(e,"/health"),d=br.ok?await bridge(e,"/v1/tasks?limit=10"):null,rows=d?.tasks||[],list=rows.length?rows.map(x=>x.id+": "+x.status).join("\n"):"Belum ada job.";const reply="Bridge: "+(br.ok?"online":"belum terhubung")+". AI: "+(e.AI?"tersedia":"belum dikonfigurasi")+".\n"+list+"\nMode read-only.";return json({ok:true,reply});}
+  const hourAgo=new Date(Date.now()-3600000).toISOString();
+  const usage=await e.DB.prepare("SELECT COUNT(*) AS n FROM terminal_chat_messages WHERE user_id=? AND role='user' AND created_at>?").bind(user.id,hourAgo).first();
+  if((usage?.n||0)>=30)return json({ok:false,error:"chat_rate_limited"},429);
   if(!e.AI)return json({ok:false,error:"ai_not_configured"},503);
   const hist=await e.DB.prepare("SELECT role,content FROM terminal_chat_messages WHERE user_id=? ORDER BY created_at DESC LIMIT 10").bind(user.id).all();
   const messages=[{role:"system",content:"Kamu AUTOCLIP INFINITY AI Terminal. Jawab Bahasa Indonesia santai dan jujur. Saat ini hanya chat dan baca status. Jangan mengaku mengubah kode, menjalankan job, memproses video, atau mengakses Drive. Perintah tulis dan pemrosesan belum aktif. Jangan meminta password, token, atau API key."},...((hist.results||[]).reverse()),{role:"user",content:msg}];
