@@ -106,7 +106,6 @@ jobs:
           print("RCLONE_CONFIG_VALID: dedicated AUTOCLIP_INFINITY root configured.")
           PY
           python scripts/verify_drive_root.py
-          rclone listremotes | grep -Fx 'gdrive:'
 
       - name: Install rclone
         run: |
@@ -114,6 +113,7 @@ jobs:
           sudo -v
           curl -fsSL https://rclone.org/install.sh | sudo bash
           rclone version
+          rclone listremotes | grep -Fx 'gdrive:'
 
       - name: Preflight and enqueue exactly one staging task
         id: enqueue
