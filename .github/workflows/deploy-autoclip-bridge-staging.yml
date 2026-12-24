@@ -128,7 +128,7 @@ jobs:
       - name: Verify authenticated agent connectivity without claiming tasks
         env:
           BRIDGE_STAGING_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
-          STAGING_BRIDGE_URL: https://autoclip-bridge-staging.${{ secrets.CLOUDFLARE_WORKERS_SUBDOMAIN }}.workers.dev
+          STAGING_BRIDGE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
         shell: bash
         run: |
           set -euo pipefail
