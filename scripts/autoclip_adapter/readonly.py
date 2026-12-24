@@ -147,8 +147,11 @@ class ReadOnlyAutoClipAdapter:
             size = item.get("size_bytes")
             if not isinstance(size, int) or size < 0:
                 continue
+            source_id = _safe_text(item.get("id"), 160)
+            if not source_id:
+                continue
             items.append({
-                "source_id": _safe_text(item.get("id"), 160),
+                "source_id": source_id,
                 "name": _safe_text(item.get("name"), 240),
                 "mime_type": _safe_text(item.get("mime_type"), 100).lower(),
                 "size_bytes": size,
