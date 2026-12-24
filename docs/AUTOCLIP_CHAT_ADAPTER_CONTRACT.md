@@ -209,6 +209,36 @@ A standard-library-only provider implementation now exists in `scripts/autoclip_
 - The operator identity is pinned to one configured `AUTOCLIP_ALLOWED_USER_ID`. Other identities fail closed. This is single-operator mode, not multi-user job ownership.
 - The MCP process writes protocol messages to stdout only; startup diagnostics are generic and go to stderr.
 
-Required runtime environment variable *names* (values must be injected by a secret manager and never committed): `AUTOCLIP_DRIVE_INPUT_FOLDER_ID`, `AUTOCLIP_DRIVE_OUTPUT_FOLDER_ID`, `AUTOCLIP_ALLOWED_USER_ID`, `AUTOCLIP_BRIDGE_BASE_URL`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN`, `CF_ACCESS_CLIENT_ID`, and `CF_ACCESS_CLIENT_SECRET`.
+Required runtime environment variable *names* (values must be injected by a secret manager and never committed): `AUTOCLIP_DRIVE_INPUT_FOLDER_ID`, `AUTOCLIP_DRIVE_OUTPUT_FOLDER_ID`, `AUTOCLIP_ALLOWED_USER_ID`, `AUTOCLIP_REQUEST_USER_ID`, `AUTOCLIP_BRIDGE_BASE_URL`, `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REFRESH_TOKEN`, `CF_ACCESS_CLIENT_ID`, and `CF_ACCESS_CLIENT_SECRET`.
 
 This runtime has not been configured or launched against real accounts. The Drive refresh token must have the narrowest practical read-only scope, and its account must only be authorized for the dedicated AUTOCLIP folders. The code pins root IDs, but deployment still requires review of the actual account grants, Cloudflare Access policy, and secret storage. Do not deploy or expose it until that review and explicit approval are complete.
+
+
+### LibreChat stdio configuration shape
+
+LibreChat supports operator-managed stdio MCP servers in `librechat.yaml`. The intended configuration shape is below; it is a template only and must not be applied until the private host, account grants, and secrets have been reviewed.
+
+```yaml
+mcpServers:
+  autoclip-infinity:
+    type: stdio
+    command: python
+    args:
+      - -m
+      - scripts.autoclip_adapter
+    env:
+      AUTOCLIP_REQUEST_USER_ID: '{{LIBRECHAT_USER_ID}}'
+      AUTOCLIP_ALLOWED_USER_ID: ${AUTOCLIP_ALLOWED_USER_ID}
+      AUTOCLIP_DRIVE_INPUT_FOLDER_ID: ${AUTOCLIP_DRIVE_INPUT_FOLDER_ID}
+      AUTOCLIP_DRIVE_OUTPUT_FOLDER_ID: ${AUTOCLIP_DRIVE_OUTPUT_FOLDER_ID}
+      AUTOCLIP_BRIDGE_BASE_URL: ${AUTOCLIP_BRIDGE_BASE_URL}
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET}
+      GOOGLE_OAUTH_REFRESH_TOKEN: ${GOOGLE_OAUTH_REFRESH_TOKEN}
+      CF_ACCESS_CLIENT_ID: ${CF_ACCESS_CLIENT_ID}
+      CF_ACCESS_CLIENT_SECRET: ${CF_ACCESS_CLIENT_SECRET}
+    timeout: 60000
+    initTimeout: 30000
+```
+
+The process receives the current LibreChat user ID from a server-resolved placeholder and compares it with the one allowed operator ID. Any other user is denied by the adapter before the Bridge lookup. Do not expose this MCP server to other LibreChat accounts until per-user ownership is implemented.
