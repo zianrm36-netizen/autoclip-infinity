@@ -50,7 +50,7 @@ From the repository root, run:
 bash bridge/agent/preflight.sh
 ```
 
-This checks Python, Node.js, Git, the staged migration and Worker files, then runs the local agent unit tests and Bridge tests. It does not contact the live Worker, access Drive, modify repository files, or process videos. Python 3.10+ and Node.js 22.5+ are required for the full test preflight; Node.js 24 is recommended to match CI.
+This checks Python, Node.js, Git, the staged migration and Worker files, then runs the local agent unit tests and Bridge tests. It does not contact the live Worker, access Drive, modify tracked source files, or process videos. Python may create ignored bytecode cache files. Python 3.10+ and Node.js 22.5+ are required for the full test preflight; Node.js 24 is recommended to match CI.
 
 ## Configuration
 
