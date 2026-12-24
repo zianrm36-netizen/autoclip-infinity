@@ -10,6 +10,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import subprocess
 import sys
 import threading
@@ -81,7 +82,7 @@ def run_fixed(command: list[str], cwd: Path, timeout: int = 240) -> dict:
         child_env = {
             key: value for key, value in os.environ.items()
             if not any(marker in key.upper() for marker in (
-                "TOKEN", "SECRET", "PASSWORD", "API_KEY", "CREDENTIAL"
+                "TOKEN", "SECRET", "PASSWORD", "API_KEY", "APIKEY", "ACCESS_KEY", "PRIVATE_KEY", "CREDENTIAL"
             ))
         }
         child_env["PYTHONUNBUFFERED"] = "1"
@@ -173,7 +174,6 @@ def heartbeat_loop(client: BridgeClient, task_id: str, lease_token: str, stop: t
 def process_task(client: BridgeClient, task: dict, repo: Path) -> None:
     task_id = task.get("id")
     lease_token = task.get("lease_token")
-    import re
     if (
         not isinstance(task_id, str) or not re.fullmatch(r"[0-9a-f-]{36}", task_id, re.I)
         or not isinstance(lease_token, str)
@@ -221,7 +221,6 @@ def main() -> int:
         return 2
 
     agent_id = os.environ.get("AUTCLIP_AGENT_ID", "ubuntu-dev-01")
-    import re
     if not agent_id.startswith(AGENT_PREFIX) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", agent_id):
         print(f"AUTCLIP_AGENT_ID must be a valid ID starting with {AGENT_PREFIX}", file=sys.stderr)
         return 2
