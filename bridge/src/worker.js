@@ -382,6 +382,7 @@ export default {
         WHERE id = (
           SELECT id FROM tasks
           WHERE status = 'queued'
+            AND (? NOT LIKE 'ubuntu-dev-%' OR action IN ('agent_diagnostics', 'repo_status', 'run_tests'))
             AND attempt_count < max_attempts
             AND (next_retry_at IS NULL OR next_retry_at <= ?)
           ORDER BY created_at ASC
