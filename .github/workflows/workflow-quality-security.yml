@@ -3,7 +3,9 @@ name: Workflow Quality and Security Audit
 on:
   push:
     branches:
+      - main
       - cloud-agent-integration-staging
+      - bridge/ubuntu-termux-agent-staging
     paths:
       - ".github/workflows/**"
       - ".github/actionlint.yaml"
