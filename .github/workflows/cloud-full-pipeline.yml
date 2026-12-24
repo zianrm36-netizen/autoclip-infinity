@@ -135,12 +135,17 @@ jobs:
       - name: Download source video
         env:
           VIDEO_FILE: ${{ inputs.video_file }}
+        shell: bash
         run: |
           set -euo pipefail
           if [ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]; then
             echo "Only a filename is allowed."
             exit 1
           fi
+          case "${VIDEO_FILE##*.}" in
+            mp4|MP4|mov|MOV|mkv|MKV|webm|WEBM|m4v|M4V) ;;
+            *) echo "Unsupported video extension."; exit 1 ;;
+          esac
           mkdir -p input out/PIPELINE
           rclone copyto \
             "gdrive:INPUT/$VIDEO_FILE" \
