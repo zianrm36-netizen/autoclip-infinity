@@ -2,11 +2,18 @@
 
 Cloud-first automated video clipping pipeline.
 
-**Current operating mode:** cloud-only. No Termux, Android scripts, or local device setup is required.
+**Compute mode:** cloud-first; video processing stays in cloud. An optional Termux AI Terminal client is under development as a lightweight control surface (not deployed yet).
 **Compute:** GitHub Actions (Ubuntu runners)
 **Storage:** dedicated Google Drive folder `AUTOCLIP_INFINITY/{INPUT,OUTPUT}`
 **Main workflow:** `.github/workflows/cloud-full-pipeline.yml`
 **Visual candidate workflow:** `.github/workflows/cloud-clip-engine.yml`
+
+
+## AI Terminal (Termux Preview)
+
+A new isolated terminal client and Cloudflare Worker backend are being developed on a draft feature branch. The intended entry point is the single command `autoclip`, followed by AUTOCLIP ID/password login. The client uses Python's standard library only and can be reinstalled on another phone; it stores a revocable session token, not the password.
+
+Current prototype scope is chat plus read-only Bridge status/job lookup. Task submission, video processing, repository writes, and deployment commands are intentionally disabled. The Worker, D1 database, Workers AI binding, and Bridge connection have **not** been deployed or configured. Do not run the installer from the main branch until the feature is merged and a verified server URL is published. See [terminal/README.md](terminal/README.md).
 
 ## What It Does
 
@@ -130,7 +137,7 @@ Live smoke tests (require `.env` keys):
 ## Rules (non-negotiable)
 
 1. No rebuild of working components (Whisper cloud, HARP visual, cloud-clip-engine)
-2. All compute and control run in the cloud; no Termux dependency.
+2. All compute and processing run in the cloud; Termux may be used only as an optional control client, never for video processing.
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
 5. No delete / commit / secret changes without explicit approval
