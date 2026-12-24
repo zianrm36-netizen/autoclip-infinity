@@ -309,6 +309,26 @@ class BridgeAccessJobReader:
         self._allowed_user_id = user_id
 
 
+class ScopedJobReader:
+    """Combines the Bridge status source with Drive's exact OUTPUT job artifacts."""
+
+    def __init__(self, bridge: BridgeAccessJobReader, drive: GoogleDriveReader):
+        self._bridge = bridge
+        self._drive = drive
+
+    def get_task_by_job_id(self, job_id: str) -> dict[str, Any] | None:
+        return self._bridge.get_task_by_job_id(job_id)
+
+    def user_can_access_job(self, user_id: str, job_id: str) -> bool:
+        return self._bridge.user_can_access_job(user_id, job_id)
+
+    def list_job_artifacts(self, job_id: str) -> list[dict[str, Any]]:
+        return self._drive.list_job_artifacts(job_id)
+
+    def get_job_report(self, job_id: str) -> dict[str, Any] | None:
+        return self._drive.get_job_report(job_id)
+
+
 @dataclass(frozen=True)
 class RuntimeConfig:
     input_folder_id: str
