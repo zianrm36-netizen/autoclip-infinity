@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   drive-readonly-diagnostics:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/cloud-agent-integration-staging')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -22,6 +22,7 @@ jobs:
       - name: Checkout staging code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: cloud-agent-integration-staging
           persist-credentials: false
 
       - name: Configure dedicated Drive root
