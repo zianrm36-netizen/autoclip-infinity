@@ -113,58 +113,66 @@ jobs:
           rclone copyto "$REMOTE/$SOURCE_FILE" "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
           echo "SOURCE_FILE=$SOURCE_FILE" >> "$GITHUB_ENV"
 
-      - name: Generate Three Test Clips
+      - name: Analyze source with HARP v2
+        shell: bash
+        run: |
+          set -euo pipefail
+          VIDEO="$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
+          python scripts/harp/analyzer.py "$VIDEO" --duration 30 --output reports/harp_report.json
+          echo "HARP_ANALYSIS_COMPLETED"
+
+      - name: Generate top HARP candidate clips
         env:
           JOB_ID: ${{ inputs.job_id }}
         shell: bash
         run: |
           set -euo pipefail
           VIDEO="$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
-          DURATION="$(
-            ffprobe -v error -show_entries format=duration \
-              -of default=noprint_wrappers=1:nokey=1 "$VIDEO"
-          )"
-          echo "Source duration: $DURATION seconds"
-          python - "$DURATION" <<'PY'
-          import os
-          import subprocess
-          import sys
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path("reports/harp_report.json").read_text(encoding="utf-8"))
+          candidates = report.get("candidates", [])
+          if len(candidates) < 3:
+              raise SystemExit("HARP did not produce at least three valid candidates.")
+          selected = candidates[:3]
+          Path("reports/selected_candidates.json").write_text(
+              json.dumps(selected, indent=2), encoding="utf-8"
+          )
+          print("Selected HARP candidates:", [
+              {"start_seconds": c["start_seconds"], "score": c["combined_score"]}
+              for c in selected
+          ])
+          PY
+          python - <<'PY'
+          import json, os, subprocess
           from pathlib import Path
 
-          duration = float(sys.argv[1])
-          clip_length = 30
-          if duration < clip_length:
-              raise SystemExit("Source video is shorter than 30 seconds.")
-
           video = Path(os.environ["RUNNER_TEMP"]) / "autoclip" / "input" / os.environ["SOURCE_FILE"]
+          candidates = json.loads(Path("reports/selected_candidates.json").read_text(encoding="utf-8"))
           Path("clips").mkdir(exist_ok=True)
-          starts = [0, int((duration - clip_length) / 2), int(duration - clip_length)]
-          for index, start in enumerate(starts, 1):
+          for index, candidate in enumerate(candidates, 1):
+              start = int(candidate["start_seconds"])
               output = f"clips/clip_{index:02d}.mp4"
-              print(f"Creating {output} from {start}s", flush=True)
               subprocess.run([
                   "ffmpeg", "-y", "-ss", str(start), "-i", str(video),
-                  "-t", str(clip_length), "-map", "0:v:0", "-map", "0:a?",
+                  "-t", "30", "-map", "0:v:0", "-map", "0:a?",
                   "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
                   "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
                   "-movflags", "+faststart", output
               ], check=True)
-          PY
-          python - <<'PY'
-          import json, os
-          from datetime import datetime, timezone
           report = {
               "job_id": os.environ["JOB_ID"],
-              "task": "three_test_clips",
+              "task": "harp_selected_clips",
               "source_file": os.environ["SOURCE_FILE"],
-              "clip_count": 3,
+              "clip_count": len(candidates),
               "clip_duration_seconds": 30,
+              "selection_method": "HARP v2 preliminary signal score",
+              "harp_status": "preliminary_not_semantic",
               "status": "success",
-              "provider": "github_actions",
-              "completed_at": datetime.now(timezone.utc).isoformat()
+              "provider": "github_actions"
           }
-          with open("reports/job_result.json", "w", encoding="utf-8") as handle:
-              json.dump(report, handle, indent=2)
+          Path("reports/job_result.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
           PY
 
       - name: Upload Clips to Dedicated OUTPUT
