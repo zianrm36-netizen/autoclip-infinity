@@ -83,7 +83,7 @@ def main():
    elif z in ("/help","help"):helptext()
    elif z in ("/logout","logout"):request(c,"POST","/v1/auth/logout");c.pop("token",None);save_config(c);print("Sesi dicabut.");break
    elif z in ("status","cek status"):print(json.dumps(request(c,"GET","/v1/system/status"),indent=2,ensure_ascii=False))
-   elif z in ("cek progres","progres","progress"):print("\\n"+request(c,"POST","/v1/chat",{"message":s}).get("reply","(kosong)"))
+   elif z in ("cek progres","progres","progress"):print("\n"+request(c,"POST","/v1/chat",{"message":s}).get("reply","(kosong)"))
    elif z=="jobs":print(json.dumps(request(c,"GET","/v1/system/tasks?limit=20"),indent=2,ensure_ascii=False))
    elif z.startswith("job "):print(json.dumps(request(c,"GET","/v1/system/tasks/"+urllib.parse.quote(s[4:].strip(),safe="")),indent=2,ensure_ascii=False))
    else:print("\n"+request(c,"POST","/v1/chat",{"message":s}).get("reply","(kosong)"))
