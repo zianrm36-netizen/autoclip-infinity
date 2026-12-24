@@ -487,3 +487,47 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - Drive preflight now enforces a minimum 1 GiB free-space reserve and normalizes directory listing suffixes before collision checks.
 - The separate `workflow-quality-security.yml` run reports failure with zero jobs returned by the Jobs API; this is not the unit-test workflow and remains an unresolved workflow-status anomaly.
 - PR #53 remains draft/unmerged. No real-video processing or Drive output has been performed.
+
+
+---
+
+## Stability & Fusion Checkpoint — 2026-12-24
+
+### Verified repository/CI state
+
+- PR #54 (`research/open-source-fusion-audit-20261224`) remains draft and unmerged. Its latest head at this checkpoint is `ddc7d16237827f63963ec7680d20e1855997341d`.
+- On that PR head, GitHub Actions Full Test Suite run `51535411322` passed; HARP Unit Tests run `51535411325` passed; Cloud Workflow Lint run `51535411311` passed.
+- PR #55 (`bridge/chat-adapter-readonly-staging`) remains draft and unmerged, targeting `cloud-agent-integration-staging`. Bridge Tests run `51533015400` passed on head `82fd916d986b9308acf1e9b0d30168f531f19ade`.
+- Workflow Quality/Security run `51535401356` reports failure, but the GitHub Jobs API returned no jobs. Root cause is unresolved; do not report this check as passed.
+
+### Fusion decisions
+
+- Keep the existing Whisper + HARP v3.2 + AI Router + FFmpeg cloud pipeline as the processing core; do not replace working components merely to copy another repository.
+- Reuse external open-source projects selectively by capability, license, maintenance, security, and total cost. Do not import entire apps or expose broad shell/browser/file tools to AUTOCLIP.
+- Nusantara Bots, OpenAgent Android, and Agora are reference candidates only. They do not currently satisfy the full no-key/no-card/no-hosting-cost requirement; Nusantara Bots requires a user-supplied model endpoint/API key and companion server for MCP-backed features.
+- The leading control-surface direction remains a Cloudflare-hosted installable PWA + Worker + remote MCP, but it is design-only and has not been deployed. Workers AI free quota is finite; quota exhaustion must fail closed with no paid fallback.
+
+### Not production-ready yet
+
+- No one-tap Android application is deployed or connected to AUTOCLIP.
+- No remote MCP endpoint is deployed or connected to the Bridge.
+- No production Cloudflare resources, Access policies, service tokens, or secrets have been configured in this checkpoint.
+- No new real video has been processed and no Drive INPUT/OUTPUT data has been changed by this checkpoint.
+- The full real-media path has not been proven end-to-end after the current cloud hardening changes.
+
+### Required release gates
+
+1. Diagnose the Workflow Quality/Security run anomaly and re-run relevant CI on the final combined candidate branch.
+2. Complete security review of Bridge Access JWT/service-token identity handling and the read-only MCP adapter.
+3. Build/test the PWA and remote MCP prototype with synthetic fixtures; confirm all paid fallbacks are disabled.
+4. Obtain explicit approval for account authentication, OAuth/secret setup, Access policy changes, and Drive read-only connection.
+5. Obtain separate explicit approval for one controlled real-video test; preserve source INPUT and existing final OUTPUT.
+6. Review the release candidate before merge or production deployment; those actions remain approval-gated.
+
+
+### Pipeline failure-handling fix — 2026-12-24
+
+- PR #56 adds a fail-closed check after `run_pipeline()`: statuses beginning with `failed` now exit the GitHub Actions job before the Drive upload step. This prevents failed/partial pipeline output from being published as a successful Drive job.
+- PR #56 CI on head `78b765b7adbb59b913d0912cf95c89c73eec43f1`: Full Test Suite run `51535989901` passed; Cloud Workflow Lint run `51535990031` passed; HARP Unit Tests run `51535989890` passed.
+- The separate Workflow Quality/Security run `51535956816` still reports failure with zero jobs in the GitHub Jobs API. This appears isolated from the three passing CI workflows, but its root cause remains unverified.
+- PR #56 remains draft/unmerged. No deployment, secret changes, real-video run, or Drive writes were performed.

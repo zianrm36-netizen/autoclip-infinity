@@ -169,3 +169,25 @@ Personal project — see repo owner. No external license declared.
 - Whisper: faster-whisper (large-v3-turbo, int8 CPU)
 - AI providers: Groq, Google Gemini, OpenRouter (free tiers)
 - ffmpeg, rclone, GitHub Actions
+
+## Current Readiness — 2026-12-24
+
+**Important:** the project is not yet a one-tap, end-to-end production app. The verified operating path is still manual GitHub Actions dispatch. The Android chat/PWA, remote MCP connection, and automatic job submission are proposals or staging work, not deployed features.
+
+- The main cloud pipeline is present in the repository and has unit-test coverage, but the current full Whisper → HARP → render → Drive workflow has not been verified end-to-end with a real source video in this readiness checkpoint.
+- The latest PR #54 head passed the Full Test Suite, HARP Unit Tests, and Cloud Workflow Lint on GitHub Actions. PR #55 Bridge tests also passed on its own branch. These are synthetic/CI checks, not proof of a live deployment.
+- The Cloudflare PWA/Workers AI design is a proposal only. Workers AI free allowance is finite and may be exhausted; the application must stop clearly at quota exhaustion and must never upgrade or fall back to paid services.
+- Optional Groq, Gemini, and OpenRouter credentials are not bundled. Their free-tier availability, model access, rate limits, and signup requirements can change. No paid key or billing fallback is permitted.
+- GitHub Actions, Google Drive, and Cloudflare are external services with their own terms and changing free limits. 'Free' means no paid plan or billing is intentionally configured; it does not mean unlimited capacity or guaranteed availability.
+- Do not run real-media processing, change Drive data, configure OAuth/secrets, alter Cloudflare Access, expose endpoints, merge PRs, or deploy without the required explicit approval.
+
+### Next release gates
+
+1. Resolve and explain the separate Workflow Quality/Security run anomaly; do not treat missing job details as a pass.
+2. Reconcile the staging PR dependencies and run all relevant tests against the final combined branch head.
+3. Build and test the installable PWA + Worker + read-only MCP prototype using synthetic data only.
+4. Verify no paid provider, paid hosting, card requirement, automatic billing, or paid fallback exists in the chosen configuration.
+5. Obtain approval for account authentication/secrets and then verify read-only scoped Drive connectivity.
+6. Obtain separate approval for one controlled real-video end-to-end test; preserve INPUT and existing OUTPUT.
+7. Only after all gates pass, prepare a release candidate and request merge/deployment approval.
+
