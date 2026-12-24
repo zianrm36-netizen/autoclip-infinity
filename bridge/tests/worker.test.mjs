@@ -155,6 +155,38 @@ test("protected routes reject invalid credentials", async (t) => {
   assert.equal(response.status, 401);
 });
 
+test("agent ping verifies credentials without accessing D1 or task queues", async () => {
+  const env = {
+    BRIDGE_SHARED_SECRET: "test-secret",
+    DB: {
+      prepare() { throw new Error("Ping must not access D1"); },
+      batch() { throw new Error("Ping must not access D1"); },
+    },
+  };
+
+  const unauthorized = await worker.fetch(
+    request("/v1/agent/ping", "POST", { agent_id: "ubuntu-dev-01" }, false), env
+  );
+  assert.equal(unauthorized.status, 401);
+
+  const invalidId = await worker.fetch(
+    request("/v1/agent/ping", "POST", { agent_id: "cloud-worker-01" }), env
+  );
+  assert.equal(invalidId.status, 400);
+
+  const response = await worker.fetch(
+    request("/v1/agent/ping", "POST", { agent_id: "ubuntu-dev-01" }), env
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(body, {
+    ok: true,
+    service: "autoclip-bridge",
+    agent_id: "ubuntu-dev-01",
+    protocol: "ubuntu-agent-v1",
+  });
+});
+
 test("task can be created, claimed once, and completed", async (t) => {
   const { sqlite, env } = await setup();
   t.after(() => sqlite.close());
