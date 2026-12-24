@@ -103,7 +103,7 @@ jobs:
           API="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/d1/database"
           LIST="$(curl --silent --show-error --fail-with-body \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" "$API?per_page=100")"
-          DB_ID="$(printf '%s' "$LIST" | python scripts/deploy/select_d1_database.py)"
+          DB_ID="$(printf '%s' "$LIST" | python -m scripts.deploy.select_d1_database)"
           if [[ -z "$DB_ID" || "$DB_ID" == "null" ]]; then
             CREATED="$(curl --silent --show-error --fail-with-body \
               -X POST "$API" \
