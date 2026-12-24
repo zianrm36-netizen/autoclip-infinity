@@ -115,21 +115,57 @@ jobs:
                   raise SystemExit(f"Bridge HTTP {exc.code}: {detail}") from None
 
           # Confirm source exists and Drive has a conservative 2 GiB free-space reserve.
-          source_path = f"gdrive:INPUT/{video}"
-          stat = subprocess.run(
-              ["rclone", "lsjson", source_path, "--stat"],
-              check=True, capture_output=True, text=True, timeout=120,
+          # List the dedicated INPUT directory first, then select the exact basename.
+          # This avoids provider-specific --stat behavior on a single Google Drive object.
+          listing = subprocess.run(
+              ["rclone", "lsjson", "gdrive:INPUT"],
+              capture_output=True, text=True, timeout=120,
           )
-          source = json.loads(stat.stdout)
-          if not isinstance(source.get("Size"), int) or source["Size"] <= 0:
-              raise SystemExit("Source size unavailable; refusing to enqueue.")
-          # Google Drive does not expose SHA-256 as a native remote hash.
-          # Stream the source through rclone and calculate SHA-256 locally.
-          with tempfile.TemporaryFile() as source_tmp:
-              subprocess.run(
-                  ["rclone", "cat", source_path],
-                  check=True, stdout=source_tmp, stderr=subprocess.PIPE, timeout=900,
+          if listing.returncode:
+              detail = (listing.stderr or listing.stdout or "no rclone diagnostic").strip()
+              raise SystemExit(
+                  "Could not list dedicated Drive INPUT (read-only); "
+                  f"rclone exit={listing.returncode}: {detail[:500]}"
               )
+          try:
+              entries = json.loads(listing.stdout)
+          except json.JSONDecodeError:
+              raise SystemExit("Drive INPUT listing returned invalid JSON; refusing to enqueue.") from None
+          if not isinstance(entries, list):
+              raise SystemExit("Drive INPUT listing was not a JSON list; refusing to enqueue.")
+          matches = [
+              item for item in entries
+              if isinstance(item, dict) and item.get("Name") == video
+              and item.get("IsDir") is not True
+          ]
+          if len(matches) != 1:
+              names = [
+                  item.get("Name") for item in entries
+                  if isinstance(item, dict) and isinstance(item.get("Name"), str)
+              ]
+              raise SystemExit(
+                  f"Expected exactly one INPUT file named {video!r}; found {len(matches)}. "
+                  f"Visible INPUT entries: {names[:30]!r}"
+              )
+          source = matches[0]
+          source_size = source.get("Size")
+          if isinstance(source_size, bool) or not isinstance(source_size, int) or source_size <= 0:
+              raise SystemExit("Source size unavailable or invalid; refusing to enqueue.")
+          source_path = f"gdrive:INPUT/{video}"
+
+          # Google Drive does not expose SHA-256 as a native remote hash.
+          # Stream the exact source through rclone and calculate SHA-256 locally.
+          with tempfile.TemporaryFile() as source_tmp:
+              streamed = subprocess.run(
+                  ["rclone", "cat", source_path],
+                  stdout=source_tmp, stderr=subprocess.PIPE, timeout=900,
+              )
+              if streamed.returncode:
+                  detail = (streamed.stderr or b"").decode("utf-8", "replace").strip()
+                  raise SystemExit(
+                      f"Could not read exact Drive INPUT source (rclone exit={streamed.returncode}): "
+                      f"{detail[:500]}"
+                  )
               source_tmp.seek(0)
               source_digest = hashlib.sha256()
               for chunk in iter(lambda: source_tmp.read(1024 * 1024), b""):
