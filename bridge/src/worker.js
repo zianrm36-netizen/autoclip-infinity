@@ -373,6 +373,23 @@ export default {
         return json({ ok: true, tasks: (result.results || []).map(taskSummary) });
       }
 
+      if (method === "GET" && path.startsWith("/v1/dashboard/jobs/")) {
+        const jobId = path.slice("/v1/dashboard/jobs/".length);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(jobId)) {
+          return json({ ok: false, error: "invalid_job_id" }, 400);
+        }
+        const row = await env.DB.prepare(`
+          SELECT * FROM tasks
+          WHERE action = 'process'
+            AND json_valid(payload_json)
+            AND json_extract(payload_json, '$.job_id') = ?
+          LIMIT 1
+        `).bind(jobId).first();
+        return row
+          ? json({ ok: true, job_id: jobId, task: taskSummary(row) })
+          : json({ ok: false, error: "not_found" }, 404);
+      }
+
       if (method === "GET" && path.startsWith("/v1/dashboard/tasks/")) {
         const id = path.slice("/v1/dashboard/tasks/".length);
         if (!id || id.includes("/")) return json({ ok: false, error: "invalid_id" }, 400);
