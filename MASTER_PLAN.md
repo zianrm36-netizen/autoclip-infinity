@@ -17,7 +17,7 @@ Automated video clipping pipeline.
 
 ## Rules (non-negotiable)
 1. No rebuild of working components (Whisper cloud, HARP parser)
-2. Heavy processing = cloud, Termux = control only
+2. All processing and control are cloud-based; no Termux dependency
 3. Free AI providers only — no paid API
 4. One terminal command at a time — wait, analyze, then next
 5. No delete / commit / secret changes without explicit approval
@@ -79,8 +79,8 @@ Goal: Migrate ALL local pipeline logic to cloud workflows. Termux = control only
   - KEEP: scripts/autoclip_sync.sh (Termux control), output artifacts
 Done: Full cloud pipeline proven, local legacy deleted, Termux = control only.
 
-### M6 — Cloud Orchestration & Termux Control
-Goal: Termux = clean remote control, cloud = executor.
+### M6 — Cloud Orchestration & Remote Control (historical milestone)
+Goal at the time: local CLI remote control with cloud execution. This is historical; the current operating mode is cloud-only.
 - M6.1 Submission format: put file in INPUT/ — either video file, text file with online URL, or Google Drive shared link
   - Online URL (YouTube/TikTok/etc): needs yt-dlp in cloud
   - Google Drive shared link: needs URL parsing + rclone
