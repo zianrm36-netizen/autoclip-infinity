@@ -36,13 +36,11 @@ class AgentTaskTests(unittest.TestCase):
             agent.execute_task({"action": "run_tests", "payload": {"suite": "shell"}}, Path("."))
 
     def test_all_suite_includes_agent_tests(self):
-        calls = []
-        def fake_task(task, repo):
-            calls.append(task["payload"]["suite"])
-            return {"suite": task["payload"]["suite"], "exit_code": 0}
-        with patch.object(agent, "execute_task", side_effect=fake_task):
-            result = agent.execute_task({"action": "run_tests", "payload": {"suite": "all"}}, Path("."))
-        self.assertEqual(calls, ["router", "harp", "pipeline", "cli", "bridge", "agent"])
+        with patch.object(agent, "run_fixed", return_value={"exit_code": 0, "output": "", "truncated": False}):
+            with patch.object(agent, "execute_task", wraps=agent.execute_task) as execute:
+                result = agent.execute_task({"action": "run_tests", "payload": {"suite": "all"}}, Path("."))
+        suites = [call.args[0]["payload"]["suite"] for call in execute.call_args_list[1:]]
+        self.assertEqual(suites, ["router", "harp", "pipeline", "cli", "bridge", "agent"])
         self.assertEqual(len(result["suites"]), 6)
 
     def test_child_process_does_not_receive_secrets(self):
