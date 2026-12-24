@@ -59,11 +59,11 @@ test("bootstrap creates one account and cannot be replayed",async(t)=>{
  assert.equal(second.status,409);
  const count=env.DB.prepare("SELECT COUNT(*) AS n FROM terminal_users").first().n;
  assert.equal(count,1);
- const stored=env.DB.prepare("SELECT password_verifier FROM terminal_users").first().password_hash;
+ const stored=env.DB.prepare("SELECT password_verifier FROM terminal_users").first().password_verifier;
  assert.notEqual(stored,"a-long-test-password");
 });
 
-test("bootstrap rejects bad secret and weak passwords",async(t)=>{
+test("bootstrap rejects bad secret and malformed verifier",async(t)=>{
  const {sqlite,env}=await setup();t.after(()=>sqlite.close());
  const denied=await worker.fetch(req("/v1/auth/bootstrap/challenge","POST",{username:"owner"},{"x-bootstrap-secret":"wrong"}),env);
  assert.equal(denied.status,403);
