@@ -25,6 +25,8 @@ from pathlib import Path
 BASE_URL = os.environ.get("BRIDGE_BASE_URL", "").strip().rstrip("/")
 SECRET = os.environ.get("BRIDGE_SHARED_SECRET", "").strip()
 AGENT_ID = os.environ.get("CLOUD_AGENT_ID", "github-actions-cloud-runner")
+# Every Drive operation is confined to the dedicated AUTOCLIP_INFINITY folder.
+DRIVE_ROOT = "gdrive:AUTOCLIP_INFINITY"
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -819,7 +821,7 @@ def sha256_remote_file(remote_path: str, heartbeat: Heartbeat | None = None) -> 
 def remote_output_exists(job_id: str, heartbeat: Heartbeat | None = None) -> bool:
     """Check for an existing job without treating a missing OUTPUT folder as an error."""
     root = run_capture(
-        ["rclone", "lsf", "gdrive:", "--dirs-only"],
+        ["rclone", "lsf", DRIVE_ROOT, "--dirs-only"],
         heartbeat=heartbeat,
     )
     root_dirs = {
@@ -830,7 +832,7 @@ def remote_output_exists(job_id: str, heartbeat: Heartbeat | None = None) -> boo
         return False
 
     result = run_capture(
-        ["rclone", "lsf", "gdrive:OUTPUT", "--dirs-only"],
+        ["rclone", "lsf", f"{DRIVE_ROOT}/OUTPUT", "--dirs-only"],
         heartbeat=heartbeat,
     )
     existing = {
@@ -1156,8 +1158,8 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     srt_path = out_dir / "transcript.srt"
     txt_path = out_dir / "transcript.txt"
 
-    remote_source = f"gdrive:INPUT/{video_name}"
-    remote_output = f"gdrive:OUTPUT/{job_id}/PIPELINE"
+    remote_source = f"{DRIVE_ROOT}/INPUT/{video_name}"
+    remote_output = f"{DRIVE_ROOT}/OUTPUT/{job_id}/PIPELINE"
 
     # Check the destination before downloading a potentially large source file.
     # Existing output is not trusted or overwritten: after hashing the source,
