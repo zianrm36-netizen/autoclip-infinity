@@ -1,14 +1,17 @@
 name: Deploy AUTOCLIP Bridge Staging
 
 on:
-  workflow_dispatch:
-  workflow_run:
-    workflows:
-      - "AUTOCLIP Cloud Runner"
-    types:
-      - completed
+  push:
     branches:
       - cloud-agent-integration-staging
+    paths:
+      - "bridge/**"
+      - "router/**"
+      - "scripts/**"
+      - "requirements.txt"
+      - ".github/workflows/**"
+      - "package.json"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -20,76 +23,73 @@ concurrency:
 
 jobs:
   deploy-staging:
-    if: |
-      (github.event_name == 'workflow_dispatch' &&
-       github.ref == 'refs/heads/cloud-agent-integration-staging') ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.head_branch == 'cloud-agent-integration-staging' &&
-       github.event.workflow_run.head_repository.full_name == github.repository)
+    if: github.ref == 'refs/heads/cloud-agent-integration-staging'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
-      - name: Checkout exact staging commit
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Checkout staging branch
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Verify all staging CI for this exact commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
-        shell: bash
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v6.0.0
+        with:
+          node-version: "24"
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+
+      - name: Set up Go for actionlint
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: "1.24.2"
+          cache: false
+
+      - name: Install Python test dependencies
         run: |
           set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
 
-          check_workflow() {
-            local workflow_file="$1"
-            local expected_name="$2"
-            local runs match status conclusion
-            for attempt in $(seq 1 30); do
-              runs="$(gh api "repos/${GH_REPO}/actions/workflows/${workflow_file}/runs?head_sha=${TARGET_SHA}&per_page=100")"
-              match="$(jq -c --arg sha "$TARGET_SHA" --arg name "$expected_name" '
-                [.workflow_runs[]
-                  | select(
-                      .head_sha == $sha
-                      and .head_branch == "cloud-agent-integration-staging"
-                      and .name == $name
-                      and (.event == "push" or .event == "workflow_dispatch")
-                    )
-                ]
-                | sort_by(.run_number)
-                | last // empty
-              ' <<< "$runs")"
-              status="$(jq -r '.status // "missing"' <<< "${match:-{}}")"
-              conclusion="$(jq -r '.conclusion // "missing"' <<< "${match:-{}}")"
-              if [[ "$status" == "completed" ]]; then
-                if [[ "$conclusion" == "success" ]]; then
-                  echo "PASS: ${workflow_file} (${TARGET_SHA})"
-                  return 0
-                fi
-                echo "Required staging CI failed: ${workflow_file} (${conclusion})" >&2
-                return 1
-              fi
-              echo "Waiting for ${workflow_file} exact-commit CI (attempt ${attempt}/30)..."
-              sleep 10
-            done
-            echo "Timed out waiting for ${workflow_file} exact-commit CI." >&2
-            return 1
-          }
+      - name: Install FFmpeg for synthetic renderer integration tests
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fontconfig
+          ffmpeg -filters | grep -E ' subtitles '
 
-          check_workflow "bridge-tests.yml" "AUTOCLIP Bridge Tests"
-          check_workflow "pipeline-tests.yml" "AUTOCLIP Pipeline Tests"
-          check_workflow "cloud-agent-runner.yml" "AUTOCLIP Cloud Runner"
-          check_workflow "workflow-quality-security.yml" "Workflow Quality and Security Audit"
+      - name: Run Bridge Worker and recovery tests
+        run: |
+          set -euo pipefail
+          node --check bridge/src/worker.js
+          node --test bridge/tests/*.test.mjs
+          bash scripts/deploy/test_recovery_preflight.sh
+          python -m unittest scripts.deploy.test_safety_guards -v
+          python -m py_compile scripts/bridge_agent.py scripts/test_bridge_agent.py
+          python -m unittest scripts.test_bridge_agent -v
 
-      - name: Set up Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: "22"
+      - name: Run AI Router, HARP, pipeline, and Cloud Runner tests
+        run: |
+          set -euo pipefail
+          python -m compileall -q router scripts
+          python -m unittest discover -s router/tests -t . -v
+          python -m unittest discover -s scripts/harp_v3 -t . -v
+          python -m unittest discover -s scripts/pipeline -t . -v
+          python -m unittest scripts.test_cloud_runner scripts.test_verify_drive_root -v
+          python -m unittest scripts.test_transcription_checkpoint -v
+          python -m unittest scripts.test_autoclip_cli -v
+
+      - name: Validate every workflow before staging deploy
+        run: |
+          set -euo pipefail
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" -color
+          python -m pip install --disable-pip-version-check --no-cache-dir zizmor==1.31.1
+          zizmor --format=github .github/workflows
 
       - name: Create or reuse isolated staging D1 database
         id: d1
