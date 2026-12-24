@@ -190,3 +190,10 @@ The new synthetic suite is running in GitHub Actions on the PR branch. Its resul
 A separate draft PR proposes the narrow, read-only Bridge endpoint `GET /v1/dashboard/jobs/{job_id}` on `cloud-agent-integration-staging`. It queries only `process` tasks by exact persisted `job_id` and returns task metadata without the source filename, task payload, result, error text, or lease fields. Synthetic D1/Cloudflare Access tests cover exact lookup, action filtering, invalid identifiers, and redaction.
 
 PR #55 is intentionally separate from this adapter PR because its base is the staging Bridge foundation. It is not merged or deployed. Cloudflare Access authenticates the approved operator, not each LibreChat user. Until a real user-to-job ownership mapping exists, any connected MCP adapter must remain private and single-operator, and all ownership checks must fail closed.
+
+
+## 11. MCP transport checkpoint
+
+A dependency-free stdio MCP transport now exists at `scripts/autoclip_adapter/mcp_stdio.py`. It exposes only the four read-only tools defined above, accepts identity only from a trusted host-injected `AdapterContext`, and does not accept folder IDs, user IDs, paths, URLs, shell commands, or credentials as tool arguments. Provider exceptions are converted to a generic `internal_error` response so secret-bearing exception strings are not sent to the model.
+
+The transport is a reusable host-injected component, not a standalone configured production server: a host must still construct it with concrete scoped Drive/Bridge providers and a trusted authenticated context. The new synthetic protocol tests are included in the full test workflow. No stdio server has been launched against real accounts and no MCP endpoint has been exposed.
