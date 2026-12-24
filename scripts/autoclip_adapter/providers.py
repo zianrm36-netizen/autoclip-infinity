@@ -314,6 +314,7 @@ class RuntimeConfig:
     input_folder_id: str
     output_folder_id: str
     allowed_user_id: str
+    request_user_id: str
     bridge_base_url: str
     google_client_id: str
     google_client_secret: str
@@ -327,6 +328,7 @@ class RuntimeConfig:
             "input_folder_id": "AUTOCLIP_DRIVE_INPUT_FOLDER_ID",
             "output_folder_id": "AUTOCLIP_DRIVE_OUTPUT_FOLDER_ID",
             "allowed_user_id": "AUTOCLIP_ALLOWED_USER_ID",
+            "request_user_id": "AUTOCLIP_REQUEST_USER_ID",
             "bridge_base_url": "AUTOCLIP_BRIDGE_BASE_URL",
             "google_client_id": "GOOGLE_OAUTH_CLIENT_ID",
             "google_client_secret": "GOOGLE_OAUTH_CLIENT_SECRET",
