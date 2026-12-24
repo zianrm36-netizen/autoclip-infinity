@@ -1,0 +1,215 @@
+#!/usr/bin/env python3
+"""Safe, allowlisted AUTOCLIP Ubuntu development agent.
+
+This agent never executes commands supplied by a Bridge task. It only runs
+fixed diagnostic/git/test commands against the configured repository.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+VERSION = "0.1.0"
+AGENT_PREFIX = "ubuntu-dev-"
+MAX_OUTPUT = 8000
+TEST_COMMANDS = {
+    "all": [sys.executable, "-m", "unittest", "discover", "-s", ".", "-p", "test*.py"],
+    "router": [sys.executable, "-m", "unittest", "discover", "-s", "router/tests", "-t", ".", "-b"],
+    "harp": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/harp_v3", "-t", ".", "-b"],
+    "pipeline": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/pipeline", "-t", ".", "-b"],
+    "cli": [sys.executable, "-m", "unittest", "-b", "scripts/test_autoclip_cli.py"],
+    "bridge": ["node", "--test", "bridge/tests/*.test.mjs"],
+}
+
+
+class AgentError(RuntimeError):
+    pass
+
+
+class BridgeClient:
+    def __init__(self, base_url: str, secret: str, timeout: int = 20):
+        self.base_url = base_url.rstrip("/")
+        self.secret = secret
+        self.timeout = timeout
+
+    def request(self, path: str, payload: dict) -> dict:
+        body = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            self.base_url + path,
+            data=body,
+            headers={
+                "Authorization": "Bearer " + self.secret,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as response:
+                data = response.read(16001)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read(1000).decode("utf-8", "replace")
+            raise AgentError(f"Bridge HTTP {exc.code}: {detail}") from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise AgentError(f"Bridge connection failed: {exc}") from exc
+        try:
+            return json.loads(data.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise AgentError("Bridge returned invalid JSON") from exc
+
+
+def run_fixed(command: list[str], cwd: Path, timeout: int = 240) -> dict:
+    """Run only a locally defined command; never accept command strings remotely."""
+    try:
+        completed = subprocess.run(
+            command,
+            cwd=str(cwd),
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=timeout,
+            check=False,
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        )
+        output = completed.stdout or ""
+        return {
+            "exit_code": completed.returncode,
+            "output": output[-MAX_OUTPUT:],
+            "truncated": len(output) > MAX_OUTPUT,
+        }
+    except subprocess.TimeoutExpired as exc:
+        output = exc.stdout or ""
+        if isinstance(output, bytes):
+            output = output.decode("utf-8", "replace")
+        return {"exit_code": 124, "output": str(output)[-MAX_OUTPUT:] + "\n[timeout]", "truncated": True}
+
+
+def execute_task(task: dict, repo: Path) -> dict:
+    action = task.get("action")
+    payload = task.get("payload") or {}
+    if not isinstance(payload, dict):
+        raise AgentError("Task payload must be an object")
+
+    if action == "agent_diagnostics":
+        if payload:
+            raise AgentError("Diagnostics task does not accept parameters")
+        return {
+            "agent_version": VERSION,
+            "python_version": platform.python_version(),
+            "platform": platform.platform(),
+            "repo_path_configured": True,
+        }
+
+    if action == "repo_status":
+        if payload:
+            raise AgentError("Repo status task does not accept parameters")
+        result = run_fixed(["git", "status", "--short", "--branch"], repo, timeout=20)
+        if result["exit_code"] != 0:
+            raise AgentError(result["output"] or "git status failed")
+        return result
+
+    if action == "run_tests":
+        suite = payload.get("suite")
+        if set(payload) != {"suite"} or suite not in TEST_COMMANDS:
+            raise AgentError("Unsupported test suite")
+        command = TEST_COMMANDS[suite]
+        if suite == "bridge":
+            # Avoid shell expansion: enumerate test files from a fixed directory.
+            test_dir = repo / "bridge" / "tests"
+            files = sorted(str(p) for p in test_dir.glob("*.test.mjs"))
+            if not files:
+                raise AgentError("No Bridge test files found")
+            command = ["node", "--test", *files]
+        result = run_fixed(command, repo, timeout=600)
+        if result["exit_code"] != 0:
+            raise AgentError(json.dumps(result, ensure_ascii=False))
+        return {"suite": suite, **result}
+
+    raise AgentError("Unsupported task action")
+
+
+def heartbeat_loop(client: BridgeClient, task_id: str, lease_token: str, stop: threading.Event):
+    while not stop.wait(60):
+        try:
+            client.request(
+                f"/v1/agent/tasks/{task_id}/heartbeat",
+                {"lease_token": lease_token},
+            )
+        except Exception:
+            # Result submission will report lease loss if the lease cannot be renewed.
+            return
+
+
+def process_task(client: BridgeClient, task: dict, repo: Path) -> None:
+    task_id = task.get("id")
+    lease_token = task.get("lease_token")
+    if not isinstance(task_id, str) or not isinstance(lease_token, str):
+        raise AgentError("Claimed task is missing its lease")
+    stop = threading.Event()
+    heartbeat = threading.Thread(
+        target=heartbeat_loop, args=(client, task_id, lease_token, stop), daemon=True
+    )
+    heartbeat.start()
+    try:
+        result = execute_task(task, repo)
+        body = {"lease_token": lease_token, "status": "succeeded", "result": result}
+    except Exception as exc:
+        body = {"lease_token": lease_token, "status": "failed", "error": str(exc)[:2000]}
+    finally:
+        stop.set()
+        heartbeat.join(timeout=2)
+    client.request(f"/v1/agent/tasks/{task_id}/result", body)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="AUTOCLIP safe Ubuntu Bridge agent")
+    parser.add_argument("--once", action="store_true", help="poll once and exit")
+    parser.add_argument("--poll-interval", type=int, default=15)
+    args = parser.parse_args()
+
+    base_url = os.environ.get("AUTCLIP_BRIDGE_URL", "").strip()
+    secret = os.environ.get("AUTCLIP_BRIDGE_SECRET", "")
+    repo_value = os.environ.get("AUTCLIP_REPO_PATH", "").strip()
+    if not base_url.startswith("https://") or not secret or not repo_value:
+        print("Set AUTCLIP_BRIDGE_URL (https), AUTCLIP_BRIDGE_SECRET, and AUTCLIP_REPO_PATH.", file=sys.stderr)
+        return 2
+
+    repo = Path(repo_value).expanduser().resolve()
+    if not (repo / ".git").exists():
+        print("AUTCLIP_REPO_PATH must point to an existing Git repository.", file=sys.stderr)
+        return 2
+
+    agent_id = os.environ.get("AUTCLIP_AGENT_ID", "ubuntu-dev-01")
+    if not agent_id.startswith(AGENT_PREFIX):
+        print(f"AUTCLIP_AGENT_ID must start with {AGENT_PREFIX}", file=sys.stderr)
+        return 2
+
+    client = BridgeClient(base_url, secret)
+    while True:
+        try:
+            response = client.request("/v1/agent/poll", {"agent_id": agent_id})
+            task = response.get("task")
+            if task:
+                process_task(client, task, repo)
+            elif args.once:
+                return 0
+        except Exception as exc:
+            print(f"agent warning: {exc}", file=sys.stderr)
+            if args.once:
+                return 1
+        if args.once:
+            return 0
+        time.sleep(max(5, min(args.poll_interval, 300)))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
