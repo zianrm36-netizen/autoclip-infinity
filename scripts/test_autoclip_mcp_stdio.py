@@ -58,8 +58,8 @@ class MCPStdioTests(unittest.TestCase):
         })
         result = response["result"]
         self.assertFalse(result["isError"])
-        self.assertEqual(result["structuredContent"]["items"][0]["source_id"], "src-1")
-        self.assertNotIn("download_url", result["structuredContent"]["items"][0])
+        self.assertEqual(json.loads(result["content"][0]["text"])["items"][0]["source_id"], "src-1")
+        self.assertNotIn("download_url", json.loads(result["content"][0]["text"])["items"][0])
 
     def test_job_tools_use_authenticated_context_and_return_redacted_data(self):
         server = make_server()
@@ -67,12 +67,12 @@ class MCPStdioTests(unittest.TestCase):
             "jsonrpc": "2.0", "id": 4, "method": "tools/call",
             "params": {"name": "get_job_status", "arguments": {"job_id": "job-1"}},
         })
-        self.assertEqual(status["result"]["structuredContent"]["status"], "running")
+        self.assertEqual(json.loads(status["result"]["content"][0]["text"])["status"], "running")
         report = server.handle({
             "jsonrpc": "2.0", "id": 5, "method": "tools/call",
             "params": {"name": "get_job_report", "arguments": {"job_id": "job-1"}},
         })
-        self.assertNotIn("api_token", report["result"]["structuredContent"]["report"])
+        self.assertNotIn("api_token", json.loads(report["result"]["content"][0]["text"])["report"])
 
     def test_unknown_tool_and_invalid_arguments_are_safe(self):
         server = make_server()
