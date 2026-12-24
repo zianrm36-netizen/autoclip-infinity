@@ -354,4 +354,4 @@ def build_runtime(config: RuntimeConfig):
         config.cloudflare_access_client_secret,
     )
     bridge.bind_allowed_user(config.allowed_user_id)
-    return drive, bridge, config.allowed_user_id
+    return drive, ScopedJobReader(bridge, drive), config.request_user_id
