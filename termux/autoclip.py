@@ -10,7 +10,7 @@ def load_config():
   x=json.loads(CONFIG_FILE.read_text(encoding="utf-8"));return x if isinstance(x,dict) else {}
  except (OSError,ValueError):return {}
 def save_config(c):
- CONFIG_DIR.mkdir(parents=True,exist_ok=True);t=CONFIG_FILE.with_suffix(".tmp");t.write_text(json.dumps(c,indent=2),encoding="utf-8");os.chmod(t,0o600);t.replace(CONFIG_FILE);os.chmod(CONFIG_FILE,0o600)
+ CONFIG_DIR.mkdir(parents=True,exist_ok=True);os.chmod(CONFIG_DIR,0o700);t=CONFIG_FILE.with_suffix(".tmp");t.write_text(json.dumps(c,indent=2),encoding="utf-8");os.chmod(t,0o600);t.replace(CONFIG_FILE);os.chmod(CONFIG_FILE,0o600)
 def request(c,m,p,data=None,auth=True,extra_headers=None):
  base=c.get("server") or DEFAULT_SERVER
  if not base:raise RuntimeError("URL server AUTOCLIP belum dikonfigurasi.")
@@ -82,7 +82,8 @@ def main():
    if z in ("/exit","exit","quit"):break
    elif z in ("/help","help"):helptext()
    elif z in ("/logout","logout"):request(c,"POST","/v1/auth/logout");c.pop("token",None);save_config(c);print("Sesi dicabut.");break
-   elif z in ("status","cek status","cek progres"):print(json.dumps(request(c,"GET","/v1/system/status"),indent=2,ensure_ascii=False))
+   elif z in ("status","cek status"):print(json.dumps(request(c,"GET","/v1/system/status"),indent=2,ensure_ascii=False))
+   elif z in ("cek progres","progres","progress"):print("\\n"+request(c,"POST","/v1/chat",{"message":s}).get("reply","(kosong)"))
    elif z=="jobs":print(json.dumps(request(c,"GET","/v1/system/tasks?limit=20"),indent=2,ensure_ascii=False))
    elif z.startswith("job "):print(json.dumps(request(c,"GET","/v1/system/tasks/"+urllib.parse.quote(s[4:].strip(),safe="")),indent=2,ensure_ascii=False))
    else:print("\n"+request(c,"POST","/v1/chat",{"message":s}).get("reply","(kosong)"))
