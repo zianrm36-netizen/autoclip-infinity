@@ -1209,8 +1209,11 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
         self.assertIn("apt-get install -y rclone", install_block)
         self.assertIn("command -v rclone", install_block)
         configure_block = workflow[configure:claim]
-        self.assertIn("secrets.RCLONE_CONFIG_CONTENT", configure_block)
-        self.assertIn('if [[ -z "${RCLONE_CONFIG_CONTENT:-}" ]]', configure_block)
+        self.assertIn("secrets.RCLONE_CLIENT_ID", configure_block)
+        self.assertIn("secrets.RCLONE_CLIENT_SECRET", configure_block)
+        self.assertIn("secrets.RCLONE_REFRESH_TOKEN", configure_block)
+        self.assertIn('"root_folder_id": "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"', configure_block)
+        self.assertIn("json.loads(check.get(\"gdrive\", \"token\"))", configure_block)
         self.assertIn('chmod 700 "$HOME/.config/rclone"', configure_block)
         self.assertIn('chmod 600 "$HOME/.config/rclone/rclone.conf"', configure_block)
         self.assertIn("rclone listremotes", configure_block)
