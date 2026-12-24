@@ -13,6 +13,8 @@ on:
       - "scripts/pipeline/stage_checkpoint.py"
       - "scripts/transcription_checkpoint.py"
       - ".github/workflows/cloud-agent-runner.yml"
+      - ".github/workflows/bridge-tests.yml"
+      - ".github/workflows/pipeline-tests.yml"
   workflow_dispatch:
     inputs:
       run_queue:
