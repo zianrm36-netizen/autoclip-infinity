@@ -8,7 +8,7 @@ Set up a new Android phone as a lightweight remote terminal for the existing AUT
 
 ## Requirements
 
-- Install the official Termux app from the Termux project.
+- Install the official Termux app from the [Termux project](https://github.com/termux/termux-app).
 - Sign in to the GitHub account that can access `zianrm36-netizen/autoclip-infinity`.
 - Have an existing Codespace for that repository. The installer does not create one automatically, to avoid unexpected Codespaces usage.
 
@@ -32,7 +32,7 @@ Do not run a mutable branch URL through `curl | bash`. For a future one-command 
 4. Installs a small `autoclip` launcher in Termux's `$PREFIX/bin`.
 5. Lists Codespaces belonging to this repository and connects to the only one, or opens GitHub CLI's selector if there are several.
 
-The launcher refuses to overwrite an unrelated existing `autoclip` executable. It does not store a GitHub token in project files or ask the user to paste credentials into chat.
+The launcher refuses to overwrite an unrelated existing `autoclip` executable. GitHub CLI manages its login token locally in Termux (using an available credential store or its own config fallback); the token is not written into this repository. Never share your Termux home/config files or paste tokens into chat.
 
 ## Use
 
