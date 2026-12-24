@@ -389,7 +389,7 @@ export default {
         )
         AND status = 'queued'
         RETURNING *
-      `).bind(agentId, leaseToken, leaseUntil, nowIso, nowIso, nowIso).first();
+      `).bind(agentId, leaseToken, leaseUntil, nowIso, nowIso, agentId, nowIso).first();
 
       return json({ ok: true, task: taskRow(claimed, true) });
     }
