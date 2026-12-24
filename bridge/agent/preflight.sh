@@ -37,14 +37,24 @@ test -f bridge/src/worker.js || fail "Bridge Worker source is missing"
 test -f bridge/migrations/0005_allow_ubuntu_agent_actions.sql || fail "staged D1 migration is missing"
 test -f bridge/agent/agent.py || fail "Ubuntu agent source is missing"
 
-printf '\n[1/3] Python syntax and agent unit tests\n'
-python3 -m py_compile bridge/agent/agent.py bridge/agent/test_agent.py
-python3 -m unittest bridge.agent.test_agent -v
+printf '\n[1/4] Compile Python modules\n'
+python3 -m compileall -q router scripts bridge/agent
 
-printf '\n[2/3] Bridge Worker tests\n'
+printf '\n[2/4] Run complete Python regression suite\n'
+python3 -m unittest discover -s router/tests -t . -b
+python3 -m unittest discover -s scripts/harp_v3 -t . -b
+python3 -m unittest discover -s scripts/pipeline -t . -b
+python3 -m unittest -b scripts/test_autoclip_cli.py
+python3 -m unittest scripts.harp.test_analyzer -b
+python3 -m unittest scripts.test_bridge_agent bridge.agent.test_agent -v
+
+printf '\n[3/4] Bridge Worker syntax and integration tests\n'
+node --check bridge/src/worker.js
 node --test bridge/tests/*.test.mjs
+bash scripts/deploy/test_recovery_preflight.sh
+bash scripts/deploy/test_deploy_order.sh
 
-printf '\n[3/3] Repository and staging checks\n'
+printf '\n[4/4] Repository and staging checks\n'
 printf 'Branch: '
 git branch --show-current
 if [[ -n "$(git status --porcelain)" ]]; then
