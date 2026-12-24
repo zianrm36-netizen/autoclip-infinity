@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS terminal_users (
  id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE COLLATE NOCASE,
- password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+ password_salt TEXT NOT NULL, password_verifier TEXT NOT NULL,
  password_iterations INTEGER NOT NULL, disabled INTEGER NOT NULL DEFAULT 0 CHECK(disabled IN(0,1)),
  created_at TEXT NOT NULL
 );
