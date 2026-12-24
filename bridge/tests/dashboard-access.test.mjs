@@ -56,6 +56,7 @@ async function setup(t) {
       CF_ACCESS_TEAM_DOMAIN: domain,
       CF_ACCESS_AUD: "autoclip-dashboard-test-audience",
       CF_ACCESS_ALLOWED_EMAILS: "owner@example.com",
+      CF_ACCESS_ALLOWED_SERVICE_TOKEN_IDS: "service-client-id-123",
     },
   };
 }
@@ -257,6 +258,27 @@ test("job lookup does not match task IDs, other actions, or malformed job IDs", 
     request("/v1/dashboard/jobs/bad@id", jwt), env
   );
   assert.equal(malformed.status, 400);
+});
+
+test("dashboard API accepts only explicitly allow-listed Cloudflare service-token identities", async (t) => {
+  const { pair, env } = await setup(t);
+  const allowed = await token(pair, env, {
+    email: undefined,
+    common_name: "service-client-id-123",
+    sub: "",
+    type: "app",
+  });
+  const response = await worker.fetch(request("/v1/dashboard/summary", allowed), env);
+  assert.equal(response.status, 200);
+
+  const denied = await token(pair, env, {
+    email: undefined,
+    common_name: "different-service-client-id",
+    sub: "",
+    type: "app",
+  });
+  const deniedResponse = await worker.fetch(request("/v1/dashboard/summary", denied), env);
+  assert.equal(deniedResponse.status, 401);
 });
 
 test("dashboard API rejects a correctly signed token from the wrong issuer", async (t) => {
