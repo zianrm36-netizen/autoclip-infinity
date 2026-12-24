@@ -76,17 +76,20 @@ class MCPStdioServer:
             if arguments:
                 raise AdapterError("invalid_arguments")
             result = self._adapter.list_drive_inputs(self._context)
-        elif name == "get_job_status":
-            result = self._adapter.get_job_status(self._context, arguments.get("job_id"))
-        elif name == "list_job_results":
-            result = self._adapter.list_job_results(self._context, arguments.get("job_id"))
-        elif name == "get_job_report":
-            result = self._adapter.get_job_report(self._context, arguments.get("job_id"))
+        elif name in {"get_job_status", "list_job_results", "get_job_report"}:
+            if set(arguments) != {"job_id"} or not isinstance(arguments.get("job_id"), str):
+                raise AdapterError("invalid_arguments")
+            job_id = arguments["job_id"]
+            if name == "get_job_status":
+                result = self._adapter.get_job_status(self._context, job_id)
+            elif name == "list_job_results":
+                result = self._adapter.list_job_results(self._context, job_id)
+            else:
+                result = self._adapter.get_job_report(self._context, job_id)
         else:
             raise AdapterError("unknown_tool")
         return {
             "content": [{"type": "text", "text": json.dumps(result, ensure_ascii=False, separators=(",", ":"))}],
-            "structuredContent": result,
             "isError": False,
         }
 
