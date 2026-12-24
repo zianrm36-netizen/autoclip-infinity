@@ -1,0 +1,104 @@
+name: AUTOCLIP Rclone Quick Setup
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-rclone-quick-setup
+  cancel-in-progress: false
+
+jobs:
+  configure-and-verify:
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/cloud-agent-integration-staging')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RCLONE_CLIENT_ID: ${{ secrets.RCLONE_CLIENT_ID }}
+      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
+      RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Build protected rclone config
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import configparser
+          import json
+          import os
+          from pathlib import Path
+          import sys
+
+          required = {
+              "RCLONE_CLIENT_ID": os.environ.get("RCLONE_CLIENT_ID", ""),
+              "RCLONE_CLIENT_SECRET": os.environ.get("RCLONE_CLIENT_SECRET", ""),
+              "RCLONE_REFRESH_TOKEN": os.environ.get("RCLONE_REFRESH_TOKEN", ""),
+          }
+          missing = [name for name, value in required.items() if not value.strip()]
+          if missing:
+              print("QUICK_SETUP_SECRETS_MISSING:", ", ".join(missing))
+              print("Add these names under repository Settings > Secrets and variables > Actions.")
+              raise SystemExit(2)
+
+          config_dir = Path.home() / ".config" / "rclone"
+          config_dir.mkdir(parents=True, exist_ok=True)
+          config_path = config_dir / "rclone.conf"
+
+          # A refresh-token-only OAuth token is sufficient: rclone exchanges it
+          # for a short-lived access token when it first contacts Google.
+          token = {
+              "access_token": "",
+              "token_type": "Bearer",
+              "refresh_token": required["RCLONE_REFRESH_TOKEN"].strip(),
+              "expiry": "2000-01-01T00:00:00Z",
+          }
+          parser = configparser.RawConfigParser(interpolation=None)
+          parser["gdrive"] = {
+              "type": "drive",
+              "client_id": required["RCLONE_CLIENT_ID"].strip(),
+              "client_secret": required["RCLONE_CLIENT_SECRET"].strip(),
+              "scope": "drive",
+              "root_folder_id": "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8",
+              "token": json.dumps(token, separators=(",", ":")),
+          }
+          with config_path.open("w", encoding="utf-8") as handle:
+              parser.write(handle)
+          config_path.chmod(0o600)
+          config_dir.chmod(0o700)
+
+          # Re-read the exact file rclone will consume, without printing secrets.
+          check = configparser.RawConfigParser(interpolation=None)
+          check.read(config_path, encoding="utf-8")
+          saved = json.loads(check.get("gdrive", "token"))
+          assert saved.get("refresh_token")
+          assert check.get("gdrive", "client_id")
+          assert check.get("gdrive", "client_secret")
+          assert check.get("gdrive", "root_folder_id") == "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"
+          print("RCLONE_CONFIG_GENERATED: OAuth fields parsed; secret values hidden.")
+          PY
+          echo "DRIVE_ROOT_VERIFIED: dedicated AUTOCLIP_INFINITY root folder ID is configured."
+
+      - name: Install rclone
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Verify Google Drive access (read-only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Checking quota..."
+          rclone about gdrive: --json
+          echo "Listing dedicated INPUT folder (read-only)..."
+          rclone lsjson gdrive:INPUT
+          echo "QUICK_SETUP_SUCCESS: Drive read-only checks passed; no files were changed."
