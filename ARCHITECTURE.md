@@ -161,27 +161,9 @@ ffmpeg clip cutting:
 - `failed` — input/parse/analyze error
 - `failed_render` — all clips failed to render
 
-## Termux CLI (`scripts/autoclip_cli.py`)
+## Control Plane
 
-    autoclip submit <video> [--job-id ID] [--language id]
-      ├── rclone upload → Drive INPUT
-      ├── GitHub API workflow_dispatch
-      └── record job (~/.autoclip_jobs.json)
-
-    autoclip status [job_id]
-      ├── local job record
-      └── recent GitHub runs (5)
-
-    autoclip fetch <job_id> [--output dir]
-      └── rclone download Drive OUTPUT/{job_id}/PIPELINE → local
-
-    autoclip list
-      └── local jobs view
-
-**Config (env from .env):**
-- `GITHUB_TOKEN` (required) — PAT with `workflow` scope
-- `GITHUB_REPO` — default `zianrm36-netizen/autoclip-infinity`
-- `DRIVE_REMOTE` — default `gdrive:AUTOCLIP_INFINITY`
+The supported operating path is manual GitHub Actions dispatch. Historical local CLI and sync scripts remain in the repository for reference/regression tests only; they are not required, invoked, or part of the cloud-only operating path.
 
 ## Configuration Summary
 
