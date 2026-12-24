@@ -222,7 +222,8 @@ LibreChat supports operator-managed stdio MCP servers in `librechat.yaml`. The i
 mcpServers:
   autoclip-infinity:
     type: stdio
-    command: python
+    command: python3
+    cwd: ${AUTOCLIP_REPO_ROOT}
     args:
       - -m
       - scripts.autoclip_adapter
