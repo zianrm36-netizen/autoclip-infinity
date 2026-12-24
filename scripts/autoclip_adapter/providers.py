@@ -153,11 +153,7 @@ class GoogleDriveReader:
 
     def list_direct_children(self, parent_id: str, *, page_size: int) -> dict[str, Any]:
         if parent_id not in {self.input_folder_id, self.output_folder_id}:
-            # Internal job subfolders are resolved only by this provider's own
-            # methods, not through model-controlled parent IDs.
-            if not isinstance(parent_id, str) or not parent_id.startswith("autoclip-internal:"):
-                raise ProviderError("drive_parent_out_of_scope")
-            raise ProviderError("internal_folder_handle_required")
+            raise ProviderError("drive_parent_out_of_scope")
         query = f"'{self._escape_query(parent_id)}' in parents and trashed = false"
         listing = self._list(query, page_size=page_size)
         return {
@@ -278,6 +274,8 @@ class BridgeAccessJobReader:
         self._client_secret = access_client_secret
 
     def get_task_by_job_id(self, job_id: str) -> dict[str, Any] | None:
+        if not isinstance(job_id, str) or not __import__("re").fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", job_id):
+            raise ProviderError("invalid_job_id")
         path = "/v1/dashboard/jobs/" + quote(job_id, safe="")
         request = Request(
             self._base_url + path,
@@ -288,7 +286,13 @@ class BridgeAccessJobReader:
             },
             method="GET",
         )
-        payload = _json_bytes(_read_response(request, limit=64_000))
+        try:
+            raw = _read_response(request, limit=64_000)
+        except ProviderError as error:
+            if error.code == "provider_not_found":
+                return None
+            raise
+        payload = _json_bytes(raw)
         if payload.get("ok") is not True or payload.get("job_id") != job_id:
             raise ProviderError("bridge_invalid_job_response")
         task = payload.get("task")
