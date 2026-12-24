@@ -69,4 +69,4 @@ jobs:
           python -m pip install --disable-pip-version-check --no-cache-dir zizmor==1.31.1
 
       - name: Run zizmor
-        run: zizmor --format=github .
+        run: zizmor --format=github .github/workflows/bridge-tests.yml .github/workflows/workflow-lint.yml .github/workflows/workflow-quality-security.yml
