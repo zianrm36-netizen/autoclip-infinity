@@ -285,8 +285,9 @@ jobs:
           print("Counts:", report["counts"])
           print("AI verified:", report.get("ai_verified"))
           print("Fallback reason:", report.get("fallback_reason"))
-          if str(report.get("status", "")).startswith("failed"):
-              print("PIPELINE_FAILED: refusing to upload an incomplete result to Drive.")
+          status = str(report.get("status", ""))
+          if status != "completed":
+              print(f"PIPELINE_NOT_COMPLETE: status={status!r}; refusing to upload non-final output to Drive.")
               sys.exit(1)
           PY
 
