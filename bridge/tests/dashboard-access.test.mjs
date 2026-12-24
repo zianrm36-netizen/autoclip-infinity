@@ -254,7 +254,7 @@ test("job lookup does not match task IDs, other actions, or malformed job IDs", 
   );
   assert.equal(wrongAction.status, 404);
   const malformed = await worker.fetch(
-    request("/v1/dashboard/jobs/bad%2Fid", jwt), env
+    request("/v1/dashboard/jobs/bad@id", jwt), env
   );
   assert.equal(malformed.status, 400);
 });
