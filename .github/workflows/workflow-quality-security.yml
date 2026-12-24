@@ -3,12 +3,17 @@ name: Workflow Quality and Security Audit
 on:
   push:
     branches:
+      - main
+      - recovery-engine-staging
       - cloud-agent-integration-staging
+      - stability/production-readiness-audit-20261224
     paths:
       - ".github/workflows/**"
       - ".github/actionlint.yaml"
   pull_request:
     branches:
+      - main
+      - recovery-engine-staging
       - cloud-agent-integration-staging
     paths:
       - ".github/workflows/**"
