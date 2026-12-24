@@ -52,10 +52,11 @@ jobs:
           config_dir.mkdir(parents=True, exist_ok=True)
           config_path = config_dir / "rclone.conf"
 
-          # A refresh-token-only OAuth token is sufficient: rclone exchanges it
-          # for a short-lived access token when it first contacts Google.
+          # rclone parses the standard OAuth token only when access_token is non-empty.
+          # Use an intentionally expired placeholder so it keeps refresh_token
+          # and exchanges it for a real access token on first Google API call.
           token = {
-              "access_token": "",
+              "access_token": "EXPIRED_PLACEHOLDER",
               "token_type": "Bearer",
               "refresh_token": required["RCLONE_REFRESH_TOKEN"].strip(),
               "expiry": "2000-01-01T00:00:00Z",
@@ -78,7 +79,9 @@ jobs:
           check = configparser.RawConfigParser(interpolation=None)
           check.read(config_path, encoding="utf-8")
           saved = json.loads(check.get("gdrive", "token"))
+          assert saved.get("access_token") == "EXPIRED_PLACEHOLDER"
           assert saved.get("refresh_token")
+          assert saved.get("expiry") == "2000-01-01T00:00:00Z"
           assert check.get("gdrive", "client_id")
           assert check.get("gdrive", "client_secret")
           assert check.get("gdrive", "root_folder_id") == "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"
