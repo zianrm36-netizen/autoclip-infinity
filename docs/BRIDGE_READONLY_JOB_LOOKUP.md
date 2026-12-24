@@ -34,3 +34,12 @@ This code is proposed for the existing staging branch only. It has not been depl
 ## Verification checkpoint
 
 GitHub Actions run 51531513501 completed successfully on commit `7d2c1e01f8f98dd510a1a1f0ef8f087b4ce6e76e`. The full Bridge test workflow passed, including Worker syntax, all Worker/recovery/dashboard tests, D1 recovery preflight, staging inventory/queue safety tests, and Bridge Agent tests. This is synthetic/in-memory verification only; it does not mean the endpoint is deployed.
+
+
+## Server-to-server MCP authentication
+
+The Bridge dashboard JWT validator now supports two explicitly allow-listed identity types:
+- interactive identities whose verified JWT email is in `CF_ACCESS_ALLOWED_EMAILS`;
+- service-token identities whose verified JWT has `type: "app"`, an empty `sub`, and a `common_name` exactly present in `CF_ACCESS_ALLOWED_SERVICE_TOKEN_IDS`.
+
+The MCP provider sends the Cloudflare Access service-token Client ID and Client Secret as request headers. Cloudflare validates them and supplies the signed JWT. The Bridge Worker then validates its signature, issuer, audience, expiry, and exact service-token Client ID allow-list. The Client Secret remains only in the adapter host's secret store. Do not allow-list every service token; configure only the dedicated AUTOCLIP adapter's Client ID after explicit approval.
