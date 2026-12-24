@@ -832,7 +832,7 @@ def remote_output_exists(job_id: str, heartbeat: Heartbeat | None = None) -> boo
         return False
 
     result = run_capture(
-        ["rclone", "lsf", f"{DRIVE_ROOT}/OUTPUT", "--dirs-only"],
+        ["rclone", "lsf", f"{DRIVE_ROOT}OUTPUT", "--dirs-only"],
         heartbeat=heartbeat,
     )
     existing = {
@@ -1158,8 +1158,8 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     srt_path = out_dir / "transcript.srt"
     txt_path = out_dir / "transcript.txt"
 
-    remote_source = f"{DRIVE_ROOT}/INPUT/{video_name}"
-    remote_output = f"{DRIVE_ROOT}/OUTPUT/{job_id}/PIPELINE"
+    remote_source = f"{DRIVE_ROOT}INPUT/{video_name}"
+    remote_output = f"{DRIVE_ROOT}OUTPUT/{job_id}/PIPELINE"
 
     # Check the destination before downloading a potentially large source file.
     # Existing output is not trusted or overwritten: after hashing the source,
