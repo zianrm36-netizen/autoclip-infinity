@@ -219,11 +219,12 @@ class TestSubtitleBurnIn(unittest.TestCase):
 
     def test_filter_path_escapes_filtergraph_delimiters(self):
         escaped = R._escape_filter_path(Path("/tmp/a:b,c[d]e\\\\f.srt"))
-        self.assertIn(r"\\:", escaped)
-        self.assertIn(r"\\,", escaped)
-        self.assertIn(r"\\[", escaped)
-        self.assertIn(r"\\]", escaped)
-        self.assertIn(r"\\\\", escaped)
+        slash = chr(92)
+        self.assertIn(slash + ":", escaped)
+        self.assertIn(slash + ",", escaped)
+        self.assertIn(slash + "[", escaped)
+        self.assertIn(slash + "]", escaped)
+        self.assertIn(slash + slash, escaped)
 
     def test_render_clip_fails_closed_when_subtitle_file_missing(self):
         with tempfile.TemporaryDirectory() as td:
