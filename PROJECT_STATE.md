@@ -538,7 +538,7 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 
 - New feature branch: `feature/termux-ai-terminal-20261224` (based on PR #56 head; not merged).
 - Added isolated Cloudflare Worker source under `terminal/`, D1 schema for terminal accounts/sessions/login throttling/chat history, Wrangler config, and a standard-library-only Python client under `termux/`.
-- Intended client entry point: `autoclip`; login uses an AUTOCLIP ID/password. Passwords are PBKDF2-HMAC-SHA256 hashed with per-user salt; bearer sessions are random 256-bit values with only SHA-256 hashes stored server-side; sessions expire after 30 days and support logout revocation.
+- Intended client entry point: `autoclip`; login uses an AUTOCLIP ID/password. The Termux client derives a 256-bit PBKDF2-HMAC-SHA256 key (600,000 iterations, per-user salt); the Worker stores a peppered HMAC verifier, not the raw password or derived key. Bearer sessions are random 256-bit values with only SHA-256 hashes stored server-side; sessions expire after 30 days and support logout revocation.
 - One-time bootstrap is guarded by a deployment secret and unique D1 lock. Bootstrap secret must be removed immediately after account creation.
 - Current command surface is chat and read-only status/task lookup. No job submission, video processing, repository writes, or deployment command is enabled.
 - Workers AI free quota is finite; there is no paid-provider fallback. Worker AI binding, D1 database, Bridge URL/secret, bootstrap account, and server deployment are not configured.
@@ -546,3 +546,5 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 - No Termux device commands were run. No Cloudflare account/resources/secrets/permissions were changed. No Drive access or file changes were performed.
 - No old components were deleted: dependency review is still required. Existing Bridge Agent references the legacy CLI; HARP versions and legacy archive have not been proven safe to remove.
 - Remaining release gates: run CI; review auth rate-limit and PBKDF2 CPU behavior on Workers Free; validate supported Workers AI model/quota; deploy isolated staging only after explicit approval; provision account and remove bootstrap secret; connect only the intended Bridge; verify from a clean Termux install on a second device; then separately approve any write/process actions.
+
+- Follow-up security adjustment: Workers Free has a 10 ms CPU budget per request, so PBKDF2 is performed on the Termux client (600,000 iterations); the Worker performs only HMAC verification. The default AI model was updated to the current `@cf/zai-org/glm-4.7-flash` model because `@cf/meta/llama-3.1-8b-instruct` was deprecated on 2026-05-30. Workers AI Free allowance is 10,000 Neurons/day; app rate-limits chat and has no paid fallback.
