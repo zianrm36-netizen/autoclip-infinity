@@ -26,7 +26,7 @@ BASE_URL = os.environ.get("BRIDGE_BASE_URL", "").strip().rstrip("/")
 SECRET = os.environ.get("BRIDGE_SHARED_SECRET", "").strip()
 AGENT_ID = os.environ.get("CLOUD_AGENT_ID", "github-actions-cloud-runner")
 # Every Drive operation is confined to the dedicated AUTOCLIP_INFINITY folder.
-DRIVE_ROOT = "gdrive:AUTOCLIP_INFINITY"
+DRIVE_ROOT = "gdrive:"
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
