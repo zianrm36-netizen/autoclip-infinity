@@ -40,6 +40,7 @@ jobs:
             .github/workflows/full-test-suite.yml \
             .github/workflows/harp-tests.yml \
             .github/workflows/bridge-tests.yml \
+            .github/workflows/deploy-autoclip-bridge.yml \
             .github/workflows/workflow-quality-security.yml \
             .github/workflows/workflow-lint.yml
 
