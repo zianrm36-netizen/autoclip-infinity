@@ -22,7 +22,6 @@ VERSION = "0.1.0"
 AGENT_PREFIX = "ubuntu-dev-"
 MAX_OUTPUT = 8000
 TEST_COMMANDS = {
-    "all": [sys.executable, "-m", "unittest", "discover", "-s", ".", "-p", "test*.py"],
     "router": [sys.executable, "-m", "unittest", "discover", "-s", "router/tests", "-t", ".", "-b"],
     "harp": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/harp_v3", "-t", ".", "-b"],
     "pipeline": [sys.executable, "-m", "unittest", "discover", "-s", "scripts/pipeline", "-t", ".", "-b"],
@@ -121,6 +120,12 @@ def execute_task(task: dict, repo: Path) -> dict:
         suite = payload.get("suite")
         if set(payload) != {"suite"} or suite not in TEST_COMMANDS:
             raise AgentError("Unsupported test suite")
+        if suite == "all":
+            combined = []
+            for name in ("router", "harp", "pipeline", "cli", "bridge"):
+                subtask = {"action": "run_tests", "payload": {"suite": name}}
+                combined.append({"suite": name, **execute_task(subtask, repo)})
+            return {"suites": combined}
         command = TEST_COMMANDS[suite]
         if suite == "bridge":
             # Avoid shell expansion: enumerate test files from a fixed directory.
