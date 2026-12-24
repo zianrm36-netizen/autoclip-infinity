@@ -7,3 +7,4 @@ __pycache__/
 *.pyc
 !.env.example
 scripts/pipeline/fixtures_e2e/*.mp4
+.venv/
