@@ -1237,6 +1237,30 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
 
 
 
+    def test_bridge_staging_deployment_is_manual_and_staging_only(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (
+            root / ".github" / "workflows"
+            / "deploy-autoclip-bridge-staging.yml"
+        ).read_text(encoding="utf-8")
+        triggers = workflow.split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", triggers)
+        self.assertNotIn("\n  push:", triggers)
+        self.assertIn(
+            "if: github.ref == 'refs/heads/cloud-agent-integration-staging'",
+            workflow,
+        )
+        self.assertIn("wrangler.staging.deploy.toml", workflow)
+
+        config = (root / "bridge" / "wrangler.staging.toml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('name = "autoclip-bridge-staging"', config)
+        self.assertIn(
+            'database_name = "autoclip-bridge-staging-db"', config
+        )
+
+
 class TranscriptionCheckpointTests(unittest.TestCase):
     def test_round_trip_restores_only_matching_transcript(self):
         from scripts.transcription_checkpoint import (
