@@ -250,6 +250,23 @@ export default {
       return json({ ok: false, error: "unauthorized" }, 401);
     }
 
+    // Authenticated, read-only connectivity check. Never reads or mutates D1/task queues.
+    if (method === "POST" && path === "/v1/agent/ping") {
+      const body = await readJson(request, 4000);
+      const agentId = body?.agent_id;
+      if (typeof agentId !== "string" ||
+          !agentId.startsWith("ubuntu-dev-") ||
+          !/^[A-Za-z0-9._-]{1,64}$/.test(agentId)) {
+        return json({ ok: false, error: "invalid_agent_id" }, 400);
+      }
+      return json({
+        ok: true,
+        service: "autoclip-bridge",
+        agent_id: agentId,
+        protocol: "ubuntu-agent-v1",
+      });
+    }
+
     if (method === "POST" && path === "/v1/diagnostics") {
       const body = await readJson(request, 20000);
       const report = safeDiagnosticReport(body?.report);
