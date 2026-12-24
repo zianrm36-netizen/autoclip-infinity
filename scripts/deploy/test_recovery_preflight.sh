@@ -251,8 +251,10 @@ run_legacy_invalid_case() {
   LEGACY_MODE=""
 }
 
-run_action_case valid "CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list','process')))"
+run_action_case valid_legacy "CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list','process')))"
+run_action_case valid_agent "CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list','process','agent_diagnostics','repo_status','run_tests')))"
 run_action_invalid_case missing_process "CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list')))"
+run_action_invalid_case unknown_agent_action "CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list','process','agent_diagnostics','repo_status','run_tests','shell')))"
 run_action_invalid_case extra_action "CREATE TABLE tasks (action TEXT CHECK (action IN ('submit','status','fetch','list','process','delete')))"
 run_action_invalid_case malformed "CREATE TABLE tasks (action TEXT CHECK (action IN ('submit' OR 'process')))"
 run_action_invalid_case missing_check "CREATE TABLE tasks (action TEXT NOT NULL)"
