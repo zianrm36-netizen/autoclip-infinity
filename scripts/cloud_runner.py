@@ -520,7 +520,10 @@ def require_successful_pipeline(report: dict) -> str:
 
     counts = report.get("counts")
     if not isinstance(counts, dict):
-        raise RuntimeError("Pipeline report is missing valid output counts")
+        raise RuntimeError(
+            "Pipeline produced no rendered clips (output counts are missing); "
+            "refusing to upload or mark the task successful"
+        )
     clips_rendered = counts.get("clips_rendered")
     if (
         isinstance(clips_rendered, bool)
