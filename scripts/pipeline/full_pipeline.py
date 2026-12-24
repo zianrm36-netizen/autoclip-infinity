@@ -199,7 +199,14 @@ def run_pipeline(
             segments, candidates, sequences, transcript_srt_path.name, rejected_candidates
         )
         report["harp_checkpoint_restored"] = True
-        if harp_checkpoint_path is not None and checkpoint_identity is not None:
+        if (
+            harp_checkpoint_path is not None
+            and checkpoint_identity is not None
+            and restore_harp_path.resolve() != harp_checkpoint_path.resolve()
+        ):
+            # Copy a restored artifact into this run's checkpoint directory only
+            # when source and destination differ. Re-saving to the same path
+            # would correctly fail because checkpoint writes never overwrite.
             from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
             save_harp_checkpoint(
                 harp_checkpoint_path,
