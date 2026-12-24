@@ -2,6 +2,13 @@ name: Deploy AUTOCLIP Bridge Staging
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - "AUTOCLIP Cloud Runner"
+    types:
+      - completed
+    branches:
+      - cloud-agent-integration-staging
 
 permissions:
   contents: read
@@ -13,20 +20,28 @@ concurrency:
 
 jobs:
   deploy-staging:
-    if: github.ref == 'refs/heads/cloud-agent-integration-staging'
+    if: |
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/cloud-agent-integration-staging') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'cloud-agent-integration-staging' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - name: Checkout staging branch
+      - name: Checkout exact staging commit
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
           persist-credentials: false
 
       - name: Verify all staging CI for this exact commit
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TARGET_SHA: ${{ github.sha }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
@@ -35,26 +50,35 @@ jobs:
             local workflow_file="$1"
             local expected_name="$2"
             local runs match status conclusion
-            runs="$(gh api "repos/${GH_REPO}/actions/workflows/${workflow_file}/runs?head_sha=${TARGET_SHA}&per_page=100")"
-            match="$(jq -c --arg sha "$TARGET_SHA" --arg name "$expected_name" '
-              [.workflow_runs[]
-                | select(
-                    .head_sha == $sha
-                    and .head_branch == "cloud-agent-integration-staging"
-                    and .name == $name
-                    and (.event == "push" or .event == "workflow_dispatch")
-                  )
-              ]
-              | sort_by(.run_number)
-              | last // empty
-            ' <<< "$runs")"
-            status="$(jq -r '.status // "missing"' <<< "${match:-{}}")"
-            conclusion="$(jq -r '.conclusion // "missing"' <<< "${match:-{}}")"
-            if [[ "$status" != "completed" || "$conclusion" != "success" ]]; then
-              echo "Required staging CI failed or is missing: ${workflow_file} (${status}/${conclusion})" >&2
-              exit 1
-            fi
-            echo "PASS: ${workflow_file} (${TARGET_SHA})"
+            for attempt in $(seq 1 30); do
+              runs="$(gh api "repos/${GH_REPO}/actions/workflows/${workflow_file}/runs?head_sha=${TARGET_SHA}&per_page=100")"
+              match="$(jq -c --arg sha "$TARGET_SHA" --arg name "$expected_name" '
+                [.workflow_runs[]
+                  | select(
+                      .head_sha == $sha
+                      and .head_branch == "cloud-agent-integration-staging"
+                      and .name == $name
+                      and (.event == "push" or .event == "workflow_dispatch")
+                    )
+                ]
+                | sort_by(.run_number)
+                | last // empty
+              ' <<< "$runs")"
+              status="$(jq -r '.status // "missing"' <<< "${match:-{}}")"
+              conclusion="$(jq -r '.conclusion // "missing"' <<< "${match:-{}}")"
+              if [[ "$status" == "completed" ]]; then
+                if [[ "$conclusion" == "success" ]]; then
+                  echo "PASS: ${workflow_file} (${TARGET_SHA})"
+                  return 0
+                fi
+                echo "Required staging CI failed: ${workflow_file} (${conclusion})" >&2
+                return 1
+              fi
+              echo "Waiting for ${workflow_file} exact-commit CI (attempt ${attempt}/30)..."
+              sleep 10
+            done
+            echo "Timed out waiting for ${workflow_file} exact-commit CI." >&2
+            return 1
           }
 
           check_workflow "bridge-tests.yml" "AUTOCLIP Bridge Tests"
