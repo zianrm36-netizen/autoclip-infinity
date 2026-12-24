@@ -546,3 +546,13 @@ Conclusion: cloud pipeline has feature parity where intended (simplified v1 no b
 6. Production deployment remains separate from staging and requires a final release review.
 
 **Readiness decision:** main has the subtitle and publication-safety fixes; the Cloud Runner is merged into the staging recovery branch. Production readiness is not claimed until staging deployment and real-video E2E validation pass.
+
+
+### Staging deploy attempt — 2026-12-24 (latest)
+
+- The test-first staging release workflow passed Bridge Worker/recovery tests, AI Router, HARP, pipeline/renderer integration, Cloud Runner, actionlint, and zizmor.
+- Deployment then stopped at the pre-D1 secret validation gate because `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `CF_ACCESS_ALLOWED_EMAILS` are not configured as GitHub Actions secrets.
+- Cloudflare API token, Account ID, and Bridge shared secret were present. The D1 selector import issue from the earlier attempt was fixed by invoking it as `python -m scripts.deploy.select_d1_database`.
+- The latest attempt stopped before D1 inventory/creation, migration, and Worker deployment. No Cloudflare resource or Drive data was changed by this attempt.
+- Required user action: add the three Cloudflare Access secrets directly in repository Actions secrets. `CF_ACCESS_ALLOWED_EMAILS` is a comma-separated allowlist; the Worker normalizes emails to lowercase and fails closed when Access config is incomplete.
+- After the secrets are present, rerun the staging release workflow. Production deployment and real-video E2E remain separate gates.
