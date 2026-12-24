@@ -323,3 +323,64 @@ test("Ubuntu development agent cannot claim ordinary video-processing tasks", as
   const devClaim = await devPoll.json();
   assert.equal(devClaim.task.action, "repo_status");
 });
+
+test("Ubuntu action migration preserves existing task and lease data", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  try {
+    for (const file of [
+      "0001_create_tasks.sql",
+      "0002_allow_process_action.sql",
+      "0003_create_diagnostic_reports.sql",
+      "0004_add_task_recovery.sql",
+    ]) {
+      sqlite.exec(await readFile(new URL(`migrations/${file}`, root), "utf8"));
+    }
+
+    sqlite.prepare(`
+      INSERT INTO tasks (
+        id, action, payload_json, status, result_json, error_text,
+        created_at, updated_at, attempt_count, max_attempts,
+        lease_owner, lease_token, lease_until, heartbeat_at, next_retry_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      "legacy-task-001", "process", JSON.stringify({ video: "kept.mp4" }),
+      "running", null, null, "2026-01-01T00:00:00.000Z",
+      "2026-01-01T00:01:00.000Z", 2, 4, "worker-01",
+      "00000000-0000-4000-8000-000000000001",
+      "2026-01-01T00:06:00.000Z", "2026-01-01T00:01:00.000Z", null
+    );
+
+    sqlite.exec(await readFile(
+      new URL("migrations/0005_allow_ubuntu_agent_actions.sql", root), "utf8"
+    ));
+
+    const row = sqlite.prepare("SELECT * FROM tasks WHERE id = ?").get("legacy-task-001");
+    assert.equal(row.action, "process");
+    assert.equal(row.status, "running");
+    assert.equal(row.attempt_count, 2);
+    assert.equal(row.max_attempts, 4);
+    assert.equal(row.lease_owner, "worker-01");
+    assert.equal(row.lease_token, "00000000-0000-4000-8000-000000000001");
+    assert.equal(JSON.parse(row.payload_json).video, "kept.mp4");
+
+    sqlite.prepare(`
+      INSERT INTO tasks (id, action, payload_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run("new-agent-task", "agent_diagnostics", "{}", "now", "now");
+
+    assert.throws(() => sqlite.prepare(`
+      INSERT INTO tasks (id, action, payload_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+    `).run("bad-task", "arbitrary_shell", "{}", "now", "now"));
+
+    const indexes = sqlite.prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'tasks'"
+    ).all().map((entry) => entry.name);
+    for (const name of [
+      "idx_tasks_status_created", "idx_tasks_created",
+      "idx_tasks_lease", "idx_tasks_retry",
+    ]) assert.ok(indexes.includes(name), name);
+  } finally {
+    sqlite.close();
+  }
+});
