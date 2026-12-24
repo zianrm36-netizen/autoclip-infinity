@@ -1,15 +1,16 @@
 # AUTOCLIP INFINITY
 
-Automated video clipping pipeline — cloud-operated, no Termux-on-phone dependency, free-AI only.
+Automated video clipping pipeline — cloud-operated, free-AI only. Termux is optional remote-terminal tooling, not a video-processing runtime.
 
 **Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
-**Current staging status (2026-12-25):** PRs [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34), [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43), and [#64](https://github.com/zianrm36-netizen/autoclip-infinity/pull/64) are merged into `cloud-agent-integration-staging`. PR #64 makes staging Bridge deployment manual-only and staging-branch guarded. **Production readiness is not claimed.**
-**Staging branch head:** `7cd08a9c6253f34dbef413c74e4836d8fd658a58`.
+**Current staging status (2026-12-25):** PRs [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34), [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43), [#64](https://github.com/zianrm36-netizen/autoclip-infinity/pull/64), [#66](https://github.com/zianrm36-netizen/autoclip-infinity/pull/66), and [#67](https://github.com/zianrm36-netizen/autoclip-infinity/pull/67) are merged into `cloud-agent-integration-staging`. PR #64 makes staging Bridge deployment manual-only and branch-guarded. PR #66 adds the safe Termux-to-existing-Codespace bootstrap; PR #67 adds the one-link setup guide. **Production readiness is not claimed.**
+**Current staging status addendum:** [docs/STAGING_STATUS_2026-12-25.md](docs/STAGING_STATUS_2026-12-25.md).
 **Latest verified checks on this exact SHA:** Cloud Runner #188, Bridge Tests #570, Pipeline Tests #515, and Workflow Quality/Security Audit #651 all passed. Staging Worker deployment, D1 migration, Cloudflare Access routing, and health verification remain unverified; the last recorded deployment attempt stopped before D1 access because `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `CF_ACCESS_ALLOWED_EMAILS` were missing.
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
 **Runbook:** [RUNBOOK.md](RUNBOOK.md)
+**One-link Termux guide:** [docs/TERMUX_ONE_LINK_GUIDE.md](docs/TERMUX_ONE_LINK_GUIDE.md)
 
 Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on the current staging branch and its associated pull requests as the integration gate. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
 
@@ -37,7 +38,7 @@ The separate approvals are intentional: processing and writing to Drive are dist
 
 ### Optional Termux remote terminal
 
-A lightweight Termux bootstrap is documented in [docs/TERMUX_BOOTSTRAP.md](docs/TERMUX_BOOTSTRAP.md). It installs GitHub CLI and creates an `autoclip` command that SSHes into an existing Codespace. Termux is only a remote control terminal; video processing and project execution remain in the cloud. It does not install Python, FFmpeg, rclone, or a phone-side background service.
+See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). The pinned installer installs/checks GitHub CLI, OpenSSH, and Git, then creates an `autoclip` command that SSH-connects to an existing Codespace. It does not create or start Codespaces, install local Python/FFmpeg/rclone, process videos, run background sync, or deploy Cloudflare resources. The GitHub account on the phone must have access to this repository and authorize the `codespace` scope. Codespaces usage may consume GitHub quota.
 
 ### Optional local CLI (not required)
 
@@ -100,7 +101,7 @@ A lightweight Termux bootstrap is documented in [docs/TERMUX_BOOTSTRAP.md](docs/
     |   |-- harp_v3/             Story Analyzer v3.2 + tests + fixtures
     |   `-- pipeline/            Cloud pipeline modules (renderer, ai_verifier, full_pipeline)
     |-- legacy/engine/           Archived legacy ENGINE scripts (8 files + README)
-    |-- docs/                    PROVIDER_INVENTORY.md, FAILOVER_DESIGN.md
+    |-- docs/                    PROVIDER_INVENTORY.md, FAILOVER_DESIGN.md, TERMUX_ONE_LINK_GUIDE.md, STAGING_STATUS_2026-12-25.md
     |-- MASTER_PLAN.md           M1-M8 roadmap
     |-- PROJECT_STATE.md         Current milestone + audit findings + closure summaries
     |-- ARCHITECTURE.md          Detailed architecture doc
@@ -123,7 +124,7 @@ The former `cloud-job.yml` placeholder, frozen duplicate `cloud-transcription.ym
 | Pipeline orchestrator | scripts/pipeline/full_pipeline.py | WORKING (17 tests) |
 | Unified workflow | .github/workflows/cloud-full-pipeline.yml | WORKING (11 steps) |
 | Optional local CLI | scripts/autoclip_cli.py | AVAILABLE (not required for cloud operation) |
-| Termux bootstrap | scripts/termux/install.sh | PROPOSED (remote terminal only) |
+| Termux bootstrap | scripts/termux/install.sh | MERGED TO STAGING (optional remote terminal only) |
 | Legacy ENGINE | legacy/engine/ | ARCHIVED (deleted from local, kept in repo) |
 
 ## Testing
