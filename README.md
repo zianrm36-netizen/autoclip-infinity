@@ -179,7 +179,7 @@ Personal project — see repo owner. No external license declared.
 - Cloud Runner staging integration (PR #18) passed Pipeline Tests, Cloud Runner validation, Bridge Tests, workflow syntax checks, and workflow security audit before merging into `recovery-engine-staging`.
 - Staging Drive configuration now builds from the existing `RCLONE_CLIENT_ID`, `RCLONE_CLIENT_SECRET`, and `RCLONE_REFRESH_TOKEN` secrets, validates the immutable AUTOCLIP_INFINITY root, and uses `gdrive:INPUT` / `gdrive:OUTPUT`. No secrets were changed.
 - The legacy ADV150 workflow no longer runs on branch pushes. Real processing and Drive upload require a manual dispatch with two explicit confirmations, both defaulting to false.
-- No real video was processed during these changes, no Drive INPUT/OUTPUT was written, and no Cloudflare Worker/D1 deployment was executed.
+- No real video was processed during these changes and no Drive INPUT/OUTPUT was written. The latest staging release run passed all tests and security checks, then stopped before D1 access because `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `CF_ACCESS_ALLOWED_EMAILS` are missing. No D1 or Worker was created or deployed.
 - The dashboard/PWA and remote MCP control surface remain staging/design work, not a deployed Personal Workplace.
 - Free provider quotas are finite; no paid API fallback or automatic billing is permitted.
 
