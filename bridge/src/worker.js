@@ -375,9 +375,15 @@ export default {
     if (method === "POST" && path === "/v1/agent/poll") {
       const body = await readJson(request, 4000);
       const agentId = body?.agent_id;
+      const requestedTaskId = body?.task_id ?? null;
 
       if (typeof agentId !== "string" || !/^[A-Za-z0-9._-]{1,64}$/.test(agentId)) {
         return json({ ok: false, error: "invalid_agent_id" }, 400);
+      }
+      if (requestedTaskId !== null &&
+          (typeof requestedTaskId !== "string" ||
+           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestedTaskId))) {
+        return json({ ok: false, error: "invalid_task_id" }, 400);
       }
 
       const now = new Date();
@@ -399,6 +405,7 @@ export default {
         WHERE id = (
           SELECT id FROM tasks
           WHERE status = 'queued'
+            AND (? IS NULL OR id = ?)
             AND ((? LIKE 'ubuntu-dev-%' AND action IN ('agent_diagnostics', 'repo_status', 'run_tests'))
               OR (? NOT LIKE 'ubuntu-dev-%' AND action NOT IN ('agent_diagnostics', 'repo_status', 'run_tests')))
             AND attempt_count < max_attempts
@@ -408,7 +415,10 @@ export default {
         )
         AND status = 'queued'
         RETURNING *
-      `).bind(agentId, leaseToken, leaseUntil, nowIso, nowIso, agentId, agentId, nowIso).first();
+      `).bind(
+        agentId, leaseToken, leaseUntil, nowIso, nowIso,
+        requestedTaskId, requestedTaskId, agentId, agentId, nowIso
+      ).first();
 
       return json({ ok: true, task: taskRow(claimed, true) });
     }
