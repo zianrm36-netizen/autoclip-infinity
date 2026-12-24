@@ -8,7 +8,8 @@ on:
       - bridge/ubuntu-termux-agent-staging
     paths:
       - ".github/workflows/**"
-      - ".github/actionlint.yaml"\n      - "bridge/**"\n      - "bridge/**"
+      - ".github/actionlint.yaml"
+      - "bridge/**"
   pull_request:
     branches:
       - main
@@ -17,6 +18,7 @@ on:
     paths:
       - ".github/workflows/**"
       - ".github/actionlint.yaml"
+      - "bridge/**"
   workflow_dispatch:
 
 permissions:
