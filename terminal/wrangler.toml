@@ -1,0 +1,17 @@
+name = "autoclip-terminal"
+main = "worker.js"
+compatibility_date = "2026-12-24"
+
+[vars]
+AI_MODEL = "@cf/meta/llama-3.1-8b-instruct"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "autoclip-terminal-db"
+database_id = "REPLACE_DURING_DEPLOY"
+migrations_dir = "migrations"
+
+[ai]
+binding = "AI"
+
+# Workers AI free allowance is finite. No paid fallback is configured.
