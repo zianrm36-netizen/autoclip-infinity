@@ -125,5 +125,82 @@ class TestCheckpointPathSafety(unittest.TestCase):
             )
 
 
+    def test_restore_rejects_checkpoint_identity_mismatches(self):
+        checkpoint_root = self.root / "checkpoints"
+        write_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1",
+            self.source_sha256, "id", self.srt, self.txt,
+        )
+
+        mismatches = (
+            ("other-task", "job-1", self.source_sha256, "id"),
+            ("task-1", "other-job", self.source_sha256, "id"),
+            ("task-1", "job-1", "b" * 64, "id"),
+            ("task-1", "job-1", self.source_sha256, "en"),
+        )
+        for index, identity in enumerate(mismatches):
+            with self.subTest(identity=identity):
+                restored = restore_transcription_checkpoint(
+                    checkpoint_root, *identity,
+                    self.root / f"mismatch-{index}.srt",
+                    self.root / f"mismatch-{index}.txt",
+                )
+                self.assertFalse(restored)
+                self.assertFalse((self.root / f"mismatch-{index}.srt").exists())
+                self.assertFalse((self.root / f"mismatch-{index}.txt").exists())
+
+    def test_restore_rejects_transcript_modified_after_checkpoint(self):
+        checkpoint_root = self.root / "checkpoints"
+        checkpoint = write_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1",
+            self.source_sha256, "id", self.srt, self.txt,
+        )
+        (checkpoint / "transcript.srt").write_text(
+            "tampered transcript", encoding="utf-8"
+        )
+
+        restored = restore_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1", self.source_sha256,
+            "id", self.root / "tampered.srt", self.root / "tampered.txt",
+        )
+        self.assertFalse(restored)
+        self.assertFalse((self.root / "tampered.srt").exists())
+        self.assertFalse((self.root / "tampered.txt").exists())
+
+    def test_restore_rejects_symlinked_checkpoint_metadata(self):
+        checkpoint_root = self.root / "checkpoints"
+        checkpoint = write_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1",
+            self.source_sha256, "id", self.srt, self.txt,
+        )
+        metadata = checkpoint / "checkpoint.json"
+        metadata.unlink()
+        metadata.symlink_to(self.root / "missing-metadata.json")
+
+        self.assertFalse(restore_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1", self.source_sha256,
+            "id", self.root / "metadata.srt", self.root / "metadata.txt",
+        ))
+        self.assertFalse((self.root / "metadata.srt").exists())
+        self.assertFalse((self.root / "metadata.txt").exists())
+
+    def test_restore_rejects_malformed_checkpoint_metadata(self):
+        checkpoint_root = self.root / "checkpoints"
+        checkpoint = write_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1",
+            self.source_sha256, "id", self.srt, self.txt,
+        )
+        (checkpoint / "checkpoint.json").write_text(
+            "{not valid json", encoding="utf-8"
+        )
+
+        self.assertFalse(restore_transcription_checkpoint(
+            checkpoint_root, "task-1", "job-1", self.source_sha256,
+            "id", self.root / "malformed.srt", self.root / "malformed.txt",
+        ))
+        self.assertFalse((self.root / "malformed.srt").exists())
+        self.assertFalse((self.root / "malformed.txt").exists())
+
+
 if __name__ == "__main__":
     unittest.main()
