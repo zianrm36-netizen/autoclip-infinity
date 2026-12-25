@@ -80,6 +80,38 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
                 projects = workspace_hub.load_projects()
             self.assertEqual(projects[0]["launch"], ["python", str(panel)])
 
+    def test_status_panel_is_read_only_and_reports_unknown_drive_separately(self):
+        from scripts.termux.projects.autoclip.main import format_system_status
+        rendered = format_system_status(True, [{
+            "workflowName": "Pipeline Tests",
+            "status": "completed",
+            "conclusion": "success",
+            "headBranch": "feat/drive-file-explorer",
+            "createdAt": "2026-12-26T10:00:00Z",
+        }], None)
+        self.assertIn("GitHub CLI: TERHUBUNG", rendered)
+        self.assertIn("Pipeline Tests: completed / success", rendered)
+        self.assertIn("Belum ada inventaris Drive", rendered)
+        self.assertNotIn("GOOGLE DRIVE: TERHUBUNG", rendered)
+        self.assertIn("Tidak ada render", rendered)
+
+    def test_status_panel_reports_cached_drive_inventory_counts(self):
+        from scripts.termux.projects.autoclip.main import format_system_status
+        inventory = {
+            "schema_version": 1,
+            "checked_at": "2026-12-26T10:00:00+00:00",
+            "folders": {"INPUT": {"files": [{}]}, "OUTPUT": {"files": []}},
+        }
+        rendered = format_system_status(True, [], inventory)
+        self.assertIn("Pemeriksaan terakhir:", rendered)
+        self.assertIn("INPUT: 1 file", rendered)
+        self.assertIn("OUTPUT: 0 file", rendered)
+
+    def test_status_button_uses_read_only_system_summary(self):
+        panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("def system_status()", panel)
+        self.assertIn('lambda: system_status()[:5000]', panel)
+
     def test_full_pipeline_is_staging_only_and_requires_processing_consent(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "cloud-full-pipeline.yml").read_text(encoding="utf-8")
         self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", workflow)
