@@ -1,25 +1,39 @@
 #!/usr/bin/env python3
 """AUTOCLIP INFINITY's dedicated Termux:GUI project interface.
 
-GitHub Actions navigation and status are read-only in this phase.
-Processing and Drive writes remain unavailable from this panel.
+Drive inventory is read-only and retrieved through a manually dispatched
+GitHub Actions workflow. Processing and Drive writes remain separate actions.
 """
 from __future__ import annotations
 
+import json
 import subprocess
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
 
 REPO = "zianrm36-netizen/autoclip-infinity"
+DRIVE_REF = "cloud-agent-integration-staging"
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
-DRIVE_WORKFLOW_URL = f"https://github.com/{REPO}/actions/workflows/drive-source-preflight.yml"
+
+
+def _gh(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["gh", *args],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
 
 
 def read_only_status() -> str:
     try:
-        result = subprocess.run(
-            ["gh", "run", "list", "--repo", REPO, "--limit", "5",
-             "--json", "workflowName,status,conclusion,headBranch,createdAt"],
-            check=True, capture_output=True, text=True, timeout=20,
-        )
+        result = _gh([
+            "run", "list", "--repo", REPO, "--limit", "5",
+            "--json", "workflowName,status,conclusion,headBranch,createdAt",
+        ], timeout=20)
         return result.stdout.strip() or "Belum ada workflow run yang ditampilkan."
     except FileNotFoundError:
         return "GitHub CLI (gh) tidak ditemukan di Termux."
@@ -32,10 +46,7 @@ def read_only_status() -> str:
 
 def open_url(url: str, fallback: str) -> str:
     try:
-        subprocess.Popen(
-            ["termux-open-url", url],
-            start_new_session=True,
-        )
+        subprocess.Popen(["termux-open-url", url], start_new_session=True)
         return fallback
     except (FileNotFoundError, OSError):
         return url
@@ -46,42 +57,134 @@ def open_repo() -> str:
 
 
 def open_actions() -> str:
-    return open_url(ACTIONS_URL, "GitHub Actions dibuka. Dari sini lu bisa melihat workflow dan riwayat run.")
+    return open_url(ACTIONS_URL, "GitHub Actions dibuka.")
 
 
-def read_only_drive_status() -> str:
+def _format_size(value: object) -> str:
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return "ukuran tidak diketahui"
+    size = float(value)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return f"{size:.1f} {unit}" if unit != "B" else f"{value} B"
+        size /= 1024
+    return f"{value} B"
+
+
+def format_drive_inventory(data: object) -> str:
+    """Validate and render the read-only JSON inventory for the small GUI."""
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        return "Format inventaris Drive tidak dikenali. Coba refresh lagi."
+    folders = data.get("folders")
+    if not isinstance(folders, dict):
+        return "Data folder Drive tidak lengkap. Coba refresh lagi."
+
+    lines = [
+        "GOOGLE DRIVE: TERHUBUNG",
+        f"Diperiksa: {data.get('checked_at', 'waktu tidak tersedia')}",
+        f"Root: {data.get('drive_root', 'AUTOCLIP_INFINITY')}",
+    ]
+    for folder in ("INPUT", "OUTPUT"):
+        record = folders.get(folder)
+        if not isinstance(record, dict) or not isinstance(record.get("files"), list):
+            lines.extend(["", f"{folder}: data tidak tersedia"])
+            continue
+        files = record["files"]
+        lines.extend(["", f"{folder} — {len(files)} file"])
+        for item in files[:35]:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("path") or item.get("name") or "(nama tidak tersedia)"
+            lines.append(f"• {name}  ({_format_size(item.get('size_bytes'))})")
+        if len(files) > 35:
+            lines.append(f"... dan {len(files) - 35} file lainnya.")
+        if not files:
+            lines.append("Folder kosong.")
+    lines.extend(["", "Mode read-only: tidak ada file yang diunduh atau diubah."])
+    return "\n".join(lines)
+
+
+def refresh_drive_inventory() -> str:
+    """Dispatch a read-only inventory, wait for it, then download its JSON artifact."""
+    started = datetime.now(timezone.utc)
     try:
-        result = subprocess.run(
-            ["gh", "run", "list", "--repo", REPO, "--workflow",
-             "drive-source-preflight.yml", "--limit", "3",
-             "--json", "status,conclusion,headBranch,createdAt,url"],
-            check=True, capture_output=True, text=True, timeout=20,
-        )
-        return result.stdout.strip() or "Belum ada riwayat preflight Google Drive."
+        _gh([
+            "workflow", "run", "drive-source-preflight.yml",
+            "--repo", REPO, "--ref", DRIVE_REF,
+        ], timeout=30)
+
+        run = None
+        deadline = time.monotonic() + 240
+        while time.monotonic() < deadline:
+            result = _gh([
+                "run", "list", "--repo", REPO,
+                "--workflow", "drive-source-preflight.yml",
+                "--branch", DRIVE_REF, "--limit", "5",
+                "--json", "databaseId,status,conclusion,createdAt,headBranch,url",
+            ], timeout=30)
+            runs = json.loads(result.stdout or "[]")
+            for candidate in runs:
+                if not isinstance(candidate, dict) or candidate.get("headBranch") != DRIVE_REF:
+                    continue
+                created = candidate.get("createdAt")
+                if not isinstance(created, str):
+                    continue
+                try:
+                    created_at = datetime.fromisoformat(created.replace("Z", "+00:00"))
+                except ValueError:
+                    continue
+                if created_at >= started.replace(microsecond=0):
+                    run = candidate
+                    break
+            if run and run.get("status") == "completed":
+                break
+            time.sleep(5)
+
+        if not run:
+            return "Workflow Drive sudah diminta, tetapi run belum ditemukan. Buka menu ACTIONS untuk memeriksa."
+        run_id = run.get("databaseId")
+        if run.get("status") != "completed":
+            return f"Inventaris Drive masih berjalan (run {run_id}). Coba tekan DRIVE ↻ beberapa saat lagi."
+        if run.get("conclusion") != "success":
+            url = run.get("url") or ACTIONS_URL
+            return (
+                f"Inventaris Drive gagal (run {run_id}).\n"
+                "Koneksi/token Google atau akses folder perlu diperiksa.\n"
+                f"Detail run: {url}"
+            )
+
+        with tempfile.TemporaryDirectory(prefix="autoclip-drive-") as temp_dir:
+            _gh([
+                "run", "download", str(run_id), "--repo", REPO,
+                "--name", "drive-inventory", "--dir", temp_dir,
+            ], timeout=60)
+            inventory_path = Path(temp_dir) / "drive-inventory.json"
+            if not inventory_path.is_file():
+                return "Workflow berhasil, tetapi file inventaris tidak ditemukan di artifact."
+            try:
+                data = json.loads(inventory_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                return "Artifact inventaris Drive rusak atau tidak dapat dibaca."
+            return format_drive_inventory(data)
+
     except FileNotFoundError:
         return "GitHub CLI (gh) tidak ditemukan di Termux."
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or "Tidak ada detail.").strip()
-        return f"Gagal membaca riwayat Drive preflight: {detail[:500]}"
+        return f"Gagal menjalankan inventaris Drive: {detail[:700]}"
     except subprocess.TimeoutExpired:
-        return "Permintaan riwayat Drive preflight timeout."
-
-
-def open_drive_workflow() -> str:
-    return open_url(
-        DRIVE_WORKFLOW_URL,
-        "Halaman workflow Drive preflight dibuka. Workflow ini hanya inventaris read-only.",
-    )
+        return "Permintaan GitHub Actions timeout. Coba lagi nanti."
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        return f"Respons GitHub tidak valid ({type(exc).__name__}). Coba refresh lagi."
 
 
 def login_status() -> str:
     try:
-        result = subprocess.run(
-            ["gh", "auth", "status"], capture_output=True, text=True, timeout=15,
-        )
+        result = _gh(["auth", "status"], timeout=15)
         return (result.stdout or result.stderr).strip()[:1200]
-    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-        return f"Gagal memeriksa sesi GitHub: {exc}"
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        detail = getattr(exc, "stderr", "") or str(exc)
+        return f"Gagal memeriksa sesi GitHub: {detail[:500]}"
 
 
 def run_cli() -> None:
@@ -93,7 +196,7 @@ def run_cli() -> None:
     print("5. PROJECT — buka repository")
     print("6. HASIL — akses output belum dikonfigurasi")
     print("7. ACTIONS — buka daftar workflow GitHub")
-    print("8. DRIVE — baca riwayat preflight Drive (read-only)")
+    print("8. DRIVE — refresh daftar file INPUT dan OUTPUT (read-only)")
     choice = input("\nPilih: ").strip()
     if choice in {"1", "5"}:
         print(open_repo())
@@ -104,12 +207,11 @@ def run_cli() -> None:
     elif choice == "4":
         print(read_only_status())
     elif choice == "6":
-        print("Lokasi output Google Drive belum dikonfigurasi di panel.")
+        print("Akses output tersedia melalui menu DRIVE. Belum ada file yang diunggah atau diubah.")
     elif choice == "7":
         print(open_actions())
     elif choice == "8":
-        print(read_only_drive_status())
-        print(open_drive_workflow())
+        print(refresh_drive_inventory())
 
 
 def run_gui() -> None:
@@ -123,13 +225,13 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "HASIL", "ACTIONS", "DRIVE"):
+        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "HASIL", "ACTIONS", "DRIVE ↻"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
         status = tg.TextView(
             activity,
-            "Pilih menu. Actions hanya membuka GitHub; render dan upload belum diaktifkan.",
+            "Pilih menu. DRIVE ↻ mengambil daftar INPUT dan OUTPUT dari Google Drive (read-only).",
             root,
         )
 
@@ -155,13 +257,14 @@ def run_gui() -> None:
                     status.settext(read_only_status()[:1800])
                 elif selected == "HASIL":
                     status.settext(
-                        "Akses output Google Drive belum dikonfigurasi. "
+                        "Daftar hasil tersedia melalui DRIVE ↻ > OUTPUT. "
                         "Belum ada file yang diunggah atau diubah."
                     )
                 elif selected == "ACTIONS":
                     status.settext(open_actions())
-                elif selected == "DRIVE":
-                    status.settext(read_only_drive_status()[:1400] + "\\n" + open_drive_workflow())
+                elif selected == "DRIVE ↻":
+                    status.settext("Mengambil daftar file INPUT dan OUTPUT dari Drive...")
+                    status.settext(refresh_drive_inventory()[:12000])
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
                 break
 
@@ -170,7 +273,7 @@ def main() -> None:
     try:
         run_gui()
     except (ImportError, RuntimeError, OSError) as exc:
-        print(f"GUI Termux:GUI tidak tersedia ({exc}); memakai menu terminal.")
+        print(f"GUI Termux tidak tersedia ({exc}); memakai menu terminal.")
         run_cli()
 
 
