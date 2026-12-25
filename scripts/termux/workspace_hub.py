@@ -117,7 +117,9 @@ def run_cli(projects: list[dict]) -> None:
     if choice == "0":
         return
     if choice.isdigit() and 1 <= int(choice) <= len(projects):
-        project = projects[int(choice) - 1]\n        if require_github_login():\n            launch_project_after_login(project)
+        project = projects[int(choice) - 1]
+        if require_github_login():
+            launch_project_after_login(project)
     elif choice == str(len(projects) + 1):
         print(f"Registry project: {REGISTRY}")
         print("Project baru dapat ditambahkan sebagai entri JSON di registry.")
