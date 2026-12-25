@@ -45,6 +45,12 @@ class TestBuildPrompt(unittest.TestCase):
         self.assertNotIn("x" * 300, p)
         self.assertIn("x" * V.EVIDENCE_MAX_CHARS, p)
 
+    def test_prompt_separates_confidence_from_validity(self):
+        prompt = V.build_prompt([mk_cand("ATTENTION", "kita lihat hasil fotonya")])
+        self.assertIn("confidence score means you are confident in your judgment", prompt)
+        self.assertIn("confident rejection", prompt)
+        self.assertIn("generic", prompt)
+
     def test_includes_json_format_example(self):
         p = V.build_prompt([mk_cand()])
         self.assertIn('"results"', p)
