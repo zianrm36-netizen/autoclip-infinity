@@ -12,6 +12,8 @@ on:
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
       - "scripts/test_cloud_runner.py"
+      - "scripts/source_preflight.py"
+      - "scripts/test_source_preflight.py"
       - "scripts/transcription_checkpoint.py"
       - "scripts/test_transcription_checkpoint.py"
       - "scripts/autoclip_cli.py"
@@ -92,6 +94,9 @@ jobs:
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
+
+      - name: Test shared source preflight
+        run: python -m unittest scripts.test_source_preflight -v
 
       - name: Test automatic Google Drive OAuth bootstrap
         run: python -m unittest scripts.test_configure_rclone_from_secrets -v
