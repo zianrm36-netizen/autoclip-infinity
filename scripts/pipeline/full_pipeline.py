@@ -307,11 +307,20 @@ def run_pipeline(
     )
     report["stage_timings_seconds"]["ai_verification"] = round(time.perf_counter() - verify_started, 3)
     report["files"]["verified_candidates"] = str(verify_path)
-    report["counts"]["verified"] = verify_result["candidates_after"]
+    report["counts"]["verified"] = (
+        len(verify_result["verified_candidates"])
+        if verify_result["ai_verified"]
+        else 0
+    )
     report["counts"]["rejected"] = len(verify_result["rejected_candidates"])
     report["ai_verified"] = verify_result["ai_verified"]
     report["ai_provider_used"] = verify_result["ai_provider_used"]
     report["fallback_reason"] = verify_result.get("fallback_reason")
+
+    if not verify_result["ai_verified"]:
+        report["status"] = "completed_no_verified_candidates"
+        _write_report(output_dir, report, started_ts)
+        return report
 
     candidates_for_render = verify_result["verified_candidates"]
     if not candidates_for_render:

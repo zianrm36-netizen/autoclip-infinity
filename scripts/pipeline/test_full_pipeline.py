@@ -142,7 +142,7 @@ class TestPipelineOptionValidation(unittest.TestCase):
                     make_video(root), make_srt(root), root / "out",
                     max_clips=3, min_confidence=8,
                 )
-            self.assertEqual(report["status"], "completed")
+            self.assertEqual(report["status"], "completed_no_verified_candidates")
             self.assertEqual(report["min_confidence"], 8)
 
 
@@ -170,8 +170,8 @@ class TestHarpCheckpointReuse(unittest.TestCase):
                     checkpoint_dir=checkpoint_dir,
                     checkpoint_identity=identity,
                 )
-            self.assertEqual(first["status"], "completed")
-            self.assertEqual(second["status"], "completed")
+            self.assertEqual(first["status"], "completed_no_verified_candidates")
+            self.assertEqual(second["status"], "completed_no_verified_candidates")
             self.assertTrue(second["harp_checkpoint_restored"])
             self.assertTrue((checkpoint_dir / "harp_analysis.json").is_file())
 
@@ -282,11 +282,13 @@ class TestRunPipelineFlow(unittest.TestCase):
             video = make_video(td_p)
             srt = make_srt(td_p)
             out = td_p / "out"
-            with patch.object(FP, "render_all", return_value=_fake_render([True])):
+            with patch.object(FP, "render_all", return_value=_fake_render([True])) as render_mock:
                 report = FP.run_pipeline(video, srt, out, router=None)
             self.assertFalse(report["ai_verified"])
             self.assertEqual(report["fallback_reason"], "no_router_provided")
-            self.assertEqual(report["status"], "completed")
+            self.assertEqual(report["status"], "completed_no_verified_candidates")
+            self.assertEqual(report["counts"]["verified"], 0)
+            render_mock.assert_not_called()
 
     def test_verify_exception_fallback(self):
         with tempfile.TemporaryDirectory() as td:
@@ -294,13 +296,15 @@ class TestRunPipelineFlow(unittest.TestCase):
             video = make_video(td_p)
             srt = make_srt(td_p)
             out = td_p / "out"
-            with patch.object(FP, "verify_candidates", side_effect=RuntimeError("boom")), \
-                 patch.object(FP, "render_all", return_value=_fake_render([True])):
-                report = FP.run_pipeline(video, srt, out, router=object())
+            with patch.object(FP, "verify_candidates", side_effect=RuntimeError("boom")) as verify_mock:
+                with patch.object(FP, "render_all", return_value=_fake_render([True])) as render_mock:
+                    report = FP.run_pipeline(video, srt, out, router=object())
             self.assertFalse(report["ai_verified"])
             self.assertIn("verify_exception", report["fallback_reason"])
-            self.assertEqual(report["status"], "completed")
-
+            self.assertEqual(report["status"], "completed_no_verified_candidates")
+            self.assertEqual(report["counts"]["verified"], 0)
+            verify_mock.assert_called_once()
+            render_mock.assert_not_called()
     def test_verify_returns_zero_verified(self):
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
