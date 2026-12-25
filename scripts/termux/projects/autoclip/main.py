@@ -160,7 +160,7 @@ def start_drive_inventory() -> str:
 
 def check_drive_inventory() -> str:
     """Check one workflow status and fetch its artifact when complete."""
-    global DRIVE_REQUESTED_AT
+    global DRIVE_REQUESTED_AT, DRIVE_INVENTORY
     if DRIVE_REQUESTED_AT is None:
         return start_drive_inventory()
     try:
@@ -248,11 +248,10 @@ def run_cli() -> None:
     print("3. RENDER — belum diaktifkan")
     print("4. STATUS — baca status GitHub Actions")
     print("5. PROJECT — buka repository")
-    print("6. HASIL — akses output belum dikonfigurasi")
+    print("6. HASIL — lihat daftar file OUTPUT dari inventaris terakhir")
     print("7. ACTIONS — buka daftar workflow GitHub")
     print("8. DRIVE — refresh daftar file INPUT dan OUTPUT (read-only)")
     print("9. INPUT — lihat daftar video sumber dari inventaris terakhir")
-    print("10. HASIL — lihat daftar file OUTPUT dari inventaris terakhir")
     choice = input("\nPilih: ").strip()
     if choice in {"1", "5"}:
         print(open_repo())
@@ -263,15 +262,13 @@ def run_cli() -> None:
     elif choice == "4":
         print(read_only_status())
     elif choice == "6":
-        print("Akses output tersedia melalui menu DRIVE. Belum ada file yang diunggah atau diubah.")
+        print(show_output_files())
     elif choice == "7":
         print(open_actions())
     elif choice == "8":
         print(refresh_drive_inventory())
     elif choice == "9":
         print(show_input_files())
-    elif choice == "10":
-        print(show_output_files())
 
 
 def run_gui() -> None:
