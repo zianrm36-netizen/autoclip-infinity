@@ -301,6 +301,94 @@ def cmd_submit(args) -> int:
     return 0
 
 
+def _validate_youtube_url(url: str) -> bool:
+    """Accept only a single HTTPS YouTube video URL; workflow performs deeper checks."""
+    from urllib.parse import urlparse
+
+    try:
+        parsed = urlparse(url.strip())
+    except ValueError:
+        return False
+    allowed_hosts = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
+    return (
+        parsed.scheme == "https"
+        and (parsed.hostname or "").lower() in allowed_hosts
+        and not parsed.username
+        and not parsed.password
+    )
+
+
+def _confirm_import_action(prompt: str) -> bool:
+    """Require an explicit interactive yes; EOF and every other answer fail closed."""
+    try:
+        answer = input(f"{prompt} [y/N]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return False
+    return answer == "y"
+
+
+def cmd_import_url(args) -> int:
+    """Ask for three independent approvals, then dispatch the cloud importer."""
+    import re
+
+    url = args.video_url.strip()
+    if not _validate_youtube_url(url):
+        print("ERROR: provide one HTTPS URL from youtube.com or youtu.be.")
+        return 1
+
+    import_id = args.import_id or f"YT-{datetime.now(timezone.utc).strftime('%Y%m%d-%H%M%S')}"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", import_id):
+        print("ERROR: invalid import ID (allowed: A-Za-z0-9._-; max 80 chars).")
+        return 1
+
+    # This CLI is intentionally a controller: download and Drive upload stay on
+    # the consent-gated GitHub-hosted runner, not inside the Codespace.
+    if not _confirm_import_action("Approve inspecting metadata and downloading this video?"):
+        print("Cancelled before any GitHub dispatch.")
+        return 1
+    if not _confirm_import_action("Do you own this video or have permission to download and process it?"):
+        print("Cancelled: rights/permission confirmation was not given.")
+        return 1
+    if not _confirm_import_action("Approve uploading the downloaded file to Google Drive AUTOCLIP_INFINITY/INPUT?"):
+        print("Cancelled before any GitHub dispatch.")
+        return 1
+
+    cfg = get_config()
+    if cfg["github_repo"] != DEFAULT_REPO:
+        print(f"ERROR: YouTube importer is locked to {DEFAULT_REPO}; refusing repo override.")
+        return 1
+
+    workflow = "youtube-url-import-launcher.yml"
+    inputs = {
+        "video_url": url,
+        "import_id": import_id,
+        "confirm_import": "true",
+        "confirm_rights": "true",
+        "confirm_drive_upload": "true",
+    }
+    print(f"Dispatching {workflow} on main (import_id={import_id})...")
+    ok, err = github_trigger_workflow(
+        cfg["github_token"], DEFAULT_REPO, workflow, "main", inputs,
+    )
+    if not ok:
+        print(f"ERROR: GitHub dispatch failed: {err}")
+        return 1
+
+    record_job(
+        import_id,
+        source_url=url,
+        status="import_dispatched",
+        workflow=workflow,
+        workflow_ref="main",
+        drive_input="gdrive:INPUT",
+        pipeline_started=False,
+    )
+    print("OK: import workflow dispatched. Download/upload runs in GitHub Actions, not this Codespace.")
+    print(f"Track it in GitHub Actions: https://github.com/{DEFAULT_REPO}/actions/workflows/{workflow}")
+    print("The clipping pipeline is NOT started automatically.")
+    return 0
+
+
 def cmd_status(args) -> int:
     cfg = get_config()
     runs = github_list_runs(
@@ -400,6 +488,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Explicitly allow generated results to be written to Google Drive OUTPUT",
     )
     sp.set_defaults(func=cmd_submit)
+
+    iu = sub.add_parser("import-url", help="Import one authorized YouTube video to Drive INPUT via cloud runner")
+    iu.add_argument("video_url", help="One HTTPS YouTube video URL")
+    iu.add_argument("--import-id", help="Unique import ID (generated automatically if omitted)")
+    iu.set_defaults(func=cmd_import_url)
 
     st = sub.add_parser("status", help="Check job status + recent GitHub runs")
     st.add_argument("job_id", nargs="?", help="Job ID (optional)")
