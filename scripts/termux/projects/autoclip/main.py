@@ -129,7 +129,7 @@ def format_drive_folder(data: object, folder: str) -> str:
     if not files:
         lines.append("Folder kosong.")
     lines.extend(["", "Mode read-only — tidak ada file yang diubah."])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def show_input_files() -> str:
@@ -233,6 +233,90 @@ def refresh_drive_inventory() -> str:
             return result
     return "Inventaris Drive masih berjalan setelah 10 menit. Periksa GitHub Actions untuk status terakhir."
 
+
+def format_system_status(github_authenticated: bool, runs: object, drive_inventory: object = None) -> str:
+    """Summarize GitHub Actions and cached Drive evidence without changing remote state."""
+    lines = ["STATUS SISTEM — READ ONLY", ""]
+    lines.append("GitHub CLI: TERHUBUNG" if github_authenticated else "GitHub CLI: TIDAK TERHUBUNG")
+    if not github_authenticated:
+        lines.append("Periksa sesi dengan tombol LOGIN.")
+    if isinstance(runs, list) and runs:
+        lines.append("")
+        lines.append("GITHUB ACTIONS — 5 run terbaru")
+        for run in runs[:5]:
+            if not isinstance(run, dict):
+                continue
+            name = run.get("workflowName") or "Workflow"
+            state = run.get("status") or "status tidak diketahui"
+            conclusion = run.get("conclusion")
+            branch_name = run.get("headBranch") or "branch tidak diketahui"
+            created = run.get("createdAt") or "waktu tidak tersedia"
+            result = f" / {conclusion}" if conclusion else ""
+            lines.append(f"• {name}: {state}{result}")
+            lines.append(f"  {branch_name} — {created}")
+    elif isinstance(runs, list):
+        lines.extend(["", "GitHub Actions: belum ada run yang ditemukan."])
+    else:
+        lines.extend(["", f"GitHub Actions: {runs}"])
+
+    lines.extend(["", "GOOGLE DRIVE"])
+    if not isinstance(drive_inventory, dict) or drive_inventory.get("schema_version") != 1:
+        lines.append("Belum ada inventaris Drive yang dimuat di sesi panel ini.")
+        lines.append("Tekan DRIVE ↻ untuk menjalankan pemeriksaan read-only.")
+    else:
+        checked_at = drive_inventory.get("checked_at", "waktu tidak tersedia")
+        lines.append("Inventaris berhasil dimuat.")
+        lines.append(f"Pemeriksaan terakhir: {checked_at}")
+        folders = drive_inventory.get("folders", {})
+        for folder in ("INPUT", "OUTPUT"):
+            record = folders.get(folder) if isinstance(folders, dict) else None
+            files = record.get("files") if isinstance(record, dict) else None
+            if isinstance(files, list):
+                lines.append(f"{folder}: {len(files)} file")
+            else:
+                lines.append(f"{folder}: data tidak tersedia")
+        try:
+            checked = datetime.fromisoformat(str(checked_at).replace("Z", "+00:00"))
+            if checked.tzinfo is None:
+                checked = checked.replace(tzinfo=timezone.utc)
+            age_hours = (datetime.now(timezone.utc) - checked.astimezone(timezone.utc)).total_seconds() / 3600
+            if age_hours > 24:
+                lines.append("PERHATIAN: inventaris lebih lama dari 24 jam; refresh sebelum digunakan.")
+        except (TypeError, ValueError):
+            lines.append("Usia inventaris tidak dapat diverifikasi.")
+    lines.extend(["", "Tidak ada render, perubahan Drive, queue claim, atau deploy yang dijalankan."])
+    return "\\n".join(lines)
+
+
+def system_status() -> str:
+    """Read GitHub auth and latest workflow summaries; never expose credentials."""
+    try:
+        _gh(["auth", "status"], timeout=15)
+        authenticated = True
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        authenticated = False
+
+    if not authenticated:
+        return format_system_status(False, None, DRIVE_INVENTORY)
+    try:
+        result = _gh([
+            "run", "list", "--repo", REPO, "--limit", "5",
+            "--json", "workflowName,status,conclusion,headBranch,createdAt",
+        ], timeout=20)
+        runs = json.loads(result.stdout or "[]")
+        if not isinstance(runs, list):
+            runs = None
+    except FileNotFoundError:
+        return format_system_status(False, "GitHub CLI tidak ditemukan.", DRIVE_INVENTORY)
+    except subprocess.CalledProcessError:
+        runs = "Gagal membaca daftar workflow. Periksa akses GitHub Actions."
+    except subprocess.TimeoutExpired:
+        runs = "Permintaan GitHub Actions timeout."
+    except json.JSONDecodeError:
+        runs = "Respons GitHub Actions tidak valid."
+    return format_system_status(True, runs, DRIVE_INVENTORY)
+
+
 def login_status() -> str:
     try:
         result = _gh(["auth", "status"], timeout=15)
@@ -247,7 +331,7 @@ def run_cli() -> None:
     print("1. KODE — buka repository")
     print("2. LOGIN — periksa sesi GitHub (tanpa login ulang)")
     print("3. RENDER — belum diaktifkan")
-    print("4. STATUS — baca status GitHub Actions")
+    print("4. STATUS — ringkasan GitHub, Actions, dan Drive")
     print("5. PROJECT — buka repository")
     print("6. HASIL — lihat daftar file OUTPUT dari inventaris terakhir")
     print("7. ACTIONS — buka daftar workflow GitHub")
@@ -261,7 +345,7 @@ def run_cli() -> None:
     elif choice == "3":
         print("Render belum diaktifkan. Perlu pemilihan file yang tepat dan persetujuan processing + upload secara terpisah.")
     elif choice == "4":
-        print(read_only_status())
+        print(system_status())
     elif choice == "6":
         print(show_output_files())
     elif choice == "7":
@@ -347,7 +431,7 @@ def run_gui() -> None:
                         "yang tepat serta persetujuan processing dan upload secara terpisah."
                     )
                 elif selected == "STATUS":
-                    run_with_loading("Mengambil status GitHub Actions...", lambda: read_only_status()[:1800])
+                    run_with_loading("Memeriksa GitHub, Actions, dan Drive...", lambda: system_status()[:5000])
                 elif selected == "INPUT":
                     status.settext(show_input_files()[:12000])
                 elif selected == "HASIL":
