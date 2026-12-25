@@ -1,6 +1,25 @@
 name: AUTOCLIP YOUTUBE URL TO DRIVE INPUT
 
 on:
+  workflow_call:
+    inputs:
+      video_url:
+        description: "Exact YouTube video URL (single video only)"
+        required: true
+        type: string
+      import_id:
+        description: "Unique import ID, e.g. YT-20261225-001"
+        required: true
+        type: string
+      confirm_import:
+        required: true
+        type: boolean
+      confirm_rights:
+        required: true
+        type: boolean
+      confirm_drive_upload:
+        required: true
+        type: boolean
   workflow_dispatch:
     inputs:
       video_url:
@@ -37,7 +56,7 @@ concurrency:
 jobs:
   import-video:
     if: >-
-      github.ref == 'refs/heads/cloud-agent-integration-staging' &&
+      github.workflow_ref == 'zianrm36-netizen/autoclip-infinity/.github/workflows/youtube-url-import-launcher.yml@refs/heads/main' &&
       inputs.confirm_import == true &&
       inputs.confirm_rights == true &&
       inputs.confirm_drive_upload == true
@@ -47,6 +66,7 @@ jobs:
       - name: Checkout staging code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: cloud-agent-integration-staging
           persist-credentials: false
 
       - name: Validate URL and import ID
