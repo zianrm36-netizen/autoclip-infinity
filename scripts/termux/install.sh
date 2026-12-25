@@ -7,7 +7,7 @@ readonly HUB_SCRIPT="$HUB_DIR/workspace_hub.py"
 readonly AUTOCLIP_DIR="$HUB_DIR/projects/autoclip"
 readonly AUTOCLIP_PANEL="$AUTOCLIP_DIR/main.py"
 readonly INSTALL_PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin/workspace"
-readonly HUB_SOURCE_COMMIT="e0a9bffedc4726f5aa40553262101e70f20cb853"
+readonly HUB_SOURCE_COMMIT="61f701bfbcd002ba8773f47798abcbdb2e1767d5"
 
 fail() {
   printf 'Workspace Hub installer: %s\n' "$*" >&2
@@ -24,7 +24,7 @@ printf '[1/5] Memperbarui paket Termux...\n'
 pkg update -y
 
 printf '\n[2/5] Memasang kebutuhan dasar...\n'
-pkg install -y gh git openssh python python-pip curl
+pkg install -y gh git openssh python python-pip curl termux-api
 
 command -v gh >/dev/null 2>&1 || fail "GitHub CLI gagal dipasang."
 command -v python >/dev/null 2>&1 || fail "Python gagal dipasang."
