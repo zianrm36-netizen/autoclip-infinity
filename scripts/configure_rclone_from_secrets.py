@@ -31,11 +31,12 @@ def build_config(refresh_token: str, client_id: str, client_secret: str) -> str:
         "client_secret": client_secret.strip(),
         "scope": "drive",
         "root_folder_id": AUTOCLIP_ROOT_FOLDER_ID,
-        # An empty access token and expired timestamp force OAuth refresh
-        # using the supplied refresh token on the first authenticated request.
+        # rclone's OAuth token handling requires a non-empty access_token
+        # before it will attempt refresh. This deliberately expired placeholder
+        # is never sent to Google: the past expiry forces refresh first.
         "token": json.dumps(
             {
-                "access_token": "",
+                "access_token": "EXPIRED_TEST_TOKEN",
                 "token_type": "Bearer",
                 "refresh_token": refresh_token.strip(),
                 "expiry": "2000-01-01T00:00:00Z",
