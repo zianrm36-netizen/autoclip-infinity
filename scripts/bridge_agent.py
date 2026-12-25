@@ -314,6 +314,85 @@ def send_result(task_id, token, status, error=None):
     return request("POST", f"/v1/agent/tasks/{task_id}/result", body)
 
 
+def report_result_with_retry(
+    task_id, token, status, error=None, request_fn=request, retries=3,
+):
+    """Submit a task result safely, reconciling acknowledgements lost in transit."""
+    if status not in {"succeeded", "failed"}:
+        raise ValueError("Unsupported task result status")
+    if retries < 1:
+        raise ValueError("retries must be at least 1")
+
+    body = {"status": status, "lease_token": token}
+    if status == "succeeded":
+        body["result"] = {"returncode": 0}
+    else:
+        body["error"] = str(error or "task_failed")[:300]
+
+    for attempt in range(retries):
+        try:
+            return request_fn(
+                "POST", f"/v1/agent/tasks/{task_id}/result", body
+            )
+        except FatalAgentError:
+            raise
+        except Exception as exc:
+            # The Bridge may have committed the result even when its response
+            # was lost. Never blindly repeat a terminal transition.
+            try:
+                current = request_fn("GET", f"/v1/tasks/{task_id}")
+                current_task = current.get("task", {})
+                current_status = current_task.get("status")
+                if current_status == status:
+                    print(
+                        "Task result confirmed by Bridge status after uncertain response.",
+                        flush=True,
+                    )
+                    return current
+                if current_status != "running":
+                    raise RuntimeError(
+                        "Bridge task entered an unexpected state while reporting "
+                        f"{status}: {current_status!r}"
+                    )
+            except FatalAgentError:
+                raise
+            except RuntimeError as status_exc:
+                if "unexpected state" in str(status_exc):
+                    raise
+                print(
+                    f"RESULT STATUS CHECK {attempt + 1}/{retries} failed: "
+                    f"{type(status_exc).__name__}: {status_exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            except Exception as status_exc:
+                print(
+                    f"RESULT STATUS CHECK {attempt + 1}/{retries} failed: "
+                    f"{type(status_exc).__name__}: {status_exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+            match = re.search(r"\\bBridge HTTP (\\d{3})\\b", str(exc))
+            retryable = (
+                isinstance(exc, (TimeoutError, ConnectionError, urllib.error.URLError))
+                or (
+                    match is not None
+                    and (
+                        int(match.group(1)) in {408, 425, 429}
+                        or 500 <= int(match.group(1)) <= 599
+                    )
+                )
+            )
+            if not retryable or attempt + 1 == retries:
+                raise RuntimeError(
+                    f"Unable to confirm task {status} result for {task_id}"
+                ) from exc
+            time.sleep(min(2 ** attempt, 8))
+
+    raise RuntimeError(f"Unable to confirm task {status} result for {task_id}")
+
+
 def run_once(agent_id, request_fn=request, stop_event=None):
     response = request_fn("POST", "/v1/agent/poll", {"agent_id": agent_id})
     task = response.get("task")
@@ -361,15 +440,8 @@ def run_once(agent_id, request_fn=request, stop_event=None):
         error = type(exc).__name__ + ": " + str(exc)[:200]
 
     print("[3/3] Reporting minimal task result...")
-    report = request_fn(
-        "POST",
-        f"/v1/agent/tasks/{task_id}/result",
-        {
-            "status": status,
-            "lease_token": token,
-            **({"result": {"returncode": 0}} if status == "succeeded"
-               else {"error": str(error or "task_failed")[:300]}),
-        },
+    report = report_result_with_retry(
+        task_id, token, status, error=error, request_fn=request_fn,
     )
     print("Task status:", report.get("task", {}).get("status", status))
     return (0 if status == "succeeded" else 1), True, False
