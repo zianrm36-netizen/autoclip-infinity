@@ -7,8 +7,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: autoclip-drive-file-inventory
+  cancel-in-progress: false
+
 jobs:
   verify-source:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -20,11 +25,11 @@ jobs:
 
       - name: Install rclone
         run: |
-          sudo apt-get update
+          set -euo pipefail
           curl -fsS https://rclone.org/install.sh | sudo bash
           rclone version
 
-      - name: Configure Google Drive
+      - name: Configure Google Drive with automatic OAuth refresh
         env:
           RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
           RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
@@ -34,56 +39,75 @@ jobs:
           python scripts/configure_rclone_from_secrets.py
           python scripts/verify_drive_root.py
 
-      - name: Inventory video sources in INPUT (read-only)
+      - name: Inventory INPUT and OUTPUT (read-only)
         shell: bash
         run: |
           set -euo pipefail
-          REMOTE="gdrive:INPUT"
-          echo "Listing files in the dedicated AUTOCLIP INPUT folder..."
-          LISTING="$(rclone lsjson "$REMOTE" --files-only)" || {
-            echo "DRIVE_LIST_FAILED: rclone could not list Drive INPUT; refusing to report an empty folder."
-            exit 3
-          }
-          python - "$LISTING" <<'PY'
+          python - <<'PY'
           import json
-          import sys
+          import subprocess
+          from datetime import datetime, timezone
           from pathlib import PurePosixPath
 
-          try:
-              entries = json.loads(sys.argv[1])
-          except (TypeError, ValueError):
-              raise SystemExit("DRIVE_LIST_INVALID: rclone returned invalid JSON.")
+          folders = {}
+          for folder in ("INPUT", "OUTPUT"):
+              remote = f"gdrive:{folder}"
+              result = subprocess.run(
+                  ["rclone", "lsjson", remote, "--recursive", "--files-only"],
+                  capture_output=True, text=True, timeout=180,
+              )
+              if result.returncode:
+                  detail = (result.stderr or result.stdout or "provider error").strip()
+                  print(f"DRIVE_LIST_FAILED: {folder} could not be listed.")
+                  print(f"RCLONE_EXIT_CODE: {result.returncode}")
+                  print(detail[:1500])
+                  raise SystemExit(3)
+              try:
+                  entries = json.loads(result.stdout)
+              except json.JSONDecodeError:
+                  raise SystemExit(f"DRIVE_LIST_INVALID: {folder} returned invalid JSON.")
+              if not isinstance(entries, list):
+                  raise SystemExit(f"DRIVE_LIST_INVALID: {folder} did not return a file list.")
 
-          if not isinstance(entries, list):
-              raise SystemExit("DRIVE_LIST_INVALID: expected a JSON file list.")
-
-          extensions = {
-              ".mp4", ".mov", ".m4v", ".mkv", ".webm",
-              ".avi", ".mpeg", ".mpg", ".3gp", ".ts",
-          }
-          videos = []
-          for entry in entries:
-              if not isinstance(entry, dict):
-                  raise SystemExit("DRIVE_LIST_INVALID: malformed file entry.")
-              name = entry.get("Path")
-              if not isinstance(name, str) or not name or PurePosixPath(name).name != name:
-                  continue
-              if PurePosixPath(name).suffix.lower() in extensions:
+              files = []
+              for entry in entries:
+                  if not isinstance(entry, dict):
+                      continue
+                  path = entry.get("Path")
+                  if not isinstance(path, str) or not path:
+                      continue
                   size = entry.get("Size")
                   if isinstance(size, bool) or not isinstance(size, int) or size < 0:
-                      size = "unknown"
-                  videos.append((name, size))
+                      size = None
+                  files.append({
+                      "path": path,
+                      "name": PurePosixPath(path).name,
+                      "size_bytes": size,
+                      "modified_at": entry.get("ModTime") if isinstance(entry.get("ModTime"), str) else None,
+                      "mime_type": entry.get("MimeType") if isinstance(entry.get("MimeType"), str) else None,
+                  })
+              files.sort(key=lambda item: item["path"].casefold())
+              folders[folder] = {"file_count": len(files), "files": files}
 
-          print("INPUT_VIDEO_CANDIDATES_BEGIN")
-          for name, size in sorted(videos, key=lambda item: item[0].casefold()):
-              print(f"VIDEO_FOUND: {name} | SIZE_BYTES: {size}")
-          if not videos:
-              print("NO_VIDEO_FILES_LISTED")
-          print("INPUT_VIDEO_CANDIDATES_END")
-
-          if not videos:
-              raise SystemExit("SOURCE_NOT_FOUND: no supported video files exist directly in Drive INPUT.")
-
-          print(f"READ_ONLY_PREFLIGHT_SUCCESS: detected {len(videos)} supported video file(s).")
-          print("No file was downloaded, changed, moved, or deleted.")
+          inventory = {
+              "schema_version": 1,
+              "drive_root": "AUTOCLIP_INFINITY",
+              "connection_status": "connected",
+              "checked_at": datetime.now(timezone.utc).isoformat(),
+              "folders": folders,
+          }
+          with open("drive-inventory.json", "w", encoding="utf-8") as output:
+              json.dump(inventory, output, ensure_ascii=False, indent=2)
+          print("DRIVE_INVENTORY_SUCCESS: INPUT and OUTPUT listed read-only.")
+          for name, data in folders.items():
+              print(f"{name}_FILE_COUNT: {data['file_count']}")
+          print("No file was downloaded, uploaded, moved, renamed, or deleted.")
           PY
+
+      - name: Publish inventory artifact for Termux (read-only)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: drive-inventory
+          path: drive-inventory.json
+          if-no-files-found: error
+          retention-days: 1
