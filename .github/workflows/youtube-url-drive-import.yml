@@ -78,7 +78,10 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y ffmpeg rclone
-          python -m pip install --disable-pip-version-check --no-cache-dir yt-dlp
+          python -m pip install --disable-pip-version-check --no-cache-dir "yt-dlp[default]"
+          command -v node
+          node --version
+          yt-dlp --version
 
       - name: Inspect YouTube metadata (no download)
         id: metadata
@@ -145,9 +148,11 @@ jobs:
               raise SystemExit("Downloaded media duration is outside the allowed 30–120 minute window.")
           print(f"Media validated: {duration:.1f}s")
           PY
-          echo "VIDEO_PATH=$VIDEO_PATH" >> "$GITHUB_ENV"
-          echo "VIDEO_NAME=$(basename "$VIDEO_PATH")" >> "$GITHUB_ENV"
-          echo "VIDEO_SIZE=$SIZE" >> "$GITHUB_ENV"
+          {
+            echo "VIDEO_PATH=$VIDEO_PATH"
+            echo "VIDEO_NAME=$(basename "$VIDEO_PATH")"
+            echo "VIDEO_SIZE=$SIZE"
+          } >> "$GITHUB_ENV"
 
       - name: Configure dedicated Google Drive remote
         env:
@@ -181,12 +186,12 @@ jobs:
           print(f"Drive INPUT upload verified: {data.get('Name')} ({data.get('Size')} bytes)")
           PY
           {
-            echo "## YouTube URL import completed"
-            echo ""
-            echo "- Import ID: $IMPORT_ID"
-            echo "- Drive destination: `gdrive:INPUT/$VIDEO_NAME`"
-            echo "- File size: $VIDEO_SIZE bytes"
-            echo "- Source: YouTube URL supplied at dispatch"
-            echo ""
-            echo "The full clipping pipeline was **not** started."
+            printf '%s\\n' "## YouTube URL import completed"
+            printf '%s\\n' ""
+            printf '%s\\n' "- Import ID: $IMPORT_ID"
+            printf '%s\\n' "- Drive destination: `gdrive:INPUT/$VIDEO_NAME`"
+            printf '%s\\n' "- File size: $VIDEO_SIZE bytes"
+            printf '%s\\n' "- Source: YouTube URL supplied at dispatch"
+            printf '%s\\n' ""
+            printf '%s\\n' "The full clipping pipeline was **not** started."
           } >> "$GITHUB_STEP_SUMMARY"
