@@ -395,3 +395,79 @@ class TestCmdStatus(unittest.TestCase):
                             printed = " ".join(str(call.args[0]) for call in p.call_args_list)
                             self.assertIn("J1", printed)
                             self.assertIn("triggered", printed)
+
+
+
+class TestYouTubeUrlImportCli(unittest.TestCase):
+    def test_url_validation_accepts_supported_https_hosts_only(self):
+        for url in [
+            "https://www.youtube.com/watch?v=abc123",
+            "https://youtu.be/abc123",
+            "https://m.youtube.com/watch?v=abc123",
+        ]:
+            self.assertTrue(CLI._validate_youtube_url(url))
+        for url in [
+            "http://youtube.com/watch?v=abc123",
+            "https://youtube.com.evil.example/watch?v=abc123",
+            "https://example.com/watch?v=abc123",
+            "https://user:pass@youtube.com/watch?v=abc123",
+            "not-a-url",
+        ]:
+            self.assertFalse(CLI._validate_youtube_url(url))
+
+    def test_import_requires_all_three_consents_before_dispatch(self):
+        args = MagicMock(
+            video_url="https://youtu.be/abc123",
+            import_id="YT-TEST-001",
+        )
+        with patch.object(CLI, "_confirm_import_action", side_effect=[True, False]) as confirm:
+            with patch.object(CLI, "get_config") as get_config:
+                with patch.object(CLI, "github_trigger_workflow") as trigger:
+                    self.assertEqual(CLI.cmd_import_url(args), 1)
+                    self.assertEqual(confirm.call_count, 2)
+                    get_config.assert_not_called()
+                    trigger.assert_not_called()
+
+    def test_import_success_dispatches_main_launcher_with_separate_confirmations(self):
+        args = MagicMock(
+            video_url="https://www.youtube.com/watch?v=abc123",
+            import_id="YT-TEST-002",
+        )
+        cfg = {
+            "github_token": "token",
+            "github_repo": CLI.DEFAULT_REPO,
+            "drive_remote": CLI.DRIVE_REMOTE,
+        }
+        with patch.object(CLI, "_confirm_import_action", return_value=True) as confirm:
+            with patch.object(CLI, "get_config", return_value=cfg):
+                with patch.object(CLI, "github_trigger_workflow", return_value=(True, "")) as trigger:
+                    with patch.object(CLI, "record_job") as record:
+                        self.assertEqual(CLI.cmd_import_url(args), 0)
+        self.assertEqual(confirm.call_count, 3)
+        call = trigger.call_args
+        self.assertEqual(call.args[2], "youtube-url-import-launcher.yml")
+        self.assertEqual(call.args[3], "main")
+        self.assertEqual(call.args[4]["confirm_import"], "true")
+        self.assertEqual(call.args[4]["confirm_rights"], "true")
+        self.assertEqual(call.args[4]["confirm_drive_upload"], "true")
+        record.assert_called_once()
+        self.assertFalse(record.call_args.kwargs["pipeline_started"])
+
+    def test_import_refuses_repo_override(self):
+        args = MagicMock(
+            video_url="https://youtu.be/abc123",
+            import_id="YT-TEST-003",
+        )
+        cfg = {"github_token": "token", "github_repo": "someone/else", "drive_remote": "gdrive"}
+        with patch.object(CLI, "_confirm_import_action", return_value=True):
+            with patch.object(CLI, "get_config", return_value=cfg):
+                with patch.object(CLI, "github_trigger_workflow") as trigger:
+                    self.assertEqual(CLI.cmd_import_url(args), 1)
+                    trigger.assert_not_called()
+
+    def test_parser_exposes_import_url(self):
+        args = CLI.build_parser().parse_args([
+            "import-url", "https://youtu.be/abc123", "--import-id", "YT-123",
+        ])
+        self.assertEqual(args.command, "import-url")
+        self.assertEqual(args.import_id, "YT-123")
