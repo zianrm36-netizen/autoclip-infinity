@@ -664,6 +664,11 @@ def verify_local_clips(
                 or isinstance(height, bool) or not isinstance(height, int) or height <= 0
             ):
                 raise RuntimeError(f"Local QC found invalid video dimensions: {clip.name}")
+            if (width, height) != (720, 1280):
+                raise RuntimeError(
+                    f"Local QC found non-standard resolution {width}x{height}: {clip.name}; "
+                    "expected 720x1280"
+                )
 
         try:
             duration = float((metadata.get("format") or {}).get("duration"))
@@ -693,6 +698,24 @@ def verify_local_clips(
                 raise RuntimeError(
                     f"Local QC found audio/video stream duration mismatch: {clip.name}"
                 )
+
+        # ffprobe validates container metadata, but it does not guarantee that
+        # every encoded packet can be decoded. Decode the complete video and
+        # first audio stream before allowing the clip to pass QC.
+        try:
+            run_capture(
+                [
+                    "ffmpeg", "-v", "error", "-i", str(clip),
+                    "-map", "0:v:0", "-map", "0:a:0?",
+                    "-f", "null", "-",
+                ],
+                timeout=300,
+                heartbeat=heartbeat,
+            )
+        except (subprocess.CalledProcessError, TimeoutError) as exc:
+            raise RuntimeError(
+                f"Local QC could not fully decode clip: {clip.name}"
+            ) from exc
 
     return [clip.name for clip in clips]
 
