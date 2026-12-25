@@ -132,7 +132,7 @@ jobs:
             echo "Downloaded file exceeds the 8 GiB safety limit."
             exit 1
           fi
-          ffprobe -v error -show_entries stream=codec_type -show_entries format=duration -of json "$VIDEO_PATH" > media_probe.json
+          ffprobe -v error -show_entries "stream=codec_type:format=duration" -of json "$VIDEO_PATH" > media_probe.json
           python - <<'PY'
           import json
           from pathlib import Path
