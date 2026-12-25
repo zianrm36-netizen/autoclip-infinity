@@ -35,7 +35,7 @@ Workspace Hub menampilkan daftar project. Pilih AUTOCLIP INFINITY untuk membuka 
 
 - Termux berfungsi sebagai remote control, bukan mesin pemrosesan video.
 - Video tetap diproses di cloud melalui workflow yang sudah mendapat persetujuan.
-- Installer tidak menjalankan render, upload Google Drive, deployment, atau pembuatan Codespace.
+- Installer tidak menjalankan render, upload Google Drive, deployment, atau job cloud.
 - Jika plugin Termux:GUI Android tidak tersedia, launcher tetap menyediakan menu terminal.
 - Kredensial login disimpan oleh GitHub CLI di lingkungan Termux. Jangan membagikan token atau folder konfigurasi autentikasi.
 - Menghapus data Termux akan menghapus paket dan sesi login lokal. Setelah reset, jalankan kembali instalasi pertama.
