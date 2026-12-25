@@ -15,6 +15,8 @@ import uuid
 import urllib.error
 import urllib.request
 
+from cloud_runner import is_retryable_failure
+
 DEFAULT_BASE_URL = "https://autoclip-bridge.zianrm36.workers.dev"
 ALLOWED_BASE_URLS = {
     DEFAULT_BASE_URL,
@@ -316,6 +318,7 @@ def send_result(task_id, token, status, error=None):
 
 def report_result_with_retry(
     task_id, token, status, error=None, request_fn=request, retries=3,
+    retryable=False,
 ):
     """Submit a task result safely, reconciling acknowledgements lost in transit."""
     if status not in {"succeeded", "failed"}:
@@ -328,6 +331,7 @@ def report_result_with_retry(
         body["result"] = {"returncode": 0}
     else:
         body["error"] = str(error or "task_failed")[:300]
+        body["retryable"] = bool(retryable)
 
     for attempt in range(retries):
         try:
@@ -405,6 +409,7 @@ def run_once(agent_id, request_fn=request, stop_event=None):
     print("Task received:", task_id)
     status = "failed"
     error = "task_failed"
+    retryable = False
 
     try:
         args = build_command(task)
@@ -424,6 +429,16 @@ def run_once(agent_id, request_fn=request, stop_event=None):
         )
         status = "succeeded" if returncode == 0 else "failed"
         error = "command_failed" if returncode != 0 else None
+        if returncode != 0:
+            try:
+                log_output = log_path.read_text(errors="replace")
+            except OSError:
+                log_output = ""
+            failure = subprocess.CalledProcessError(
+                returncode, [sys.executable, str(CLI), *args],
+                output=log_output,
+            )
+            retryable = is_retryable_failure(failure)
 
     except FatalAgentError:
         raise
@@ -435,10 +450,12 @@ def run_once(agent_id, request_fn=request, stop_event=None):
         return 0, True, True
     except Exception as exc:
         error = type(exc).__name__ + ": " + str(exc)[:200]
+        retryable = is_retryable_failure(exc)
 
     print("[3/3] Reporting minimal task result...")
     report = report_result_with_retry(
         task_id, token, status, error=error, request_fn=request_fn,
+        retryable=retryable,
     )
     print("Task status:", report.get("task", {}).get("status", status))
     return (0 if status == "succeeded" else 1), True, False
