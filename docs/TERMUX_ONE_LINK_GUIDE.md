@@ -9,7 +9,7 @@ Workspace Hub adalah satu pintu masuk untuk semua project di HP. Perintah harian
 3. Jalankan satu blok perintah berikut di Termux:
 
 ```bash
-pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/72810a481921a1b5a287972bec2229ff252c8023/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
+pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/b5f179a1da24a260b19753bcd8b226320a294429/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
 ```
 
 Installer akan:
