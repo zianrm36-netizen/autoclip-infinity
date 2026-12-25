@@ -4,7 +4,7 @@ set -euo pipefail
 readonly REPO="zianrm36-netizen/autoclip-infinity"
 readonly HUB_DIR="$HOME/.local/share/workspace-hub"
 readonly HUB_SCRIPT="$HUB_DIR/workspace_hub.py"
-readonly INSTALL_PATH="$PREFIX/bin/workspace"
+readonly INSTALL_PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin/workspace"
 readonly HUB_SOURCE_COMMIT="0c86e2684a864a11c5d082418060ec18955a407e"
 
 fail() {
@@ -38,7 +38,7 @@ printf 'Login GitHub terverifikasi dan disimpan oleh GitHub CLI.\n'
 
 printf '\n[4/5] Menyiapkan GUI Python...\n'
 if ! python -c 'import termuxgui' >/dev/null 2>&1; then
-  python -m pip install termuxgui
+  python -m pip install termuxgui || printf "Pemasangan binding GUI gagal; fallback menu terminal tetap tersedia.\\n"
 fi
 if ! python -c 'import termuxgui' >/dev/null 2>&1; then
   printf 'Paket Python Termux:GUI tidak tersedia; Workspace Hub tetap bisa memakai menu terminal.\n'
