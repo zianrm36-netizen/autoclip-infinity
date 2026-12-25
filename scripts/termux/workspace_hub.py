@@ -32,13 +32,24 @@ def load_projects() -> list[dict]:
         data = json.loads(REGISTRY.read_text(encoding="utf-8"))
         if not isinstance(data, list):
             raise ValueError("project registry must be a JSON list")
-        return [
+        projects = [
             item for item in data
             if isinstance(item, dict)
             and item.get("enabled", True)
             and item.get("id")
             and item.get("name")
         ]
+        # Migrate an older local registry to the bundled AUTOCLIP-owned panel.
+        migrated = False
+        for item in projects:
+            if item.get("id") == "autoclip-infinity" and AUTOCLIP_PANEL.exists():
+                desired = ["python", str(AUTOCLIP_PANEL)]
+                if item.get("launch") != desired:
+                    item["launch"] = desired
+                    migrated = True
+        if migrated:
+            save_projects(projects)
+        return projects
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         print(f"Workspace Hub: registry error: {exc}", file=sys.stderr)
         return DEFAULT_PROJECTS.copy()
