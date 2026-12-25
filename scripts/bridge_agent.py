@@ -373,7 +373,7 @@ def report_result_with_retry(
                     flush=True,
                 )
 
-            match = re.search(r"\\bBridge HTTP (\\d{3})\\b", str(exc))
+            match = re.search(r"\bBridge HTTP (\d{3})\b", str(exc))
             retryable = (
                 isinstance(exc, (TimeoutError, ConnectionError, urllib.error.URLError))
                 or (
