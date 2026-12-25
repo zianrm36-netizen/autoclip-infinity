@@ -1,0 +1,38 @@
+name: Workspace Hub Tests
+
+on:
+  push:
+    branches:
+      - feat/workspace-hub-foundation
+    paths:
+      - "scripts/termux/**"
+      - ".github/workflows/workspace-hub-tests.yml"
+  pull_request:
+    paths:
+      - "scripts/termux/**"
+      - ".github/workflows/workspace-hub-tests.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  termux-workspace:
+    name: Termux Workspace Hub contract tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate shell installer syntax
+        run: bash -n scripts/termux/install.sh
+
+      - name: Compile Workspace Hub modules
+        run: python -m py_compile scripts/termux/workspace_hub.py scripts/termux/projects/autoclip/main.py
+
+      - name: Run Workspace Hub tests
+        run: python -m unittest scripts.termux.test_workspace_hub -v
