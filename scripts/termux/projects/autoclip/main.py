@@ -388,6 +388,52 @@ def render_readiness_audit() -> str:
     return "\n".join(lines)
 
 
+
+def format_render_audit_summary(report: str) -> str:
+    """Turn the detailed read-only audit into a compact phone-friendly summary."""
+    lines = report.splitlines()
+    passed = [line[2:].strip() for line in lines if line.startswith("✓ ")]
+    failed = [line[2:].strip() for line in lines if line.startswith("✗ ")]
+    blockers: list[str] = []
+    result_index = next(
+        (index for index, line in enumerate(lines)
+         if line.startswith("HASIL:")),
+        None,
+    )
+    if result_index is not None:
+        for line in lines[result_index + 1:]:
+            if line.startswith("• "):
+                blockers.append(line[2:].strip())
+
+    summary = [
+        "AUDIT RENDER",
+        "",
+        f"✓ Lolos: {len(passed)} pemeriksaan",
+        f"✗ Perlu perhatian: {len(failed)} pemeriksaan",
+    ]
+    if failed:
+        summary.extend(["", "YANG PERLU DIPERIKSA:"])
+        summary.extend(f"• {item}" for item in failed[:3])
+        if len(failed) > 3:
+            summary.append(f"• ...dan {len(failed) - 3} pemeriksaan lainnya.")
+    if blockers:
+        summary.extend(["", "PENGHAMBAT UTAMA:"])
+        summary.extend(f"• {item}" for item in blockers[:3])
+        if len(blockers) > 3:
+            summary.append(f"• ...dan {len(blockers) - 3} penghambat lainnya.")
+
+    if "HASIL: BELUM SIAP UNTUK AKTIVASI" in report:
+        summary.extend(["", "STATUS: BELUM SIAP"])
+    elif "HASIL: KONTRAK KEAMANAN LOLOS" in report:
+        summary.extend(["", "STATUS: PEMERIKSAAN STATIS LOLOS"])
+        summary.append("Ini bukan persetujuan untuk menjalankan render.")
+    else:
+        summary.extend(["", "STATUS: HASIL AUDIT TIDAK LENGKAP"])
+    summary.extend(["", "Mode read-only. Tidak ada render atau upload dijalankan."])
+    return "\\n".join(summary)
+
+
+
 def login_status() -> str:
     try:
         result = _gh(["auth", "status"], timeout=15)
@@ -493,7 +539,7 @@ def run_gui() -> None:
                         "yang tepat serta persetujuan processing dan upload secara terpisah."
                     )
                 elif selected == "AUDIT RENDER":
-                    run_with_loading("Memeriksa kontrak keamanan render...", lambda: render_readiness_audit()[:7000])
+                    run_with_loading("Memeriksa kontrak keamanan render...", lambda: format_render_audit_summary(render_readiness_audit()))
                 elif selected == "STATUS":
                     run_with_loading("Memeriksa GitHub, Actions, dan Drive...", lambda: system_status()[:5000])
                 elif selected == "ACTIONS":
