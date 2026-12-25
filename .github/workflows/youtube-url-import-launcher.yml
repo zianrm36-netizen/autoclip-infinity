@@ -1,0 +1,43 @@
+name: AUTOCLIP YOUTUBE URL IMPORT LAUNCHER
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "Exact YouTube video URL (single video only)"
+        required: true
+        type: string
+      import_id:
+        description: "Unique import ID, e.g. YT-20261225-001"
+        required: true
+        type: string
+      confirm_import:
+        description: "Approve metadata inspection and video download"
+        required: true
+        default: false
+        type: boolean
+      confirm_rights:
+        description: "Confirm you own this video or have permission to download and process it"
+        required: true
+        default: false
+        type: boolean
+      confirm_drive_upload:
+        description: "Separately approve writing this video into Google Drive INPUT"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  import-video:
+    if: github.ref == 'refs/heads/main'
+    uses: zianrm36-netizen/autoclip-infinity/.github/workflows/youtube-url-drive-import.yml@cloud-agent-integration-staging
+    with:
+      video_url: ${{ inputs.video_url }}
+      import_id: ${{ inputs.import_id }}
+      confirm_import: ${{ inputs.confirm_import }}
+      confirm_rights: ${{ inputs.confirm_rights }}
+      confirm_drive_upload: ${{ inputs.confirm_drive_upload }}
+    secrets: inherit
