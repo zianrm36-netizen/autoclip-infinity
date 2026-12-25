@@ -8,16 +8,51 @@ on:
         required: true
         default: "DRIVE-TEST-001"
         type: string
+      source_file:
+        description: "Exact video filename directly inside Google Drive INPUT"
+        required: true
+        type: string
+      confirm_download:
+        description: "Confirm downloading this exact source video for analysis"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 jobs:
   drive-test:
+    # Only run from the trusted staging ref after explicit download confirmation.
+    if: ${{ github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_download }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
+      - name: Checkout trusted staging code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: cloud-agent-integration-staging
+          persist-credentials: false
+
+      - name: Validate Explicit Source Filename
+        env:
+          SOURCE_FILE: ${{ inputs.source_file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "$SOURCE_FILE" ] || [ "$SOURCE_FILE" = "." ] || [ "$SOURCE_FILE" = ".." ] || [[ "$SOURCE_FILE" == */* ]] || [[ "$SOURCE_FILE" == *\\* ]] || [[ "$SOURCE_FILE" =~ [[:cntrl:]] ]]; then
+            echo "Invalid source_file: provide one exact filename without control characters or path separators."
+            exit 2
+          fi
+
+          SOURCE_FILE_LOWER="${SOURCE_FILE,,}"
+          if [[ ! "$SOURCE_FILE_LOWER" =~ \.(mov|mp4|mkv|webm|m4v)$ ]]; then
+            echo "Unsupported source extension."
+            exit 2
+          fi
+
       - name: Install Rclone and FFmpeg
         run: |
           sudo apt-get update
@@ -27,6 +62,8 @@ jobs:
         env:
           RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
         run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONFIG_CONTENT"
           mkdir -p "$HOME/.config/rclone"
           chmod 700 "$HOME/.config/rclone"
           printf '%s' "$RCLONE_CONFIG_CONTENT" \
@@ -35,37 +72,25 @@ jobs:
           python scripts/verify_drive_root.py
           rclone listremotes
 
-      - name: Find and Download Source Video
+      - name: Download Explicit Source Video
+        env:
+          SOURCE_FILE: ${{ inputs.source_file }}
+        shell: bash
         run: |
           set -euo pipefail
 
-          REMOTE="gdrive:INPUT"
-
-          SOURCE_FILE="$(
-            rclone lsf "$REMOTE" --files-only |
-            grep -Ei '\.(mov|mp4|mkv|webm|m4v)$' |
-            head -n 1 || true
-          )"
-
-          if [ -z "$SOURCE_FILE" ]; then
-            echo "No supported video found in Drive INPUT."
-            exit 1
-          fi
-
           mkdir -p "$RUNNER_TEMP/autoclip/input"
-
-          echo "Selected source: $SOURCE_FILE"
+          echo "Downloading explicitly selected source: $SOURCE_FILE"
 
           rclone copyto \
-            "$REMOTE/$SOURCE_FILE" \
+            "gdrive:INPUT/$SOURCE_FILE" \
             "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE" \
             --stats 10s
-
-          echo "SOURCE_FILE=$SOURCE_FILE" >> "$GITHUB_ENV"
 
       - name: Analyze Video
         env:
           JOB_ID: ${{ inputs.job_id }}
+          SOURCE_FILE: ${{ inputs.source_file }}
         run: |
           set -euo pipefail
 

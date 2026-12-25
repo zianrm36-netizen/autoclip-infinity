@@ -1,13 +1,8 @@
 name: AUTOCLIP Drive Source Preflight
 
 on:
-  # Manual read-only inventory; no queue claim or video processing.
+  # Manual read-only inventory only; never access Drive automatically on push.
   workflow_dispatch:
-  push:
-    branches:
-      - cloud-agent-integration-staging
-    paths:
-      - ".github/workflows/drive-source-preflight.yml"
 
 permissions:
   contents: read
