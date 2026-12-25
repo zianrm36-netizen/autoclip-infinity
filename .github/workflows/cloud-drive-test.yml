@@ -62,8 +62,8 @@ jobs:
 
           REMOTE="gdrive:INPUT"
 
-          if [ -z "$SOURCE_FILE" ] || [ "$SOURCE_FILE" = "." ] || [ "$SOURCE_FILE" = ".." ] || [[ "$SOURCE_FILE" == */* ]]; then
-            echo "Invalid source_file: provide one exact filename, not a path."
+          if [ -z "$SOURCE_FILE" ] || [ "$SOURCE_FILE" = "." ] || [ "$SOURCE_FILE" = ".." ] || [[ "$SOURCE_FILE" == */* ]] || [[ "$SOURCE_FILE" =~ [[:cntrl:]] ]]; then
+            echo "Invalid source_file: provide one exact filename without control characters or path separators."
             exit 2
           fi
 
@@ -80,11 +80,10 @@ jobs:
             "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE" \
             --stats 10s
 
-          echo "SOURCE_FILE=$SOURCE_FILE" >> "$GITHUB_ENV"
-
       - name: Analyze Video
         env:
           JOB_ID: ${{ inputs.job_id }}
+          SOURCE_FILE: ${{ inputs.source_file }}
         run: |
           set -euo pipefail
 
