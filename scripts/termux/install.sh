@@ -22,7 +22,7 @@ printf '[1/5] Memperbarui paket Termux...\n'
 pkg update -y
 
 printf '\n[2/5] Memasang kebutuhan dasar...\n'
-pkg install -y gh git openssh python curl
+pkg install -y gh git openssh python python-pip curl
 
 command -v gh >/dev/null 2>&1 || fail "GitHub CLI gagal dipasang."
 command -v python >/dev/null 2>&1 || fail "Python gagal dipasang."
