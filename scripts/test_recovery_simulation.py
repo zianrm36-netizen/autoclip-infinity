@@ -304,10 +304,10 @@ class EndToEndRecoverySimulationTests(unittest.TestCase):
 
             def fake_transcribe(audio_path, srt_path, txt_path, language, heartbeat=None):
                 srt_path.write_text(
-                    "1\\n00:00:00,000 --> 00:00:01,000\\nfixture transcript\\n",
+                    "1\n00:00:00,000 --> 00:00:01,000\nfixture transcript\n",
                     encoding="utf-8",
                 )
-                txt_path.write_text("fixture transcript\\n", encoding="utf-8")
+                txt_path.write_text("fixture transcript\n", encoding="utf-8")
                 return {
                     "model": "large-v3-turbo", "language": language,
                     "language_probability": 1.0, "segment_count": 1, "status": "success",
