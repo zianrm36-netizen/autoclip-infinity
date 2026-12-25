@@ -341,36 +341,33 @@ def report_result_with_retry(
             # was lost. Never blindly repeat a terminal transition.
             try:
                 current = request_fn("GET", f"/v1/tasks/{task_id}")
-                current_task = current.get("task", {})
-                current_status = current_task.get("status")
-                if current_status == status:
-                    print(
-                        "Task result confirmed by Bridge status after uncertain response.",
-                        flush=True,
-                    )
-                    return current
-                if current_status != "running":
-                    raise RuntimeError(
-                        "Bridge task entered an unexpected state while reporting "
-                        f"{status}: {current_status!r}"
-                    )
             except FatalAgentError:
                 raise
-            except RuntimeError as status_exc:
-                if "unexpected state" in str(status_exc):
-                    raise
+            except Exception as status_exc:
+                # If the task state cannot be verified, fail closed. A second
+                # terminal POST could duplicate a result already committed by
+                # the Bridge before its acknowledgement was lost.
+                raise RuntimeError(
+                    "Unable to verify Bridge task state; refusing to retry "
+                    f"the {status} result for {task_id}"
+                ) from status_exc
+
+            current_task = current.get("task") if isinstance(current, dict) else None
+            current_status = (
+                current_task.get("status")
+                if isinstance(current_task, dict)
+                else None
+            )
+            if current_status == status:
                 print(
-                    f"RESULT STATUS CHECK {attempt + 1}/{retries} failed: "
-                    f"{type(status_exc).__name__}: {status_exc}",
-                    file=sys.stderr,
+                    "Task result confirmed by Bridge status after uncertain response.",
                     flush=True,
                 )
-            except Exception as status_exc:
-                print(
-                    f"RESULT STATUS CHECK {attempt + 1}/{retries} failed: "
-                    f"{type(status_exc).__name__}: {status_exc}",
-                    file=sys.stderr,
-                    flush=True,
+                return current
+            if current_status != "running":
+                raise RuntimeError(
+                    "Bridge task entered an unexpected state while reporting "
+                    f"{status}: {current_status!r}"
                 )
 
             match = re.search(r"\bBridge HTTP (\d{3})\b", str(exc))

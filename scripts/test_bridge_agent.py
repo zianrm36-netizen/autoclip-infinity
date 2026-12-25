@@ -199,6 +199,57 @@ class TestResultReporting(unittest.TestCase):
             )
         self.assertEqual(request_fn.call_count, 2)
 
+    def test_reconciles_lost_failed_acknowledgement_without_duplicate_post(self):
+        request_fn = Mock(side_effect=[
+            TimeoutError("response lost after Bridge committed failure"),
+            {"task": {"status": "failed"}},
+        ])
+        result = Agent.report_result_with_retry(
+            "TASK-RESULT-004", "token", "failed",
+            error="command_failed", request_fn=request_fn,
+        )
+        self.assertEqual(result["task"]["status"], "failed")
+        self.assertEqual(request_fn.call_count, 2)
+        self.assertEqual(
+            request_fn.call_args_list[0].args,
+            (
+                "POST", "/v1/agent/tasks/TASK-RESULT-004/result",
+                {
+                    "status": "failed",
+                    "lease_token": "token",
+                    "error": "command_failed",
+                },
+            ),
+        )
+
+    def test_refuses_to_retry_when_bridge_status_cannot_be_verified(self):
+        request_fn = Mock(side_effect=[
+            TimeoutError("result acknowledgement lost"),
+            ConnectionError("Bridge status endpoint unavailable"),
+        ])
+        with self.assertRaisesRegex(RuntimeError, "refusing to retry"):
+            Agent.report_result_with_retry(
+                "TASK-RESULT-005", "token", "succeeded",
+                request_fn=request_fn,
+            )
+        self.assertEqual(request_fn.call_count, 2)
+        self.assertEqual(
+            [call.args[0] for call in request_fn.call_args_list],
+            ["POST", "GET"],
+        )
+
+    def test_permanent_result_error_is_not_retried_even_if_task_is_running(self):
+        request_fn = Mock(side_effect=[
+            RuntimeError("Bridge HTTP 400"),
+            {"task": {"status": "running"}},
+        ])
+        with self.assertRaisesRegex(RuntimeError, "Unable to confirm"):
+            Agent.report_result_with_retry(
+                "TASK-RESULT-006", "token", "failed",
+                request_fn=request_fn,
+            )
+        self.assertEqual(request_fn.call_count, 2)
+
 
 class TestContinuousWorker(unittest.TestCase):
     class StopAfterWaits:
