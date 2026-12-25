@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/workspace-hub-foundation
+      - feat/drive-file-explorer
     paths:
       - "scripts/termux/**"
       - ".github/workflows/workspace-hub-tests.yml"
+      - "scripts/test_termux_drive_inventory.py"
   pull_request:
     paths:
       - "scripts/termux/**"
@@ -35,4 +37,4 @@ jobs:
         run: python -m py_compile scripts/termux/workspace_hub.py scripts/termux/projects/autoclip/main.py
 
       - name: Run Workspace Hub tests
-        run: python -m unittest scripts.termux.test_workspace_hub -v
+        run: python -m unittest scripts.termux.test_workspace_hub scripts.test_termux_drive_inventory -v
