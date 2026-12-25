@@ -41,6 +41,12 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
                 projects = workspace_hub.load_projects()
                 self.assertEqual([p["id"] for p in projects], ["one"])
 
+    def test_gui_starts_project_before_closing_workspace_hub(self):
+        source = MODULE_PATH.read_text(encoding="utf-8")
+        launch = source.index("                    launch_project(project)", source.index("def run_gui"))
+        finish = source.index("                    activity.finish()", launch)
+        self.assertLess(launch, finish)
+
     def test_project_launch_does_not_trigger_github_login(self):
         project = {"id": "demo", "name": "Demo", "launch": ["python", "-c", "pass"]}
         with patch.object(workspace_hub.subprocess, "Popen") as popen, patch.object(
