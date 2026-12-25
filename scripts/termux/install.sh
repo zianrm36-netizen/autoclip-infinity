@@ -7,7 +7,7 @@ readonly HUB_SCRIPT="$HUB_DIR/workspace_hub.py"
 readonly AUTOCLIP_DIR="$HUB_DIR/projects/autoclip"
 readonly AUTOCLIP_PANEL="$AUTOCLIP_DIR/main.py"
 readonly INSTALL_PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin/workspace"
-readonly HUB_SOURCE_COMMIT="7c7ca14aa31a45dbfce83c059eed87a63b4f3c0d"
+readonly HUB_SOURCE_COMMIT="b7dde402808408a0311bdbeb6903e8f835a71eec"
 
 fail() {
   printf 'Workspace Hub installer: %s\n' "$*" >&2
