@@ -2,89 +2,68 @@
 set -euo pipefail
 
 readonly REPO="zianrm36-netizen/autoclip-infinity"
-readonly INSTALL_PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin/autoclip"
+readonly HUB_DIR="$HOME/.local/share/workspace-hub"
+readonly HUB_SCRIPT="$HUB_DIR/workspace_hub.py"
+readonly INSTALL_PATH="$PREFIX/bin/workspace"
+readonly HUB_SOURCE_COMMIT="0c86e2684a864a11c5d082418060ec18955a407e"
 
 fail() {
-  printf 'AUTOCLIP installer: %s\n' "$*" >&2
+  printf 'Workspace Hub installer: %s\n' "$*" >&2
   exit 1
 }
 
-# Refuse to run outside Termux. The installer intentionally does not configure
-# Ubuntu, local Python, rclone, Cloudflare, or any background process.
-command -v pkg >/dev/null 2>&1 || fail "Jalankan installer ini dari aplikasi Termux resmi."
-[ -n "${PREFIX:-}" ] || fail "Variabel PREFIX tidak ditemukan. Ini bukan sesi Termux yang valid."
-[ -d "$PREFIX/bin" ] || fail "Direktori Termux PREFIX/bin tidak ditemukan."
+command -v pkg >/dev/null 2>&1 || fail "Jalankan installer dari aplikasi Termux."
+[ -n "${PREFIX:-}" ] && [ -d "$PREFIX/bin" ] || fail "Lingkungan Termux tidak valid."
 
-printf '\n== AUTOCLIP INFINITY — Termux Bootstrap ==\n'
-printf 'Repo: %s\n' "$REPO"
-printf 'Tujuan: GitHub CLI + SSH ke Codespaces. Tidak memasang engine lokal.\n\n'
+printf '\n== WORKSPACE HUB — First-time setup ==\n'
+printf 'Satu launcher untuk AUTOCLIP INFINITY dan project berikutnya.\n\n'
 
-printf '[1/4] Memperbarui daftar paket Termux...\n'
+printf '[1/5] Memperbarui paket Termux...\n'
 pkg update -y
 
-printf '\n[2/4] Memasang GitHub CLI dan SSH...\n'
-pkg install -y gh openssh git
+printf '\n[2/5] Memasang kebutuhan dasar...\n'
+pkg install -y gh git openssh python curl
 
-command -v gh >/dev/null 2>&1 || fail "GitHub CLI (gh) belum terpasang."
-command -v ssh >/dev/null 2>&1 || fail "OpenSSH belum terpasang."
+command -v gh >/dev/null 2>&1 || fail "GitHub CLI gagal dipasang."
+command -v python >/dev/null 2>&1 || fail "Python gagal dipasang."
 
-printf '\n[3/4] Memeriksa login GitHub...\n'
+printf '\n[3/5] Memastikan login GitHub (hanya saat setup)...\n'
 if ! gh auth status --hostname github.com >/dev/null 2>&1; then
-  printf 'Browser/device login GitHub akan dibuka. Ikuti instruksi di layar.\n'
-  gh auth login --hostname github.com --git-protocol https --web
+  printf 'Login GitHub pertama kali akan dibuka melalui browser.\n'
+  gh auth login --hostname github.com --git-protocol https --web --scopes repo,workflow
 fi
 
-gh auth status --hostname github.com >/dev/null 2>&1 || fail "Login GitHub belum terverifikasi."
+gh auth status --hostname github.com >/dev/null 2>&1 || fail "Login GitHub belum berhasil diverifikasi."
+printf 'Login GitHub terverifikasi dan disimpan oleh GitHub CLI.\n'
 
-printf '\n[4/4] Memasang perintah autoclip...\n'
-mkdir -p "$(dirname "$INSTALL_PATH")"
-
-if [ -e "$INSTALL_PATH" ] && ! grep -q 'AUTOCLIP_TERMUX_BOOTSTRAP' "$INSTALL_PATH"; then
-  fail "$INSTALL_PATH sudah ada dan bukan milik installer ini. Tidak ditimpa."
+printf '\n[4/5] Menyiapkan GUI Python...\n'
+if ! python -c 'import termuxgui' >/dev/null 2>&1; then
+  python -m pip install termuxgui
+fi
+if ! python -c 'import termuxgui' >/dev/null 2>&1; then
+  printf 'Paket Python Termux:GUI tidak tersedia; Workspace Hub tetap bisa memakai menu terminal.\n'
 fi
 
-cat > "$INSTALL_PATH" <<'AUTCLIP_EOF'
+printf '\n[5/5] Memasang Workspace Hub...\n'
+mkdir -p "$HUB_DIR" "$PREFIX/bin"
+if [ -e "$INSTALL_PATH" ] && ! grep -q 'WORKSPACE_HUB_LAUNCHER' "$INSTALL_PATH"; then
+  fail "$INSTALL_PATH sudah ada dan bukan launcher Workspace Hub. Tidak ditimpa."
+fi
+
+curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/termux/workspace_hub.py" -o "$HUB_SCRIPT"
+python -m py_compile "$HUB_SCRIPT"
+
+cat > "$INSTALL_PATH" <<'WORKSPACE_EOF'
 #!/data/data/com.termux/files/usr/bin/bash
-# AUTOCLIP_TERMUX_BOOTSTRAP
+# WORKSPACE_HUB_LAUNCHER
 set -euo pipefail
-
-readonly REPO="zianrm36-netizen/autoclip-infinity"
-
-if ! command -v gh >/dev/null 2>&1; then
-  printf 'GitHub CLI belum ada. Jalankan ulang installer AUTOCLIP.\n' >&2
-  exit 1
-fi
-
-if ! gh auth status --hostname github.com >/dev/null 2>&1; then
-  printf 'Login GitHub diperlukan. Menjalankan gh auth login...\n'
-  gh auth login --hostname github.com --git-protocol https --web
-fi
-
-names="$(gh codespace list --repo "$REPO" --json name --jq '.[].name')" || {
-  printf 'Gagal membaca daftar Codespaces. Periksa koneksi dan akses GitHub.\n' >&2
-  exit 1
-}
-
-if [ -z "$names" ]; then
-  printf 'Belum ada Codespace untuk %s.\n' "$REPO"
-  printf 'Buat atau buka Codespace dari halaman GitHub repo terlebih dahulu.\n'
-  printf 'Installer tidak membuat Codespace otomatis agar tidak memicu penggunaan kuota.\n'
-  exit 1
-fi
-
-mapfile -t codespaces <<< "$names"
-
-if [ "${#codespaces[@]}" -eq 1 ]; then
-  printf 'Menghubungkan ke AUTOCLIP INFINITY...\n'
-  exec gh codespace ssh --codespace "${codespaces[0]}"
-fi
-
-printf 'Ada beberapa Codespace untuk repo ini. Pilih salah satu di prompt GitHub CLI.\n'
-exec gh codespace ssh --repo "$REPO"
-AUTCLIP_EOF
-
+exec python "$HOME/.local/share/workspace-hub/workspace_hub.py" "$@"
+WORKSPACE_EOF
 chmod 700 "$INSTALL_PATH"
+chmod 600 "$HUB_SCRIPT"
 
-printf '\nSelesai! Perintah tersedia: autoclip\n'
-printf 'Jalankan: autoclip\n'
-printf 'Catatan: autoclip saat ini hanya membuka terminal Codespaces; belum ada subcommand status/job.\n'
+printf '\nSetup selesai! Jalankan satu perintah ini kapan pun:\n'
+printf '  workspace\n\n'
+printf 'Login GitHub tidak diminta lagi selama sesi gh tetap valid.\n'
+printf 'Jika Termux:GUI Android belum terpasang, menu terminal tetap tersedia; instal APK plugin secara manual untuk GUI.\n'
+printf 'AUTOCLIP INFINITY sudah menjadi project pertama di Workspace Hub.\n'
