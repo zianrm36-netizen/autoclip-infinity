@@ -180,6 +180,16 @@ jobs:
         self.assertIn("threading.Thread(target=worker, daemon=True).start()", panel)
         self.assertIn("lambda: refresh_drive_inventory()[:12000]", panel)
         self.assertIn("Menjalankan pemeriksaan Drive dan menunggu hasil...", panel)
+    def test_autoclip_gui_uses_six_nonredundant_controls(self):
+        panel = (Path(__file__).parent / 'projects' / 'autoclip' / 'main.py').read_text(encoding='utf-8')
+        self.assertIn('for label in (\"PROJECT\", \"DRIVE ↻\", \"STATUS\", \"ACTIONS\", \"AUDIT RENDER\", \"RENDER\"):', panel)
+        self.assertNotIn('(\"KODE\", \"LOGIN\"', panel)
+        self.assertNotIn('elif selected == \"INPUT\":', panel)
+        self.assertNotIn('elif selected == \"HASIL\":', panel)
+        self.assertIn('elif selected == \"DRIVE ↻\":', panel)
+        self.assertIn('lambda: refresh_drive_inventory()[:12000]', panel)
+        self.assertIn('elif selected == \"AUDIT RENDER\":', panel)
+        self.assertIn('elif selected == \"RENDER\":', panel)
     def test_drive_preflight_is_staging_only_and_read_only(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "drive-source-preflight.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
