@@ -530,7 +530,7 @@ def run_gui() -> None:
         root = tg.LinearLayout(activity)
         title = tg.TextView(activity, "AUTOCLIP INFINITY", root)
         title.settextsize(24)
-        subtitle = tg.TextView(activity, f"Cloud video workflow controller\\n{installation_info()}", root)
+        subtitle = tg.TextView(activity, f"Cloud video workflow controller\n{installation_info()}", root)
 
         buttons: list[tuple[object, str]] = []
         for label in ("PROJECT", "DRIVE ↻", "STATUS", "ACTIONS", "AUDIT RENDER", "RENDER"):
