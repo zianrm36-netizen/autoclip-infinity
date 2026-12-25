@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   verify-source:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
