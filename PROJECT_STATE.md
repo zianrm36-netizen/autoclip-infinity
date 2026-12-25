@@ -4,13 +4,14 @@
 
 ## Latest verified staging state — 2026-12-25
 
-- **Current staging head:** `7cd08a9c6253f34dbef413c74e4836d8fd658a58` (PR [#64](https://github.com/zianrm36-netizen/autoclip-infinity/pull/64), manual-only staging Bridge deployment guard).
-- **PR #64:** merged by squash into `cloud-agent-integration-staging`. The branch is identical to the merge commit; no additional staging commits were present at audit time.
-- **CI on exact merge SHA:** AUTOCLIP Cloud Runner [run #188](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51654122117), AUTOCLIP Bridge Tests [run #570](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51654122144), AUTOCLIP Pipeline Tests [run #515](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51654122159), and Workflow Quality and Security Audit [run #651](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51654122213) all completed **SUCCESS** on push.
-- **Deployment trigger:** `.github/workflows/deploy-autoclip-bridge-staging.yml` is manual-only (`workflow_dispatch`) and guarded to `cloud-agent-integration-staging`. Staging Worker/D1 configuration remains isolated.
-- **Known deployment blocker:** the previous staging deployment attempt failed before D1 access because these GitHub Actions secrets were missing: `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `CF_ACCESS_ALLOWED_EMAILS`. Secret presence has not been rechecked in this documentation update; values must never be pasted into chat or committed.
-- **Not yet verified:** staging Worker deployment, remote D1 creation/migration, Cloudflare Access routing, and staging health endpoint.
-- **Not performed:** no Cloudflare deployment, D1 query/migration, secrets or permissions change, queue claim, real video processing, or Google Drive write occurred in this update.
+- **Latest merged change:** PR [#69](https://github.com/zianrm36-netizen/autoclip-infinity/pull/69), `fix(workflows): require explicit consent for Drive access`, merged by squash into `cloud-agent-integration-staging`.
+- **Merge commit:** `aa00e050a391288718ea68c8bb1a23f3ec3e9c94`.
+- **PR head:** `9ab8a62b75aaf6b8046ad1f271af8e5bb9c99381`.
+- **Changed files:** `.github/workflows/cloud-drive-test.yml` and `.github/workflows/drive-source-preflight.yml`.
+- **Post-merge CI on exact merge commit:** Workflow Quality and Security Audit [run #51738672873](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51738672873) completed **SUCCESS**: Actionlint syntax/expressions validation and Zizmor security audit both passed.
+- **Drive safeguards:** Drive Source Preflight is manual-only and read-only. Drive Test requires an exact source filename and explicit download confirmation, is restricted to the staging ref, validates the filename before Drive configuration, and downloads only the selected file.
+- **Not performed during PR #69 review/merge:** no workflow dispatch, Google Drive inventory/download/upload, video processing, queue claim, Cloudflare deployment, D1 query/migration, secret change, or permission change.
+- **Previously verified staging status:** PR #64 added a manual-only, staging-guarded Bridge deployment workflow. Staging Worker deployment, remote D1 creation/migration, Cloudflare Access routing, and staging health endpoint remain unverified. The last recorded deployment attempt stopped before D1 access because required Cloudflare Access secrets were missing; their current presence has not been rechecked.
 - **Production readiness is NOT CLAIMED.** No production resource is authorized by this status note.
 
 > Older dated status snapshots and milestone notes below are historical records. This section is the current verified integration snapshot and supersedes their older branch-head and deployment-trigger statements.
