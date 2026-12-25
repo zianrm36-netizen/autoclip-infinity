@@ -1,0 +1,217 @@
+name: AUTOCLIP YOUTUBE URL TO DRIVE INPUT
+
+on:
+  workflow_call:
+    inputs:
+      video_url:
+        description: "Exact YouTube video URL (single video only)"
+        required: true
+        type: string
+      import_id:
+        description: "Unique import ID, e.g. YT-20261225-001"
+        required: true
+        type: string
+      confirm_import:
+        required: true
+        type: boolean
+      confirm_rights:
+        required: true
+        type: boolean
+      confirm_drive_upload:
+        required: true
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "Exact YouTube video URL (single video only)"
+        required: true
+        type: string
+      import_id:
+        description: "Unique import ID, e.g. YT-20261225-001"
+        required: true
+        type: string
+      confirm_import:
+        description: "Explicitly approve metadata inspection and video download"
+        required: true
+        default: false
+        type: boolean
+      confirm_rights:
+        description: "Confirm you own this video or have permission to download and process it"
+        required: true
+        default: false
+        type: boolean
+      confirm_drive_upload:
+        description: "Separately approve writing this video into Google Drive INPUT"
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-youtube-import-${{ inputs.import_id }}
+  cancel-in-progress: false
+
+jobs:
+  import-video:
+    if: >-
+      github.workflow_ref == 'zianrm36-netizen/autoclip-infinity/.github/workflows/youtube-url-import-launcher.yml@refs/heads/main' &&
+      inputs.confirm_import == true &&
+      inputs.confirm_rights == true &&
+      inputs.confirm_drive_upload == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout staging code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: cloud-agent-integration-staging
+          persist-credentials: false
+
+      - name: Validate URL and import ID
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+          IMPORT_ID: ${{ inputs.import_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import re
+          from urllib.parse import urlparse
+
+          url = os.environ["VIDEO_URL"].strip()
+          parsed = urlparse(url)
+          allowed_hosts = {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"}
+          if parsed.scheme != "https" or (parsed.hostname or "").lower() not in allowed_hosts:
+              raise SystemExit("Only HTTPS URLs from youtube.com or youtu.be are accepted.")
+          if parsed.username or parsed.password:
+              raise SystemExit("URLs containing credentials are not accepted.")
+          import_id = os.environ["IMPORT_ID"]
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}", import_id):
+              raise SystemExit("Invalid import ID.")
+          print("URL host and import ID validated.")
+          PY
+
+      - name: Install media tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg rclone
+          python -m pip install --disable-pip-version-check --no-cache-dir "yt-dlp[default]"
+          command -v node
+          node --version
+          yt-dlp --version
+
+      - name: Inspect YouTube metadata (no download)
+        id: metadata
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: |
+          set -euo pipefail
+          yt-dlp --no-warnings --no-playlist --skip-download --dump-single-json "$VIDEO_URL" > metadata.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          data = json.loads(Path("metadata.json").read_text(encoding="utf-8"))
+          duration = data.get("duration")
+          if not isinstance(duration, (int, float)) or isinstance(duration, bool):
+              raise SystemExit("Video duration is unavailable; refusing import.")
+          if not 1800 <= duration <= 7200:
+              raise SystemExit(f"Duration {duration:.0f}s is outside the allowed 30–120 minute import window.")
+          if data.get("is_live") or data.get("live_status") in {"is_live", "is_upcoming"}:
+              raise SystemExit("Live or upcoming streams are not supported.")
+          if data.get("_type") == "playlist" or data.get("entries"):
+              raise SystemExit("Playlists are not supported; provide one video URL.")
+          print(f"Selected video: {data.get('title', 'Untitled')}")
+          print(f"Video ID: {data.get('id', 'unknown')}")
+          print(f"Duration: {duration:.0f} seconds")
+          PY
+
+      - name: Download selected video
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: |
+          set -euo pipefail
+          mkdir -p downloaded
+          yt-dlp \
+            --no-warnings \
+            --no-playlist \
+            --max-filesize 8G \
+            -f "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b" \
+            --merge-output-format mp4 \
+            -o "downloaded/%(title).120B [%(id)s].%(ext)s" \
+            "$VIDEO_URL"
+          mapfile -t files < <(find downloaded -maxdepth 1 -type f -name '*.mp4' -print)
+          if [[ "${#files[@]}" -ne 1 ]]; then
+            echo "Expected exactly one downloaded MP4; refusing upload."
+            exit 1
+          fi
+          VIDEO_PATH="${files[0]}"
+          test -s "$VIDEO_PATH"
+          SIZE="$(stat -c '%s' "$VIDEO_PATH")"
+          if (( SIZE > 8589934592 )); then
+            echo "Downloaded file exceeds the 8 GiB safety limit."
+            exit 1
+          fi
+          ffprobe -v error -show_entries "stream=codec_type:format=duration" -of json "$VIDEO_PATH" > media_probe.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("media_probe.json").read_text())
+          kinds = {s.get("codec_type") for s in data.get("streams", [])}
+          duration = float(data.get("format", {}).get("duration", 0))
+          if not {"video", "audio"}.issubset(kinds):
+              raise SystemExit("Downloaded file must contain both video and audio streams.")
+          if not 1800 <= duration <= 7200:
+              raise SystemExit("Downloaded media duration is outside the allowed 30–120 minute window.")
+          print(f"Media validated: {duration:.1f}s")
+          PY
+          {
+            echo "VIDEO_PATH=$VIDEO_PATH"
+            echo "VIDEO_NAME=$(basename "$VIDEO_PATH")"
+            echo "VIDEO_SIZE=$SIZE"
+          } >> "$GITHUB_ENV"
+
+      - name: Configure dedicated Google Drive remote
+        env:
+          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
+        run: |
+          set -euo pipefail
+          test -n "$RCLONE_CONFIG_CONTENT"
+          mkdir -p "$HOME/.config/rclone"
+          chmod 700 "$HOME/.config/rclone"
+          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
+          chmod 600 "$HOME/.config/rclone/rclone.conf"
+          rclone listremotes | grep -Fx 'gdrive:'
+
+      - name: Check destination and upload to Drive INPUT
+        env:
+          IMPORT_ID: ${{ inputs.import_id }}
+        run: |
+          set -euo pipefail
+          if rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$VIDEO_NAME" >/dev/null; then
+            echo "A file with this exact name already exists in INPUT; refusing to overwrite."
+            exit 1
+          fi
+          rclone copyto "$VIDEO_PATH" "gdrive:INPUT/$VIDEO_NAME" --immutable --stats 10s
+          rclone lsjson "gdrive:INPUT/$VIDEO_NAME" --stat > uploaded_file.json
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data = json.loads(Path("uploaded_file.json").read_text())
+          if not data or data.get("IsDir"):
+              raise SystemExit("Drive upload could not be verified.")
+          print(f"Drive INPUT upload verified: {data.get('Name')} ({data.get('Size')} bytes)")
+          PY
+          {
+            printf '%s\n' "## YouTube URL import completed"
+            printf '%s\n' ""
+            printf '%s\n' "- Import ID: $IMPORT_ID"
+            printf '%s\n' "- Drive destination: gdrive:INPUT/$VIDEO_NAME"
+            printf '%s\n' "- File size: $VIDEO_SIZE bytes"
+            printf '%s\n' "- Source: YouTube URL supplied at dispatch"
+            printf '%s\n' ""
+            printf '%s\n' "The full clipping pipeline was **not** started."
+          } >> "$GITHUB_STEP_SUMMARY"

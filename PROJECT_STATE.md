@@ -2,6 +2,20 @@
 
 > **Operating model:** cloud-only. Normal operation must not depend on Termux, Android shell, local Python/rclone, or a phone-side background process. Staging and production remain strictly separated.
 
+## Latest work in progress — 2026-12-25
+
+- PR [#70](https://github.com/zianrm36-netizen/autoclip-infinity/pull/70) added pipeline stage timing metrics and was merged into `cloud-agent-integration-staging` (merge commit `3518be2eb9f19abe2cfb2cf9cdfe8f26db29f345`).
+- New feature branch: `staging/youtube-url-drive-import`.
+- Added `.github/workflows/youtube-url-drive-import.yml`: manual, staging-only, one-video YouTube URL import into `gdrive:INPUT`.
+- Added `docs/YOUTUBE_URL_IMPORT.md` with operator instructions and constraints.
+- The importer requires three independent confirmations: download/import, rights/permission attestation, and Google Drive INPUT upload. It rejects unsupported URL hosts, playlists, live/upcoming streams, durations outside 30–120 minutes, files above 8 GiB, and exact filename collisions. It never starts the clipping pipeline.
+- Uses the existing `RCLONE_CONFIG_CONTENT` secret; no secrets or permissions were changed.
+- **Not yet verified:** Actionlint/Zizmor/CI on this feature branch; no real YouTube URL was inspected or downloaded; no Google Drive access or upload was performed; no clipping pipeline was dispatched.
+- **GitHub dispatch constraint:** `workflow_dispatch` only receives events when the workflow file exists on the repository's default branch. This PR targets staging only, so the importer is not manually dispatchable while it exists only on this feature branch. Do not merge it into `main` just to expose the Run workflow button; an explicitly approved staging-safe activation design is still needed.
+- This work is a draft for review only. Do not merge to staging or production until checks and review pass. Production readiness is NOT CLAIMED.
+
+> Older status snapshots below are historical records and may describe earlier branch heads or integration state.
+
 ## Latest verified staging state — 2026-12-25
 
 - **Latest merged change:** PR [#69](https://github.com/zianrm36-netizen/autoclip-infinity/pull/69), `fix(workflows): require explicit consent for Drive access`, merged by squash into `cloud-agent-integration-staging`.
