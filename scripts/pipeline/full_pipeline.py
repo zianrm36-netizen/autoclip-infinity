@@ -140,6 +140,7 @@ def run_pipeline(
         "errors": [],
         "files": {},
         "counts": {},
+        "stage_timings_seconds": {},
     }
 
     # 1. Validate inputs
@@ -168,6 +169,7 @@ def run_pipeline(
     report["counts"]["segments"] = len(segments)
 
     # 3. Story analyze (reuse only an identity- and checksum-matched HARP cache).
+    harp_started = time.perf_counter()
     cached_harp = None
     harp_checkpoint_path = None
     if checkpoint_dir is not None and checkpoint_identity is not None:
@@ -253,6 +255,7 @@ def run_pipeline(
     story_path.write_text(
         json.dumps(story_report, indent=2, ensure_ascii=False), encoding="utf-8"
     )
+    report["stage_timings_seconds"]["harp_analysis"] = round(time.perf_counter() - harp_started, 3)
     report["files"]["story_candidates"] = str(story_path)
     report["counts"]["candidates"] = len(candidates)
     report["counts"]["sequences"] = len(sequences)
@@ -263,6 +266,7 @@ def run_pipeline(
         return report
 
     # 4. AI verify (optional)
+    verify_started = time.perf_counter()
     if router is not None:
         try:
             verify_result = verify_candidates(
@@ -301,6 +305,7 @@ def run_pipeline(
     verify_path.write_text(
         json.dumps(verify_result, indent=2, ensure_ascii=False), encoding="utf-8"
     )
+    report["stage_timings_seconds"]["ai_verification"] = round(time.perf_counter() - verify_started, 3)
     report["files"]["verified_candidates"] = str(verify_path)
     report["counts"]["verified"] = verify_result["candidates_after"]
     report["counts"]["rejected"] = len(verify_result["rejected_candidates"])
@@ -315,6 +320,7 @@ def run_pipeline(
         return report
 
     # 5. Render
+    render_started = time.perf_counter()
     clips_dir = output_dir / "clips"
     try:
         render_results = render_all(
@@ -325,11 +331,13 @@ def run_pipeline(
             subtitle_segments=segments,
         )
     except Exception as exc:
+        report["stage_timings_seconds"]["rendering"] = round(time.perf_counter() - render_started, 3)
         report["status"] = "failed"
         report["errors"].append(f"render_error: {type(exc).__name__}: {exc}")
         _write_report(output_dir, report, started_ts)
         return report
 
+    report["stage_timings_seconds"]["rendering"] = round(time.perf_counter() - render_started, 3)
     successful = [r for r in render_results if r["ok"]]
     failed = [r for r in render_results if not r["ok"]]
     report["counts"]["clips_rendered"] = len(successful)
