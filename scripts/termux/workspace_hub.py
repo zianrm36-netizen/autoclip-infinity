@@ -11,7 +11,8 @@ from pathlib import Path
 
 CONFIG_DIR = Path.home() / ".config" / "workspace-hub"
 REGISTRY = CONFIG_DIR / "projects.json"
-AUTOCLIP_PANEL = Path.home() / ".local" / "share" / "workspace-hub" / "projects" / "autoclip" / "main.py"\nAUTOCLIP_FALLBACK = Path.home() / "command-center" / "main.py"
+AUTOCLIP_PANEL = Path.home() / ".local" / "share" / "workspace-hub" / "projects" / "autoclip" / "main.py"
+AUTOCLIP_FALLBACK = Path.home() / "command-center" / "main.py"
 
 DEFAULT_PROJECTS = [
     {
