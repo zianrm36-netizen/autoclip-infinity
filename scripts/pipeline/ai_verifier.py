@@ -20,7 +20,12 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
     """Build single batch verification prompt."""
     lines = [
         "Verify subtitle candidates for a video clipping pipeline.",
-        "For each candidate, judge if the assigned category is correct.",
+        "For each candidate, judge whether the evidence genuinely demonstrates the assigned category.",
+        "Judge semantic meaning, not keyword overlap or generic narration.",
+        "A high confidence score means you are confident in your judgment; it does NOT mean the candidate is valid.",
+        "Set verified=true only when the evidence clearly demonstrates the category.",
+        "Set verified=false when evidence is generic, unrelated, ambiguous, or does not support the category.",
+        "The reason must briefly explain the category evidence or why it does not qualify.",
         "",
         "Categories:",
     ]
@@ -34,8 +39,13 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
         lines.append(f"[{i}] {cat} | {text}")
     lines.append("")
     lines.append("Return ONLY JSON (no markdown, no prose):")
-    lines.append('{"results":[{"index":0,"verified":true,"confidence":8,"reason":"short"}]}')
-    lines.append("Rules: confidence 0-10 (10=certain). verified=true if confidence>=7. reason<=60 chars.")
+    lines.append('{"results":[{"index":0,"verified":true,"confidence":8,"reason":"evidence supports category"}]}')
+    lines.append(
+        "Rules: confidence 0-10 measures certainty in the judgment, not validity. "
+        "verified=true only when the assigned category is semantically supported. "
+        "A confident rejection must use verified=false even with high confidence. "
+        "reason must be specific and non-empty (max 60 chars)."
+    )
     return "\n".join(lines)
 
 
