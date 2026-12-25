@@ -6,6 +6,7 @@ GitHub Actions workflow. Processing and Drive writes remain separate actions.
 """
 from __future__ import annotations
 
+import base64
 import json
 import platform
 import subprocess
@@ -345,10 +346,13 @@ def render_readiness_audit() -> str:
         blockers.append("Login GitHub belum terverifikasi.")
 
     try:
-        workflow = _gh([
-            "workflow", "view", "cloud-full-pipeline.yml",
-            "--repo", REPO, "--yaml",
-        ], timeout=20).stdout
+        # Audit the actual staging branch, not the repository default branch.
+        encoded = _gh([
+            "api",
+            f"repos/{REPO}/contents/.github/workflows/cloud-full-pipeline.yml?ref=cloud-agent-integration-staging",
+            "--jq", ".content",
+        ], timeout=20).stdout.strip()
+        workflow = base64.b64decode(encoded).decode("utf-8")
         required = {
             "manual workflow trigger": "workflow_dispatch:",
             "staging-only guard": "github.ref == 'refs/heads/cloud-agent-integration-staging'",
@@ -364,9 +368,9 @@ def render_readiness_audit() -> str:
         for label in missing:
             lines.append(f"✗ Workflow: {label} belum terverifikasi.")
             blockers.append(f"Kontrak workflow tidak lengkap: {label}.")
-    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired, ValueError, UnicodeError) as exc:
         detail = getattr(exc, "stderr", "") or str(exc)
-        lines.append(f"✗ Konfigurasi workflow tidak dapat dibaca: {detail[:180]}")
+        lines.append(f"✗ Konfigurasi workflow staging tidak dapat dibaca: {detail[:180]}")
         blockers.append("Konfigurasi workflow tidak dapat diaudit.")
 
     lines.append("")
