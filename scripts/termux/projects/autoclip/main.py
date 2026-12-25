@@ -221,17 +221,17 @@ def check_drive_inventory() -> str:
 
 
 def refresh_drive_inventory() -> str:
-    """CLI mode: dispatch then poll; GUI uses a non-blocking two-tap flow."""
+    """Dispatch once, then poll until the inventory artifact is ready."""
     message = start_drive_inventory()
     if not message.startswith("Permintaan inventaris Drive dikirim."):
         return message
-    deadline = time.monotonic() + 240
+    deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
         time.sleep(5)
         result = check_drive_inventory()
         if "masih berjalan" not in result and "sedang didaftarkan" not in result:
             return result
-    return "Inventaris Drive masih berjalan. Periksa lagi dari menu DRIVE ↻."
+    return "Inventaris Drive masih berjalan setelah 10 menit. Periksa GitHub Actions untuk status terakhir."
 
 def login_status() -> str:
     try:
@@ -294,29 +294,39 @@ def run_gui() -> None:
         )
         loading = tg.TextView(activity, "", root)
 
+        action_lock = threading.Lock()
+
         def run_with_loading(label: str, action) -> None:
-            """Keep a small animated indicator visible during slow CLI calls."""
-            stop = threading.Event()
-            frames = ("◐", "◓", "◑", "◒")
+            """Run slow work in the background while the GUI stays responsive."""
+            if not action_lock.acquire(blocking=False):
+                return
 
-            def animate() -> None:
-                index = 0
-                while not stop.is_set():
-                    loading.settext(f"{frames[index % len(frames)]}  {label}")
-                    index += 1
-                    stop.wait(0.3)
+            def worker() -> None:
+                stop = threading.Event()
+                frames = ("◐", "◓", "◑", "◒")
 
-            animation = threading.Thread(target=animate, daemon=True)
-            animation.start()
-            try:
-                result = action()
-                status.settext(str(result))
-            except Exception as exc:
-                status.settext(f"Proses gagal: {type(exc).__name__}: {exc}")
-            finally:
-                stop.set()
-                animation.join(timeout=1)
-                loading.settext("")
+                def animate() -> None:
+                    index = 0
+                    while not stop.is_set():
+                        loading.settext(f"{frames[index % len(frames)]}  {label}")
+                        index += 1
+                        stop.wait(0.3)
+
+                animation = threading.Thread(target=animate, daemon=True)
+                animation.start()
+                try:
+                    status.settext("Permintaan sedang berjalan. Mohon tunggu...")
+                    result = action()
+                    status.settext(str(result))
+                except Exception as exc:
+                    status.settext(f"Proses gagal: {type(exc).__name__}: {exc}")
+                finally:
+                    stop.set()
+                    animation.join(timeout=1)
+                    loading.settext("")
+                    action_lock.release()
+
+            threading.Thread(target=worker, daemon=True).start()
 
         for event in connection.events():
             if event.type == tg.Event.click:
@@ -345,10 +355,10 @@ def run_gui() -> None:
                 elif selected == "ACTIONS":
                     run_with_loading("Membuka GitHub Actions...", open_actions)
                 elif selected == "DRIVE ↻":
-                    if DRIVE_REQUESTED_AT is None:
-                        run_with_loading("Mengirim permintaan inventaris Drive...", start_drive_inventory)
-                    else:
-                        run_with_loading("Mengambil data Drive dari GitHub Actions...", lambda: check_drive_inventory()[:12000])
+                    run_with_loading(
+                        "Menjalankan pemeriksaan Drive dan menunggu hasil...",
+                        lambda: refresh_drive_inventory()[:12000],
+                    )
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
                 break
 
