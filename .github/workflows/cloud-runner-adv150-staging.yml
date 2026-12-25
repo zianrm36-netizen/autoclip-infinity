@@ -53,59 +53,21 @@ jobs:
 
       - name: Configure dedicated AUTOCLIP Drive
         env:
-          RCLONE_CLIENT_ID: ${{ secrets.RCLONE_CLIENT_ID }}
-          RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
           RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import configparser
-          import json
-          import os
-          from pathlib import Path
-
-          names = ("RCLONE_CLIENT_ID", "RCLONE_CLIENT_SECRET", "RCLONE_REFRESH_TOKEN")
-          values = {name: os.environ.get(name, "").strip() for name in names}
-          missing = [name for name, value in values.items() if not value]
-          if missing:
-              raise SystemExit("Missing required OAuth configuration: " + ", ".join(missing))
-          token = {
-              "access_token": "EXPIRED_PLACEHOLDER",
-              "token_type": "Bearer",
-              "refresh_token": values["RCLONE_REFRESH_TOKEN"],
-              "expiry": "2000-01-01T00:00:00Z",
-          }
-          config = configparser.RawConfigParser(interpolation=None)
-          config["gdrive"] = {
-              "type": "drive",
-              "client_id": values["RCLONE_CLIENT_ID"],
-              "client_secret": values["RCLONE_CLIENT_SECRET"],
-              "scope": "drive",
-              "root_folder_id": "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8",
-              "token": json.dumps(token, separators=(",", ":")),
-          }
-          directory = Path.home() / ".config" / "rclone"
-          directory.mkdir(parents=True, exist_ok=True)
-          path = directory / "rclone.conf"
-          with path.open("w", encoding="utf-8") as handle:
-              config.write(handle)
-          path.chmod(0o600)
-          directory.chmod(0o700)
-          check = configparser.RawConfigParser(interpolation=None)
-          check.read(path, encoding="utf-8")
-          saved = json.loads(check.get("gdrive", "token"))
-          assert saved.get("refresh_token")
-          assert check.get("gdrive", "root_folder_id") == "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"
-          print("RCLONE_CONFIG_VALID: dedicated AUTOCLIP_INFINITY root configured.")
-          PY
+          python scripts/configure_rclone_from_secrets.py
           python scripts/verify_drive_root.py
 
       - name: Install rclone
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y rclone
+          sudo apt-get install -y curl ffmpeg fonts-dejavu-core fontconfig
+          curl -fsS https://rclone.org/install.sh | sudo bash
           rclone version
           rclone listremotes | grep -Fx 'gdrive:'
 
