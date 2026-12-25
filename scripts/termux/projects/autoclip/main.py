@@ -104,79 +104,97 @@ def format_drive_inventory(data: object) -> str:
     return "\n".join(lines)
 
 
-def refresh_drive_inventory() -> str:
-    """Dispatch a read-only inventory, wait for it, then download its JSON artifact."""
-    started = datetime.now(timezone.utc)
+DRIVE_REQUESTED_AT: datetime | None = None
+
+
+def start_drive_inventory() -> str:
+    """Dispatch a fresh read-only inventory without blocking the GUI."""
+    global DRIVE_REQUESTED_AT
     try:
-        _gh([
-            "workflow", "run", "drive-source-preflight.yml",
-            "--repo", REPO, "--ref", DRIVE_REF,
-        ], timeout=30)
-
-        run = None
-        deadline = time.monotonic() + 240
-        while time.monotonic() < deadline:
-            result = _gh([
-                "run", "list", "--repo", REPO,
-                "--workflow", "drive-source-preflight.yml",
-                "--branch", DRIVE_REF, "--limit", "5",
-                "--json", "databaseId,status,conclusion,createdAt,headBranch,url",
-            ], timeout=30)
-            runs = json.loads(result.stdout or "[]")
-            for candidate in runs:
-                if not isinstance(candidate, dict) or candidate.get("headBranch") != DRIVE_REF:
-                    continue
-                created = candidate.get("createdAt")
-                if not isinstance(created, str):
-                    continue
-                try:
-                    created_at = datetime.fromisoformat(created.replace("Z", "+00:00"))
-                except ValueError:
-                    continue
-                if created_at >= started.replace(microsecond=0):
-                    run = candidate
-                    break
-            if run and run.get("status") == "completed":
-                break
-            time.sleep(5)
-
-        if not run:
-            return "Workflow Drive sudah diminta, tetapi run belum ditemukan. Buka menu ACTIONS untuk memeriksa."
-        run_id = run.get("databaseId")
-        if run.get("status") != "completed":
-            return f"Inventaris Drive masih berjalan (run {run_id}). Coba tekan DRIVE ↻ beberapa saat lagi."
-        if run.get("conclusion") != "success":
-            url = run.get("url") or ACTIONS_URL
-            return (
-                f"Inventaris Drive gagal (run {run_id}).\n"
-                "Koneksi/token Google atau akses folder perlu diperiksa.\n"
-                f"Detail run: {url}"
-            )
-
-        with tempfile.TemporaryDirectory(prefix="autoclip-drive-") as temp_dir:
-            _gh([
-                "run", "download", str(run_id), "--repo", REPO,
-                "--name", "drive-inventory", "--dir", temp_dir,
-            ], timeout=60)
-            inventory_path = Path(temp_dir) / "drive-inventory.json"
-            if not inventory_path.is_file():
-                return "Workflow berhasil, tetapi file inventaris tidak ditemukan di artifact."
-            try:
-                data = json.loads(inventory_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
-                return "Artifact inventaris Drive rusak atau tidak dapat dibaca."
-            return format_drive_inventory(data)
-
+        _gh(["workflow", "run", "drive-source-preflight.yml", "--repo", REPO, "--ref", DRIVE_REF], timeout=25)
+        DRIVE_REQUESTED_AT = datetime.now(timezone.utc).replace(microsecond=0)
+        return "Permintaan inventaris Drive dikirim. Tunggu sebentar, lalu tekan DRIVE ↻ lagi untuk melihat INPUT dan OUTPUT."
     except FileNotFoundError:
         return "GitHub CLI (gh) tidak ditemukan di Termux."
     except subprocess.CalledProcessError as exc:
         detail = (exc.stderr or exc.stdout or "Tidak ada detail.").strip()
-        return f"Gagal menjalankan inventaris Drive: {detail[:700]}"
+        return f"Gagal meminta inventaris Drive: {detail[:600]}"
     except subprocess.TimeoutExpired:
         return "Permintaan GitHub Actions timeout. Coba lagi nanti."
+
+
+def check_drive_inventory() -> str:
+    """Check one workflow status and fetch its artifact when complete."""
+    global DRIVE_REQUESTED_AT
+    if DRIVE_REQUESTED_AT is None:
+        return start_drive_inventory()
+    try:
+        result = _gh([
+            "run", "list", "--repo", REPO,
+            "--workflow", "drive-source-preflight.yml",
+            "--branch", DRIVE_REF, "--limit", "5",
+            "--json", "databaseId,status,conclusion,createdAt,headBranch,url",
+        ], timeout=20)
+        runs = json.loads(result.stdout or "[]")
+        run = None
+        for candidate in runs:
+            if not isinstance(candidate, dict) or candidate.get("headBranch") != DRIVE_REF:
+                continue
+            created = candidate.get("createdAt")
+            if not isinstance(created, str):
+                continue
+            try:
+                created_at = datetime.fromisoformat(created.replace("Z", "+00:00"))
+            except ValueError:
+                continue
+            if created_at >= DRIVE_REQUESTED_AT:
+                run = candidate
+                break
+        if not run:
+            return "Workflow sedang didaftarkan GitHub. Tekan DRIVE ↻ lagi sebentar."
+        run_id = run.get("databaseId")
+        if run.get("status") != "completed":
+            return f"Inventaris Drive masih berjalan (run {run_id}). Tekan DRIVE ↻ lagi untuk memeriksa hasil."
+        if run.get("conclusion") != "success":
+            url = run.get("url") or ACTIONS_URL
+            DRIVE_REQUESTED_AT = None
+            return f"Inventaris Drive gagal (run {run_id}). Periksa token Google atau akses folder. Detail: {url}"
+        with tempfile.TemporaryDirectory(prefix="autoclip-drive-") as temp_dir:
+            _gh(["run", "download", str(run_id), "--repo", REPO, "--name", "drive-inventory", "--dir", temp_dir], timeout=60)
+            inventory_path = Path(temp_dir) / "drive-inventory.json"
+            if not inventory_path.is_file():
+                DRIVE_REQUESTED_AT = None
+                return "Workflow berhasil, tetapi file inventaris tidak ditemukan di artifact."
+            try:
+                data = json.loads(inventory_path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                DRIVE_REQUESTED_AT = None
+                return "Artifact inventaris Drive rusak atau tidak dapat dibaca."
+            DRIVE_REQUESTED_AT = None
+            return format_drive_inventory(data)
+    except FileNotFoundError:
+        return "GitHub CLI (gh) tidak ditemukan di Termux."
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "Tidak ada detail.").strip()
+        return f"Gagal mengambil inventaris Drive: {detail[:700]}"
+    except subprocess.TimeoutExpired:
+        return "Pemeriksaan GitHub Actions timeout. Coba lagi nanti."
     except (json.JSONDecodeError, TypeError, ValueError) as exc:
         return f"Respons GitHub tidak valid ({type(exc).__name__}). Coba refresh lagi."
 
+
+def refresh_drive_inventory() -> str:
+    """CLI mode: dispatch then poll; GUI uses a non-blocking two-tap flow."""
+    message = start_drive_inventory()
+    if not message.startswith("Permintaan inventaris Drive dikirim."):
+        return message
+    deadline = time.monotonic() + 240
+    while time.monotonic() < deadline:
+        time.sleep(5)
+        result = check_drive_inventory()
+        if "masih berjalan" not in result and "sedang didaftarkan" not in result:
+            return result
+    return "Inventaris Drive masih berjalan. Periksa lagi dari menu DRIVE ↻."
 
 def login_status() -> str:
     try:
@@ -263,8 +281,10 @@ def run_gui() -> None:
                 elif selected == "ACTIONS":
                     status.settext(open_actions())
                 elif selected == "DRIVE ↻":
-                    status.settext("Mengambil daftar file INPUT dan OUTPUT dari Drive...")
-                    status.settext(refresh_drive_inventory()[:12000])
+                    if DRIVE_REQUESTED_AT is None:
+                        status.settext(start_drive_inventory())
+                    else:
+                        status.settext(check_drive_inventory()[:12000])
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
                 break
 
