@@ -36,3 +36,7 @@ The video will be available in `gdrive:INPUT`. The full pipeline is **not** trig
 - Requires a GitHub-hosted runner with sufficient available disk and time.
 - yt-dlp and YouTube availability/format changes can cause a download to fail. The workflow fails rather than choosing a different video.
 - This staging workflow has not been dispatched against a real video yet.
+
+## GitHub dispatch constraint
+
+GitHub only accepts `workflow_dispatch` events for a workflow file that exists on the repository's **default branch**. This PR targets staging only, so the workflow is intentionally not dispatchable yet while it exists only on this feature branch. Do not merge it into `main` merely to expose the Run workflow button. A separate, explicitly approved staging-safe activation design is required before a real import can be run.
