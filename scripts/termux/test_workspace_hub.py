@@ -112,6 +112,28 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
         self.assertIn("def system_status()", panel)
         self.assertIn('lambda: system_status()[:5000]', panel)
 
+    def test_render_audit_gui_summary_is_compact_and_shows_blockers(self):
+        from scripts.termux.projects.autoclip.main import format_render_audit_summary
+        report = """AUDIT RENDER — PEMERIKSAAN READ-ONLY
+
+✓ Login GitHub aktif.
+✓ Workflow: manual workflow trigger.
+✗ Workflow: staging-only guard belum terverifikasi.
+✗ Inventaris Drive belum dimuat di sesi panel ini.
+
+Tidak ada video yang diunduh atau diproses. Workflow tidak dijalankan.
+
+HASIL: BELUM SIAP UNTUK AKTIVASI
+• Kontrak workflow tidak lengkap: staging-only guard.
+• Inventaris Drive belum tersedia."""
+        summary = format_render_audit_summary(report)
+        self.assertIn("Lolos: 2 pemeriksaan", summary)
+        self.assertIn("Perlu perhatian: 2 pemeriksaan", summary)
+        self.assertIn("STATUS: BELUM SIAP", summary)
+        self.assertIn("PENGHAMBAT UTAMA:", summary)
+        self.assertIn("Inventaris Drive belum tersedia.", summary)
+        self.assertIn("Tidak ada render atau upload dijalankan.", summary)
+
     def test_render_audit_is_read_only_and_keeps_render_disabled(self):
         from scripts.termux.projects.autoclip import main as panel
         import subprocess
