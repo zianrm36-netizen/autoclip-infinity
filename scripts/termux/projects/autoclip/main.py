@@ -75,29 +75,6 @@ def open_repo() -> str:
 def open_actions() -> str:
     return open_url(ACTIONS_URL, "GitHub Actions dibuka.")
 
-def copy_result_to_clipboard(value: str) -> str:
-    """Copy text using Termux:API and return a concise result for the GUI."""
-    if not value.strip():
-        return "Belum ada hasil yang bisa disalin."
-    try:
-        subprocess.run(
-            ["termux-clipboard-set"],
-            input=value,
-            text=True,
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            timeout=3,
-        )
-        return "✅ BERHASIL TERSALIN — hasil sudah masuk clipboard HP.\n\n" + value
-    except FileNotFoundError:
-        return "❌ Clipboard tidak tersedia. Pastikan Termux:API terpasang."
-    except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or "Clipboard tidak merespons.").strip()
-        return f"❌ Gagal menyalin: {detail[:180]}"
-    except subprocess.TimeoutExpired:
-        return "❌ Clipboard tidak merespons (timeout). Pastikan aplikasi Termux:API aktif."
-
 
 def _format_size(value: object) -> str:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
@@ -541,9 +518,9 @@ def run_gui() -> None:
             activity,
             "Pilih menu. DRIVE ↻ mengambil daftar INPUT dan OUTPUT dari Google Drive (read-only).",
             root,
+            selectabletext=True,
         )
         loading = tg.TextView(activity, "", root)
-        status.sendlongclickevent(True)
 
         action_lock = threading.Lock()
         last_result = {"text": ""}
@@ -608,15 +585,6 @@ def run_gui() -> None:
                     run_with_loading(
                         "Menjalankan pemeriksaan Drive dan menunggu hasil...",
                         lambda: refresh_drive_inventory()[:12000],
-                    )
-            elif event.type == tg.Event.longClick and event.value.get("id") == status.id:
-                result_to_copy = last_result["text"]
-                if not result_to_copy.strip():
-                    status.settext("Belum ada hasil. Jalankan pemeriksaan dulu, lalu tekan dan tahan area hasil.")
-                else:
-                    run_with_loading(
-                        "Menyalin hasil...",
-                        lambda: copy_result_to_clipboard(result_to_copy),
                     )
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
                 break
