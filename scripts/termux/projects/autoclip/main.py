@@ -74,7 +74,7 @@ def copy_result_to_clipboard(value: str) -> str:
             stderr=subprocess.PIPE,
             timeout=3,
         )
-        return "✅ BERHASIL TERSALIN — hasil sudah masuk clipboard HP."
+        return "✅ BERHASIL TERSALIN — hasil sudah masuk clipboard HP.\n\n" + value
     except FileNotFoundError:
         return "❌ Clipboard tidak tersedia. Pastikan Termux:API terpasang."
     except subprocess.CalledProcessError as exc:
@@ -553,8 +553,9 @@ def run_gui() -> None:
                 try:
                     status.settext("Permintaan sedang berjalan. Mohon tunggu...")
                     result = action()
-                    last_result["text"] = str(result)
-                    status.settext(last_result["text"])
+                    if not label.startswith("Menyalin hasil"):
+                        last_result["text"] = str(result)
+                    status.settext(str(result))
                 except Exception as exc:
                     status.settext(f"Proses gagal: {type(exc).__name__}: {exc}")
                 finally:
