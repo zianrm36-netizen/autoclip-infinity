@@ -16,6 +16,8 @@ on:
       - "scripts/test_transcription_checkpoint.py"
       - "scripts/autoclip_cli.py"
       - "scripts/test_autoclip_cli.py"
+      - "scripts/configure_rclone_from_secrets.py"
+      - "scripts/test_configure_rclone_from_secrets.py"
       - "requirements.txt"
       - ".github/workflows/pipeline-tests.yml"
       - ".github/workflows/bridge-tests.yml"
@@ -90,6 +92,9 @@ jobs:
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
+
+      - name: Test automatic Google Drive OAuth bootstrap
+        run: python -m unittest scripts.test_configure_rclone_from_secrets -v
 
       - name: Test optional local CLI (not required for cloud operation)
         run: python -m unittest scripts.test_autoclip_cli -v
