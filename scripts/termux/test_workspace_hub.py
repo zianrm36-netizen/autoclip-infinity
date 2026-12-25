@@ -41,6 +41,11 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
                 projects = workspace_hub.load_projects()
                 self.assertEqual([p["id"] for p in projects], ["one"])
 
+    def test_gui_activity_is_created_before_loading_project_registry(self):
+        source = MODULE_PATH.read_text(encoding="utf-8")
+        gui = source[source.index("def run_gui"):source.index("\ndef main")]
+        self.assertLess(gui.index("activity = tg.Activity(connection)"), gui.index("projects = load_projects()"))
+
     def test_gui_starts_project_before_closing_workspace_hub(self):
         source = MODULE_PATH.read_text(encoding="utf-8")
         launch = source.index("                    launch_project(project)", source.index("def run_gui"))
