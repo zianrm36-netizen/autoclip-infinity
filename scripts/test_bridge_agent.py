@@ -259,7 +259,7 @@ class TestResultReporting(unittest.TestCase):
             video.write_bytes(b"video")
             log_dir = root / "logs"
             request_fn = Mock(side_effect=[
-                {"task": {"id": "TASK-RETRY-001", "lease_token": "token"}},
+                {"task": {"id": "TASK-RETRY-001", "lease_token": "token", "action": "process", "payload": {"video": video.name}}},
                 {"task": {"status": "failed"}},
             ])
 
@@ -285,7 +285,7 @@ class TestResultReporting(unittest.TestCase):
             video = root / "source.mp4"
             video.write_bytes(b"video")
             request_fn = Mock(side_effect=[
-                {"task": {"id": "TASK-RETRY-002", "lease_token": "token"}},
+                {"task": {"id": "TASK-RETRY-002", "lease_token": "token", "action": "process", "payload": {"video": video.name}}},
                 {"task": {"status": "failed"}},
             ])
 
