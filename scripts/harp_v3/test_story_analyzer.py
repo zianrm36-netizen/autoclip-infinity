@@ -69,6 +69,14 @@ class TestScoring(unittest.TestCase):
         self.assertEqual(score, 12)
         self.assertLess(score, sa.MIN_SCORE)
 
+    def test_generic_kita_lihat_is_not_attention(self):
+        score, phrases, keywords = sa.score_segment(
+            "Ini hasil fotonya ya, kita lihat ya", "ATTENTION"
+        )
+        self.assertEqual(score, 0)
+        self.assertEqual(phrases, [])
+        self.assertEqual(keywords, [])
+
     def test_no_match_zero(self):
         score, phrases, kw = sa.score_segment("nothing relevant here", "PAYOFF")
         self.assertEqual(score, 0)
