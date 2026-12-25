@@ -699,8 +699,9 @@ class LocalClipQualityTests(unittest.TestCase):
                 capture.return_value.stdout = self._valid_probe()
                 result = verify_local_clips(Path(tmp), 1, heartbeat)
             self.assertEqual(result, ["clip.mp4"])
-            self.assertEqual(capture.call_args.kwargs["heartbeat"], heartbeat)
-            self.assertEqual(capture.call_args.args[0][0], "ffprobe")
+            self.assertEqual(capture.call_args_list[0].kwargs["heartbeat"], heartbeat)
+            self.assertEqual(capture.call_args_list[0].args[0][0], "ffprobe")
+            self.assertEqual(capture.call_args_list[1].args[0][0], "ffmpeg")
 
     def test_rejects_missing_or_extra_mp4_count(self):
         with tempfile.TemporaryDirectory() as tmp:
