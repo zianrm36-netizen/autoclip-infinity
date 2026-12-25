@@ -441,7 +441,7 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "INPUT", "HASIL", "ACTIONS", "DRIVE ↻", "AUDIT RENDER"):
+        for label in ("KODE", "LOGIN", "RENDER", "AUDIT RENDER", "STATUS", "PROJECT", "INPUT", "HASIL", "ACTIONS", "DRIVE ↻"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
