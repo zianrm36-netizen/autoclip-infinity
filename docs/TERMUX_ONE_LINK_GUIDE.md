@@ -17,7 +17,8 @@ Installer akan:
 - Meminta login GitHub melalui browser hanya jika belum ada sesi login yang valid.
 - Memverifikasi login dan menyimpan sesi melalui GitHub CLI.
 - Memasang perintah `workspace`.
-- Mendaftarkan AUTOCLIP INFINITY sebagai project pertama.\n- Memasang panel AUTOCLIP secara terpisah di folder module miliknya.
+- Mendaftarkan AUTOCLIP INFINITY sebagai project pertama.
+- Memasang panel AUTOCLIP secara terpisah di folder module miliknya.
 
 Jangan pernah mengirim token, password, atau kode autentikasi kepada siapa pun.
 
