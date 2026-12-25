@@ -82,6 +82,10 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
         self.assertIn("def open_actions()", panel)
         self.assertIn("def start_drive_inventory()", panel)
         self.assertNotIn("status.settext(refresh_drive_inventory()", panel)
+        self.assertIn("action_lock = threading.Lock()", panel)
+        self.assertIn("threading.Thread(target=worker, daemon=True).start()", panel)
+        self.assertIn("lambda: refresh_drive_inventory()[:12000]", panel)
+        self.assertIn("Menjalankan pemeriksaan Drive dan menunggu hasil...", panel)
     def test_drive_preflight_is_staging_only_and_read_only(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "drive-source-preflight.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
