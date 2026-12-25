@@ -239,7 +239,7 @@ def format_system_status(github_authenticated: bool, runs: object, drive_invento
     lines = ["STATUS SISTEM — READ ONLY", ""]
     lines.append("GitHub CLI: TERHUBUNG" if github_authenticated else "GitHub CLI: TIDAK TERHUBUNG")
     if not github_authenticated:
-        lines.append("Periksa sesi dengan tombol LOGIN.")
+        lines.append("Periksa sesi GitHub melalui STATUS; login ulang hanya jika autentikasi kedaluwarsa.")
     if isinstance(runs, list) and runs:
         lines.append("")
         lines.append("GITHUB ACTIONS — 5 run terbaru")
@@ -399,35 +399,25 @@ def login_status() -> str:
 
 def run_cli() -> None:
     print("\n=== AUTOCLIP INFINITY ===")
-    print("1. KODE — buka repository")
-    print("2. LOGIN — periksa sesi GitHub (tanpa login ulang)")
-    print("3. RENDER — tetap nonaktif; audit kesiapan read-only")
-    print("4. STATUS — ringkasan GitHub, Actions, dan Drive")
-    print("10. AUDIT RENDER — periksa kesiapan tanpa memproses video")
-    print("5. PROJECT — buka repository")
-    print("6. HASIL — lihat daftar file OUTPUT dari inventaris terakhir")
-    print("7. ACTIONS — buka daftar workflow GitHub")
-    print("8. DRIVE — refresh daftar file INPUT dan OUTPUT (read-only)")
-    print("9. INPUT — lihat daftar video sumber dari inventaris terakhir")
-    choice = input("\nPilih: ").strip()
-    if choice in {"1", "5"}:
+    print("1. PROJECT — buka repository AUTOCLIP")
+    print("2. DRIVE ↻ — refresh dan tampilkan INPUT + OUTPUT")
+    print("3. STATUS — ringkasan login, Actions, dan Drive")
+    print("4. ACTIONS — buka riwayat workflow")
+    print("5. AUDIT RENDER — pemeriksaan keamanan read-only")
+    print("6. RENDER — belum diaktifkan")
+    choice = input("\\nPilih: ").strip()
+    if choice == "1":
         print(open_repo())
     elif choice == "2":
-        print(login_status())
+        print(refresh_drive_inventory())
     elif choice == "3":
-        print("Render belum diaktifkan. Perlu pemilihan file yang tepat dan persetujuan processing + upload secara terpisah.")
-    elif choice == "4":
         print(system_status())
-    elif choice == "10":
+    elif choice == "4":
+        print(open_actions())
+    elif choice == "5":
         print(render_readiness_audit())
     elif choice == "6":
-        print(show_output_files())
-    elif choice == "7":
-        print(open_actions())
-    elif choice == "8":
-        print(refresh_drive_inventory())
-    elif choice == "9":
-        print(show_input_files())
+        print("Render belum diaktifkan. Pemilihan file dan persetujuan processing + upload tetap wajib.")
 
 
 def run_gui() -> None:
@@ -441,7 +431,7 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("KODE", "LOGIN", "RENDER", "AUDIT RENDER", "STATUS", "PROJECT", "INPUT", "HASIL", "ACTIONS", "DRIVE ↻"):
+        for label in ("PROJECT", "DRIVE ↻", "STATUS", "ACTIONS", "AUDIT RENDER", "RENDER"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
@@ -495,10 +485,8 @@ def run_gui() -> None:
                 )
                 if selected is None:
                     continue
-                if selected in {"KODE", "PROJECT"}:
+                if selected == "PROJECT":
                     run_with_loading("Membuka repository...", open_repo)
-                elif selected == "LOGIN":
-                    run_with_loading("Memeriksa sesi GitHub...", login_status)
                 elif selected == "RENDER":
                     status.settext(
                         "Render belum diaktifkan. Panel harus meminta file sumber "
@@ -508,10 +496,6 @@ def run_gui() -> None:
                     run_with_loading("Memeriksa kontrak keamanan render...", lambda: render_readiness_audit()[:7000])
                 elif selected == "STATUS":
                     run_with_loading("Memeriksa GitHub, Actions, dan Drive...", lambda: system_status()[:5000])
-                elif selected == "INPUT":
-                    status.settext(show_input_files()[:12000])
-                elif selected == "HASIL":
-                    status.settext(show_output_files()[:12000])
                 elif selected == "ACTIONS":
                     run_with_loading("Membuka GitHub Actions...", open_actions)
                 elif selected == "DRIVE ↻":
