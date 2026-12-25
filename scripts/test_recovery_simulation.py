@@ -49,10 +49,10 @@ class EndToEndRecoverySimulationTests(unittest.TestCase):
             def fake_transcribe(audio_path, srt_path, txt_path, language, heartbeat=None):
                 transcription_calls.append(language)
                 srt_path.write_text(
-                    "1\\n00:00:00,000 --> 00:00:01,000\\nfixture transcript\\n",
+                    "1\n00:00:00,000 --> 00:00:01,000\nfixture transcript\n",
                     encoding="utf-8",
                 )
-                txt_path.write_text("fixture transcript\\n", encoding="utf-8")
+                txt_path.write_text("fixture transcript\n", encoding="utf-8")
                 return {
                     "model": "large-v3-turbo",
                     "language": language,
@@ -112,8 +112,10 @@ class EndToEndRecoverySimulationTests(unittest.TestCase):
                     entered.append(item)
                     item.start()
 
-                with patch("scripts.cloud_runner.CHECKPOINTS", first_checkpoints), \\
-                     patch("scripts.cloud_runner.CHECKPOINT_RESTORE", restore_dir):
+                with (
+                    patch("scripts.cloud_runner.CHECKPOINTS", first_checkpoints),
+                    patch("scripts.cloud_runner.CHECKPOINT_RESTORE", restore_dir),
+                ):
                     with self.assertRaisesRegex(
                         TimeoutError, "simulated interruption after transcription checkpoint"
                     ):
@@ -124,8 +126,10 @@ class EndToEndRecoverySimulationTests(unittest.TestCase):
                     "the first attempt must persist a complete transcription checkpoint",
                 )
 
-                with patch("scripts.cloud_runner.CHECKPOINTS", second_checkpoints), \\
-                     patch("scripts.cloud_runner.CHECKPOINT_RESTORE", first_checkpoints):
+                with (
+                    patch("scripts.cloud_runner.CHECKPOINTS", second_checkpoints),
+                    patch("scripts.cloud_runner.CHECKPOINT_RESTORE", first_checkpoints),
+                ):
                     result = process(task, heartbeat)
 
                 self.assertEqual(result["pipeline_status"], "completed")
