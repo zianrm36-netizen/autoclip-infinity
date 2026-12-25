@@ -7,7 +7,7 @@ readonly HUB_SCRIPT="$HUB_DIR/workspace_hub.py"
 readonly AUTOCLIP_DIR="$HUB_DIR/projects/autoclip"
 readonly AUTOCLIP_PANEL="$AUTOCLIP_DIR/main.py"
 readonly INSTALL_PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin/workspace"
-readonly HUB_SOURCE_COMMIT="c4002c01440b0359cbb86bd0e8db8aa2323d7940"
+readonly HUB_SOURCE_COMMIT="5754e4876b6e86785b71d35b5116aa315d1b849f"
 
 fail() {
   printf 'Workspace Hub installer: %s\n' "$*" >&2
@@ -28,6 +28,7 @@ pkg install -y gh git openssh python python-pip curl termux-api
 
 command -v gh >/dev/null 2>&1 || fail "GitHub CLI gagal dipasang."
 command -v python >/dev/null 2>&1 || fail "Python gagal dipasang."
+printf "Python aktif setelah update Termux: %s\n" "$(python --version 2>&1)"
 
 printf '\n[3/5] Memastikan login GitHub (hanya saat setup)...\n'
 if ! gh auth status --hostname github.com >/dev/null 2>&1; then
@@ -58,7 +59,9 @@ fi
 
 curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/termux/workspace_hub.py" -o "$HUB_SCRIPT"
 curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/termux/projects/autoclip/main.py" -o "$AUTOCLIP_PANEL"
+printf '{"source_commit":"%s","installed_at":"%s"}\n' "$HUB_SOURCE_COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$AUTOCLIP_DIR/version.json"
 python -m py_compile "$HUB_SCRIPT" "$AUTOCLIP_PANEL"
+printf "Versi AUTOCLIP terpasang: %s\n" "${HUB_SOURCE_COMMIT:0:12}"
 
 cat > "$INSTALL_PATH" <<'WORKSPACE_EOF'
 #!/data/data/com.termux/files/usr/bin/bash
