@@ -390,7 +390,7 @@ def render_readiness_audit() -> str:
 
 
 def format_render_audit_summary(report: str) -> str:
-    """Turn the detailed read-only audit into a compact phone-friendly summary."""
+    """Show the four promised audit sections in a compact phone-friendly view."""
     lines = report.splitlines()
     passed = [line[2:].strip() for line in lines if line.startswith("✓ ")]
     failed = [line[2:].strip() for line in lines if line.startswith("✗ ")]
@@ -405,33 +405,50 @@ def format_render_audit_summary(report: str) -> str:
             if line.startswith("• "):
                 blockers.append(line[2:].strip())
 
+    if "HASIL: BELUM SIAP UNTUK AKTIVASI" in report:
+        security_status = "BELUM SIAP — RENDER tetap terkunci."
+    elif "HASIL: KONTRAK KEAMANAN LOLOS" in report:
+        security_status = "LOLOS PEMERIKSAAN STATIS — bukan izin menjalankan RENDER."
+    else:
+        security_status = "BELUM DAPAT DIPASTIKAN — audit tidak lengkap."
+
+    if blockers:
+        next_step = blockers[0]
+        if len(blockers) > 1:
+            next_step += f" (+{len(blockers) - 1} penghambat lainnya)"
+    elif failed:
+        next_step = failed[0]
+    elif "HASIL: KONTRAK KEAMANAN LOLOS" in report:
+        next_step = "Pilih file sumber dan minta persetujuan processing serta upload secara terpisah."
+    else:
+        next_step = "Muat inventaris Drive lalu jalankan audit kembali."
+
     summary = [
         "AUDIT RENDER",
         "",
-        f"✓ Lolos: {len(passed)} pemeriksaan",
-        f"✗ Perlu perhatian: {len(failed)} pemeriksaan",
+        f"✅ Pemeriksaan yang lolos: {len(passed)}",
     ]
+    if passed:
+        summary.extend(f"   • {item}" for item in passed[:4])
+        if len(passed) > 4:
+            summary.append(f"   • dan {len(passed) - 4} pemeriksaan lainnya")
+    summary.extend([
+        "",
+        f"❌ Pemeriksaan yang gagal: {len(failed)}",
+    ])
     if failed:
-        summary.extend(["", "YANG PERLU DIPERIKSA:"])
-        summary.extend(f"• {item}" for item in failed[:3])
-        if len(failed) > 3:
-            summary.append(f"• ...dan {len(failed) - 3} pemeriksaan lainnya.")
-    if blockers:
-        summary.extend(["", "PENGHAMBAT UTAMA:"])
-        summary.extend(f"• {item}" for item in blockers[:3])
-        if len(blockers) > 3:
-            summary.append(f"• ...dan {len(blockers) - 3} penghambat lainnya.")
-
-    if "HASIL: BELUM SIAP UNTUK AKTIVASI" in report:
-        summary.extend(["", "STATUS: BELUM SIAP"])
-    elif "HASIL: KONTRAK KEAMANAN LOLOS" in report:
-        summary.extend(["", "STATUS: PEMERIKSAAN STATIS LOLOS"])
-        summary.append("Ini bukan persetujuan untuk menjalankan render.")
-    else:
-        summary.extend(["", "STATUS: HASIL AUDIT TIDAK LENGKAP"])
-    summary.extend(["", "Mode read-only. Tidak ada render atau upload dijalankan."])
-    return "\n".join(summary)
-
+        summary.extend(f"   • {item}" for item in failed[:4])
+        if len(failed) > 4:
+            summary.append(f"   • dan {len(failed) - 4} pemeriksaan lainnya")
+    summary.extend([
+        "",
+        f"🔒 Status keamanan RENDER: {security_status}",
+        "",
+        f"📌 Langkah berikutnya: {next_step}",
+        "",
+        "Mode read-only. Tidak ada render atau upload dijalankan.",
+    ])
+    return "\\n".join(summary)
 
 
 def login_status() -> str:
