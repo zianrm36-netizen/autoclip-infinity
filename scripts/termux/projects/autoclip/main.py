@@ -430,7 +430,7 @@ def format_render_audit_summary(report: str) -> str:
     else:
         summary.extend(["", "STATUS: HASIL AUDIT TIDAK LENGKAP"])
     summary.extend(["", "Mode read-only. Tidak ada render atau upload dijalankan."])
-    return "\\n".join(summary)
+    return "\n".join(summary)
 
 
 
