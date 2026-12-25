@@ -11,6 +11,7 @@
 - The importer requires three independent confirmations: download/import, rights/permission attestation, and Google Drive INPUT upload. It rejects unsupported URL hosts, playlists, live/upcoming streams, durations outside 30–120 minutes, files above 8 GiB, and exact filename collisions. It never starts the clipping pipeline.
 - Uses the existing `RCLONE_CONFIG_CONTENT` secret; no secrets or permissions were changed.
 - **Not yet verified:** Actionlint/Zizmor/CI on this feature branch; no real YouTube URL was inspected or downloaded; no Google Drive access or upload was performed; no clipping pipeline was dispatched.
+- **GitHub dispatch constraint:** `workflow_dispatch` only receives events when the workflow file exists on the repository's default branch. This PR targets staging only, so the importer is not manually dispatchable while it exists only on this feature branch. Do not merge it into `main` just to expose the Run workflow button; an explicitly approved staging-safe activation design is still needed.
 - This work is a draft for review only. Do not merge to staging or production until checks and review pass. Production readiness is NOT CLAIMED.
 
 > Older status snapshots below are historical records and may describe earlier branch heads or integration state.
