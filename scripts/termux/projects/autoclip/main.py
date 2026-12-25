@@ -336,7 +336,7 @@ def render_readiness_audit() -> str:
         ], timeout=20).stdout
         required = {
             "manual workflow trigger": "workflow_dispatch:",
-            "staging-only guard": "cloud-agent-integration-staging",
+            "staging-only guard": "github.ref == 'refs/heads/cloud-agent-integration-staging'",
             "processing approval gate": "inputs.confirm_processing == true",
             "separate upload approval": "confirm_drive_upload:",
             "upload approval condition": "if: inputs.confirm_drive_upload == true",
