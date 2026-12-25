@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """AUTOCLIP INFINITY's dedicated Termux:GUI project interface.
 
-This is a project-owned screen, separate from the Workspace Hub launcher.
-Operational actions remain read-only/informational until their guarded
-GitHub Actions workflows are explicitly wired and tested.
+GitHub Actions navigation and status are read-only in this phase.
+Processing and Drive writes remain unavailable from this panel.
 """
 from __future__ import annotations
 
 import subprocess
 
 REPO = "zianrm36-netizen/autoclip-infinity"
+ACTIONS_URL = f"https://github.com/{REPO}/actions"
 
 
 def read_only_status() -> str:
@@ -29,15 +29,33 @@ def read_only_status() -> str:
         return "Permintaan status GitHub Actions timeout. Coba lagi nanti."
 
 
-def open_repo() -> str:
+def open_url(url: str, fallback: str) -> str:
     try:
         subprocess.Popen(
-            ["termux-open-url", f"https://github.com/{REPO}"],
+            ["termux-open-url", url],
             start_new_session=True,
         )
-        return "Repository AUTOCLIP INFINITY dibuka."
+        return fallback
     except (FileNotFoundError, OSError):
-        return f"Repository: https://github.com/{REPO}"
+        return url
+
+
+def open_repo() -> str:
+    return open_url(f"https://github.com/{REPO}", "Repository AUTOCLIP INFINITY dibuka.")
+
+
+def open_actions() -> str:
+    return open_url(ACTIONS_URL, "GitHub Actions dibuka. Dari sini lu bisa melihat workflow dan riwayat run.")
+
+
+def login_status() -> str:
+    try:
+        result = subprocess.run(
+            ["gh", "auth", "status"], capture_output=True, text=True, timeout=15,
+        )
+        return (result.stdout or result.stderr).strip()[:1200]
+    except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
+        return f"Gagal memeriksa sesi GitHub: {exc}"
 
 
 def run_cli() -> None:
@@ -48,18 +66,20 @@ def run_cli() -> None:
     print("4. STATUS — baca status GitHub Actions")
     print("5. PROJECT — buka repository")
     print("6. HASIL — akses output belum dikonfigurasi")
+    print("7. ACTIONS — buka daftar workflow GitHub")
     choice = input("\nPilih: ").strip()
     if choice in {"1", "5"}:
         print(open_repo())
     elif choice == "2":
-        result = subprocess.run(["gh", "auth", "status"], capture_output=True, text=True)
-        print(result.stdout or result.stderr)
+        print(login_status())
     elif choice == "3":
-        print("Render belum diaktifkan dari panel. Perlu pemilihan file dan persetujuan processing + upload terpisah.")
+        print("Render belum diaktifkan. Perlu pemilihan file yang tepat dan persetujuan processing + upload secara terpisah.")
     elif choice == "4":
         print(read_only_status())
     elif choice == "6":
         print("Lokasi output Google Drive belum dikonfigurasi di panel.")
+    elif choice == "7":
+        print(open_actions())
 
 
 def run_gui() -> None:
@@ -73,13 +93,13 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "HASIL"):
+        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "HASIL", "ACTIONS"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
         status = tg.TextView(
             activity,
-            "Pilih menu. Render dan upload belum dijalankan dari panel ini.",
+            "Pilih menu. Actions hanya membuka GitHub; render dan upload belum diaktifkan.",
             root,
         )
 
@@ -95,11 +115,7 @@ def run_gui() -> None:
                 if selected in {"KODE", "PROJECT"}:
                     status.settext(open_repo())
                 elif selected == "LOGIN":
-                    result = subprocess.run(
-                        ["gh", "auth", "status"],
-                        capture_output=True, text=True,
-                    )
-                    status.settext((result.stdout or result.stderr).strip()[:1200])
+                    status.settext(login_status())
                 elif selected == "RENDER":
                     status.settext(
                         "Render belum diaktifkan. Panel harus meminta file sumber "
@@ -112,6 +128,8 @@ def run_gui() -> None:
                         "Akses output Google Drive belum dikonfigurasi. "
                         "Belum ada file yang diunggah atau diubah."
                     )
+                elif selected == "ACTIONS":
+                    status.settext(open_actions())
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
                 break
 
