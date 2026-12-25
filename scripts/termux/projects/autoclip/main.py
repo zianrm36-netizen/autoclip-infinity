@@ -104,6 +104,41 @@ def format_drive_inventory(data: object) -> str:
     return "\n".join(lines)
 
 
+DRIVE_INVENTORY: dict | None = None
+
+
+def format_drive_folder(data: object, folder: str) -> str:
+    """Render one cached Drive folder without starting another workflow."""
+    if folder not in {"INPUT", "OUTPUT"}:
+        return "Folder Drive tidak dikenal."
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        return "Belum ada inventaris Drive. Tekan DRIVE ↻ untuk memuat daftar terbaru."
+    folders = data.get("folders")
+    record = folders.get(folder) if isinstance(folders, dict) else None
+    if not isinstance(record, dict) or not isinstance(record.get("files"), list):
+        return f"Data folder {folder} tidak tersedia. Tekan DRIVE ↻ untuk memeriksa ulang."
+    files = record["files"]
+    lines = [f"GOOGLE DRIVE — {folder}", f"Diperiksa: {data.get('checked_at', 'waktu tidak tersedia')}", f"{len(files)} file"]
+    for item in files[:50]:
+        if isinstance(item, dict):
+            name = item.get("path") or item.get("name") or "(nama tidak tersedia)"
+            lines.append(f"• {name}  ({_format_size(item.get('size_bytes'))})")
+    if len(files) > 50:
+        lines.append(f"... dan {len(files) - 50} file lainnya.")
+    if not files:
+        lines.append("Folder kosong.")
+    lines.extend(["", "Mode read-only — tidak ada file yang diubah."])
+    return "\\n".join(lines)
+
+
+def show_input_files() -> str:
+    return format_drive_folder(DRIVE_INVENTORY, "INPUT")
+
+
+def show_output_files() -> str:
+    return format_drive_folder(DRIVE_INVENTORY, "OUTPUT")
+
+
 DRIVE_REQUESTED_AT: datetime | None = None
 
 
@@ -170,6 +205,7 @@ def check_drive_inventory() -> str:
             except (OSError, json.JSONDecodeError):
                 DRIVE_REQUESTED_AT = None
                 return "Artifact inventaris Drive rusak atau tidak dapat dibaca."
+            DRIVE_INVENTORY = data
             DRIVE_REQUESTED_AT = None
             return format_drive_inventory(data)
     except FileNotFoundError:
@@ -215,6 +251,8 @@ def run_cli() -> None:
     print("6. HASIL — akses output belum dikonfigurasi")
     print("7. ACTIONS — buka daftar workflow GitHub")
     print("8. DRIVE — refresh daftar file INPUT dan OUTPUT (read-only)")
+    print("9. INPUT — lihat daftar video sumber dari inventaris terakhir")
+    print("10. HASIL — lihat daftar file OUTPUT dari inventaris terakhir")
     choice = input("\nPilih: ").strip()
     if choice in {"1", "5"}:
         print(open_repo())
@@ -230,6 +268,10 @@ def run_cli() -> None:
         print(open_actions())
     elif choice == "8":
         print(refresh_drive_inventory())
+    elif choice == "9":
+        print(show_input_files())
+    elif choice == "10":
+        print(show_output_files())
 
 
 def run_gui() -> None:
@@ -243,7 +285,7 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "HASIL", "ACTIONS", "DRIVE ↻"):
+        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "INPUT", "HASIL", "ACTIONS", "DRIVE ↻"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
@@ -273,11 +315,10 @@ def run_gui() -> None:
                     )
                 elif selected == "STATUS":
                     status.settext(read_only_status()[:1800])
+                elif selected == "INPUT":
+                    status.settext(show_input_files()[:12000])
                 elif selected == "HASIL":
-                    status.settext(
-                        "Daftar hasil tersedia melalui DRIVE ↻ > OUTPUT. "
-                        "Belum ada file yang diunggah atau diubah."
-                    )
+                    status.settext(show_output_files()[:12000])
                 elif selected == "ACTIONS":
                     status.settext(open_actions())
                 elif selected == "DRIVE ↻":
