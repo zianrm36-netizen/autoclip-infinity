@@ -16,6 +16,7 @@ on:
       - "scripts/test_source_preflight.py"
       - "scripts/transcription_checkpoint.py"
       - "scripts/test_transcription_checkpoint.py"
+      - "scripts/test_recovery_simulation.py"
       - "scripts/autoclip_cli.py"
       - "scripts/test_autoclip_cli.py"
       - "scripts/configure_rclone_from_secrets.py"
@@ -42,6 +43,7 @@ on:
       - "scripts/test_source_preflight.py"
       - "scripts/transcription_checkpoint.py"
       - "scripts/test_transcription_checkpoint.py"
+      - "scripts/test_recovery_simulation.py"
       - "scripts/autoclip_cli.py"
       - "scripts/test_autoclip_cli.py"
       - "requirements.txt"
@@ -99,6 +101,9 @@ jobs:
 
       - name: Test shared source preflight
         run: python -m unittest scripts.test_source_preflight -v
+
+      - name: Test end-to-end recovery simulation
+        run: python -m unittest scripts.test_recovery_simulation -v
 
       - name: Test automatic Google Drive OAuth bootstrap
         run: python -m unittest scripts.test_configure_rclone_from_secrets -v
