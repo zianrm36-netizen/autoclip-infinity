@@ -186,12 +186,12 @@ jobs:
           print(f"Drive INPUT upload verified: {data.get('Name')} ({data.get('Size')} bytes)")
           PY
           {
-            printf '%s\\n' "## YouTube URL import completed"
-            printf '%s\\n' ""
-            printf '%s\\n' "- Import ID: $IMPORT_ID"
-            printf '%s\\n' "- Drive destination: `gdrive:INPUT/$VIDEO_NAME`"
-            printf '%s\\n' "- File size: $VIDEO_SIZE bytes"
-            printf '%s\\n' "- Source: YouTube URL supplied at dispatch"
-            printf '%s\\n' ""
-            printf '%s\\n' "The full clipping pipeline was **not** started."
+            printf '%s\n' "## YouTube URL import completed"
+            printf '%s\n' ""
+            printf '%s\n' "- Import ID: $IMPORT_ID"
+            printf '%s\n' "- Drive destination: gdrive:INPUT/$VIDEO_NAME"
+            printf '%s\n' "- File size: $VIDEO_SIZE bytes"
+            printf '%s\n' "- Source: YouTube URL supplied at dispatch"
+            printf '%s\n' ""
+            printf '%s\n' "The full clipping pipeline was **not** started."
           } >> "$GITHUB_STEP_SUMMARY"
