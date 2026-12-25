@@ -61,7 +61,6 @@ HARP_RULES = {
             "karena itu",
             "gara-gara",
             "penyebabnya",
-            "kita lihat",
         ],
         "keywords": [
             "rusak", "retak", "patah", "baret",

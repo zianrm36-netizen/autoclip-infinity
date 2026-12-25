@@ -3,9 +3,10 @@
 Automated video clipping pipeline — cloud-operated, free-AI only. Termux is optional remote-terminal tooling, not a video-processing runtime.
 
 **Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
-**Current staging status (2026-12-25):** PRs [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34), [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43), [#64](https://github.com/zianrm36-netizen/autoclip-infinity/pull/64), [#66](https://github.com/zianrm36-netizen/autoclip-infinity/pull/66), [#67](https://github.com/zianrm36-netizen/autoclip-infinity/pull/67), and [#69](https://github.com/zianrm36-netizen/autoclip-infinity/pull/69) are merged into `cloud-agent-integration-staging`. PR #69 makes Drive Source Preflight manual-only/read-only and requires explicit filename selection and download confirmation for Drive Test.
-**Latest merged commit:** `aa00e050a391288718ea68c8bb1a23f3ec3e9c94`.
-**Post-merge validation on that exact commit:** Workflow Quality and Security Audit [run #51738672873](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51738672873) passed both Actionlint and Zizmor.
+**Operating architecture (2026-12-26):** GitHub Codespaces is the project control/development gateway; GitHub Actions is the cloud execution engine for video processing; Google Drive remains the INPUT/OUTPUT store. Termux is optional SSH remote control only. Video processing does not run on the phone or inside Codespaces.
+**Latest verified staging baseline:** `bf09f3964d9a381578ace92fa704127911ce1b9e`. Bridge Tests [run #51804554373](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51804554373), Cloud Runner [run #51804554388](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51804554388), and Pipeline Tests [run #51804554375](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51804554375) passed on that staging commit.
+**Current staging proposal (not merged):** PR [#77](https://github.com/zianrm36-netizen/autoclip-infinity/pull/77) adds HARP false-positive regression coverage, clearer AI-verification semantics, and source provenance metadata. On final PR head `7e6f1d574387d0037de6501cc64f7738e6e091b9`, Pipeline Tests [run #51822054095](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51822054095) passed all steps, including AI Router, HARP, pipeline/verifier/renderer, Cloud Runner/QC, and optional CLI tests. Workflow Quality/Security [run #51822054073](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51822054073) passed Actionlint and Zizmor. Earlier cancelled runs are superseded by these successful checks.
+**Deferred architecture:** the web dashboard and Cloudflare Worker/D1/Access path are not part of the active operating model. Existing draft PRs remain parked unless separately re-scoped and approved.
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
@@ -16,7 +17,7 @@ Historical test counts and earlier staging-only CI results are not proof of read
 
 ## What It Does
 
-Upload a source video to Google Drive `INPUT`, then start the cloud workflow from GitHub Actions (or use the optional CLI from any supported computer). GitHub Actions runs the full pipeline and stores approved results in Google Drive.
+Use GitHub Codespaces as the control/development gateway for repository work. GitHub Actions runs the actual video pipeline on cloud runners; Codespaces is not the video-processing runtime. Source media stays in the dedicated Google Drive `INPUT` folder, and approved outputs go to `OUTPUT`. Termux is an optional SSH remote into an existing Codespace, not a processing engine.
 
 Pipeline stages (all in cloud):
 1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
@@ -34,7 +35,7 @@ Pipeline stages (all in cloud):
 5. Enable `confirm_drive_upload` only if you also approve writing the generated output to `AUTOCLIP_INFINITY/OUTPUT/{job_id}/`.
 6. Start the workflow and follow its run logs. Results are also preserved as a GitHub Actions artifact.
 
-The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the source exists, refuses an existing output job directory, and checks available Drive space before upload.
+The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the exact source exists, refuses an existing output job directory, and checks available Drive space before upload. A Codespace may be used to manage/develop the repository, but the workflow itself executes on GitHub Actions runners.
 
 ### Optional Termux remote terminal
 
@@ -47,8 +48,9 @@ See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). The pinned insta
 ## Prerequisites
 
 **Cloud (GitHub Actions):**
-- Repository secrets: `RCLONE_CONFIG_CONTENT` for Google Drive access.
-- `GROQ_API_KEY`, `GEMINI_API_KEY`, and `OPENROUTER_API_KEY` are optional AI verification providers; the pipeline can fall back to heuristic-only mode if unavailable.
+- The main `cloud-full-pipeline.yml` and read-only `drive-source-preflight.yml` workflows use three split Google Drive secrets: `RCLONE_REFRESH_TOKEN`, `RCLONE_CONFIG_ID`, and `RCLONE_CONFIG_SECRET`. The bootstrap script builds the `gdrive:` remote and hard-locks it to the dedicated `AUTOCLIP_INFINITY` root folder. Do not substitute `RCLONE_CONFIG_CONTENT` for these two workflows.
+- The separate `cloud-drive-test.yml` workflow still reads `RCLONE_CONFIG_CONTENT`; it is an optional Drive test path, not the credential interface for the main full pipeline.
+- `GROQ_API_KEY`, `GEMINI_API_KEY`, and `OPENROUTER_API_KEY` enable AI verification. Without an available verifier, the pipeline fails closed: candidates are not treated as AI-verified and are not rendered into clips. Configure at least one supported free provider to produce verified clips.
 - Access to the repository's Actions tab and permission to run the workflow.
 
 **Source storage:**
@@ -57,19 +59,19 @@ See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). The pinned insta
 
 ## Architecture
 
-    +----------------------+     +----------------------+     +-----------------------+
-    |  GitHub Actions UI   | --> |  Google Drive        | --> |  GitHub Actions       |
-    |  Manual cloud trigger|     |  AUTOCLIP_INFINITY/  |     |  (cloud processing)   |
-    |  no phone agent      |     |  INPUT / OUTPUT      |     |  Whisper + HARP +     |
-    +----------------------+     +----------------------+     |  AI verify + ffmpeg   |
-                                                               +-----------------------+
-                                                                          |
-                                                                          v
-                                                               +-----------------------+
-                                                               |  Approved output      |
-                                                               |  Drive OUTPUT +       |
-                                                               |  Actions artifact     |
-                                                               +-----------------------+
+    +----------------------+      +----------------------+      +-----------------------+
+    |  Termux (optional)  | ---> |  GitHub Codespaces  | ---> |  GitHub repository    |
+    |  SSH remote only    |      |  control/dev gateway|      |  code + configuration |
+    +----------------------+      +----------------------+      +-----------------------+
+                                                                         |
+                                                                         | manual workflow
+                                                                         v
+    +----------------------+      +----------------------+      +-----------------------+
+    |  Google Drive        | <--> |  GitHub Actions      | ---> |  Actions artifacts    |
+    |  INPUT / OUTPUT      |      |  cloud compute       |      |  verified outputs     |
+    +----------------------+      |  Whisper + HARP +    |      +-----------------------+
+                                  |  AI verify + FFmpeg  |
+                                  +----------------------+
 
 ## Directory Structure
 
@@ -175,7 +177,7 @@ Full detail: [MASTER_PLAN.md](MASTER_PLAN.md)
 ## Known Gaps / Backlog (post-v1.0)
 
 - YouTube/TikTok URL support (yt-dlp) — deferred to v1.1
-- Cloud workflow real execution — needs GitHub Secrets (`RCLONE_CONFIG_CONTENT`; optional AI provider keys); run directly from GitHub Actions
+- Cloud workflow real execution — main pipeline requires `RCLONE_REFRESH_TOKEN`, `RCLONE_CONFIG_ID`, and `RCLONE_CONFIG_SECRET`; at least one free AI provider key is needed for AI-verified clip rendering
 - Subtitle burn-in — currently clips are raw ffmpeg cut (no burned-in subtitle). Legacy renderer had it, removed for v1.0 simplicity
 - Visual scene detector (scripts/harp/analyzer.py) — present in repo but not wired to pipeline (text-based v3.2 sufficient for v1.0)
 - Monitoring & alerting — GitHub Actions notifications / log aggregation deferred to v1.1
