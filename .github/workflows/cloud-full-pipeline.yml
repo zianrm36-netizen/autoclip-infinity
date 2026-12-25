@@ -115,17 +115,21 @@ jobs:
             exit 1
           fi
           mkdir -p input out/PIPELINE
+          DOWNLOAD_START=$SECONDS
           rclone copyto \
             "gdrive:INPUT/$VIDEO_FILE" \
             "input/$VIDEO_FILE"
+          echo "Download duration: $((SECONDS - DOWNLOAD_START)) seconds"
           echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
 
       - name: Extract audio
         run: |
           set -euo pipefail
+          EXTRACT_START=$SECONDS
           ffmpeg -y -i "$VIDEO_PATH" \
             -vn -ac 1 -ar 16000 \
             -c:a pcm_s16le input/audio.wav
+          echo "Audio extraction duration: $((SECONDS - EXTRACT_START)) seconds"
 
       - name: Transcribe with Whisper Large v3 Turbo
         env:
@@ -135,8 +139,11 @@ jobs:
           python - <<'PY'
           import os
           import json
+          import time
           from pathlib import Path
           from faster_whisper import WhisperModel
+
+          whisper_started = time.perf_counter()
 
           def stamp(seconds):
               ms = round(seconds * 1000)
@@ -179,10 +186,12 @@ jobs:
               "language": info.language,
               "language_probability": info.language_probability,
               "segment_count": len(segments),
+              "duration_seconds": round(time.perf_counter() - whisper_started, 3),
               "status": "success",
           }
           Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
           print(json.dumps(report, indent=2))
+          print(f"WHISPER_DURATION_SECONDS={report['duration_seconds']}")
           PY
 
       - name: Run full pipeline
