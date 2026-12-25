@@ -82,6 +82,21 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
         self.assertIn("def open_actions()", panel)
         self.assertNotIn("gh workflow run", panel)
 
+    def test_drive_preflight_is_staging_only_and_read_only(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "drive-source-preflight.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", workflow)
+        self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", workflow)
+        self.assertIn("rclone lsjson", workflow)
+        self.assertNotIn("rclone copy ", workflow)
+        self.assertNotIn("rclone delete", workflow)
+
+    def test_panel_drive_control_only_reads_history_and_opens_workflow(self):
+        panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("def read_only_drive_status()", panel)
+        self.assertIn("def open_drive_workflow()", panel)
+        self.assertIn('"run", "list"', panel)
+        self.assertNotIn("gh workflow run", panel)
+
     def test_save_projects_writes_valid_json(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
