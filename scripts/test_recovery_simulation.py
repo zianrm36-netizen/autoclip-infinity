@@ -182,10 +182,10 @@ class EndToEndRecoverySimulationTests(unittest.TestCase):
 
             def fake_transcribe(audio_path, srt_path, txt_path, language, heartbeat=None):
                 srt_path.write_text(
-                    "1\\n00:00:00,000 --> 00:00:01,000\\nfixture transcript\\n",
+                    "1\n00:00:00,000 --> 00:00:01,000\nfixture transcript\n",
                     encoding="utf-8",
                 )
-                txt_path.write_text("fixture transcript\\n", encoding="utf-8")
+                txt_path.write_text("fixture transcript\n", encoding="utf-8")
                 return {
                     "model": "large-v3-turbo",
                     "language": language,
@@ -250,6 +250,105 @@ class EndToEndRecoverySimulationTests(unittest.TestCase):
             "counts": {"clips_rendered": 1},
             "ai_verified": False,
         }, qc_failure=True)
+
+
+    def test_insufficient_local_disk_blocks_source_download(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            input_dir, output_dir = root / "input", root / "output"
+            input_dir.mkdir()
+            output_dir.mkdir()
+            task = {
+                "id": "task-local-capacity-001",
+                "payload": {"video": "fixture.mp4", "job_id": "local-capacity-001"},
+            }
+            capacity_error = RuntimeError("Insufficient local cloud-runner disk space")
+            with (
+                patch("scripts.cloud_runner.INPUT", input_dir),
+                patch("scripts.cloud_runner.OUTPUT", output_dir),
+                patch("scripts.cloud_runner.remote_output_exists", return_value=False),
+                patch("scripts.cloud_runner.ensure_local_space_for_source", side_effect=capacity_error) as capacity,
+                patch("scripts.cloud_runner.run_command") as download,
+                patch("scripts.cloud_runner.transcribe") as transcribe,
+                patch("scripts.cloud_runner.run_command_with_heartbeat") as upload,
+                patch("scripts.cloud_runner.ensure_drive_space") as drive_space,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Insufficient local cloud-runner disk space"):
+                    process(task, type("Heartbeat", (), {"check": lambda self: None})())
+                capacity.assert_called_once()
+                download.assert_not_called()
+                transcribe.assert_not_called()
+                drive_space.assert_not_called()
+                upload.assert_not_called()
+
+    def test_insufficient_drive_space_blocks_upload_and_manifest(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            input_dir, output_dir = root / "input", root / "output"
+            checkpoints, restore_dir = root / "checkpoints", root / "restore"
+            input_dir.mkdir()
+            output_dir.mkdir()
+            task = {
+                "id": "task-drive-capacity-001",
+                "payload": {
+                    "video": "fixture.mp4",
+                    "job_id": "drive-capacity-001",
+                    "language": "id",
+                    "max_clips": 1,
+                },
+            }
+
+            def fake_run_command(args, heartbeat=None, timeout=None):
+                if args[:2] == ["rclone", "copyto"]:
+                    Path(args[-1]).write_bytes(b"deterministic source fixture")
+
+            def fake_transcribe(audio_path, srt_path, txt_path, language, heartbeat=None):
+                srt_path.write_text(
+                    "1\\n00:00:00,000 --> 00:00:01,000\\nfixture transcript\\n",
+                    encoding="utf-8",
+                )
+                txt_path.write_text("fixture transcript\\n", encoding="utf-8")
+                return {
+                    "model": "large-v3-turbo", "language": language,
+                    "language_probability": 1.0, "segment_count": 1, "status": "success",
+                }
+
+            capacity_error = RuntimeError("Insufficient Google Drive space")
+            with (
+                patch("scripts.cloud_runner.INPUT", input_dir),
+                patch("scripts.cloud_runner.OUTPUT", output_dir),
+                patch("scripts.cloud_runner.WORK", root),
+                patch("scripts.cloud_runner.CHECKPOINTS", checkpoints),
+                patch("scripts.cloud_runner.CHECKPOINT_RESTORE", restore_dir),
+                patch("scripts.cloud_runner.ensure_local_space_for_source", return_value=(10**9, 32)),
+                patch("scripts.cloud_runner.probe_source_media", return_value={
+                    "status": "valid", "duration_seconds": 10.0,
+                    "width": 1920, "height": 1080,
+                    "video_codec": "h264", "audio_codec": "aac",
+                }),
+                patch("scripts.cloud_runner.remote_output_exists", return_value=False),
+                patch("scripts.cloud_runner.run_command", side_effect=fake_run_command),
+                patch("scripts.cloud_runner.transcribe", side_effect=fake_transcribe),
+                patch("scripts.cloud_runner.build_router", return_value=None),
+                patch("scripts.pipeline.full_pipeline.run_pipeline", return_value={
+                    "status": "completed",
+                    "counts": {"clips_rendered": 1},
+                    "ai_verified": False,
+                }),
+                patch("scripts.cloud_runner.verify_local_clips", return_value=["clip-001.mp4"]),
+                patch("scripts.cloud_runner.ensure_drive_space", side_effect=capacity_error) as drive_space,
+                patch("scripts.cloud_runner.run_command_with_heartbeat") as upload,
+                patch("scripts.cloud_runner.verify_drive_upload") as verify_upload,
+                patch("scripts.cloud_runner.build_success_manifest") as manifest,
+                patch("scripts.cloud_runner.publish_success_manifest") as publish_manifest,
+            ):
+                with self.assertRaisesRegex(RuntimeError, "Insufficient Google Drive space"):
+                    process(task, type("Heartbeat", (), {"check": lambda self: None})())
+                drive_space.assert_called_once()
+                upload.assert_not_called()
+                verify_upload.assert_not_called()
+                manifest.assert_not_called()
+                publish_manifest.assert_not_called()
 
 
 if __name__ == "__main__":
