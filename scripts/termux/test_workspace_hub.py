@@ -41,40 +41,14 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
                 projects = workspace_hub.load_projects()
                 self.assertEqual([p["id"] for p in projects], ["one"])
 
-    def test_github_login_gate_accepts_existing_session(self):
-        with patch.object(workspace_hub.shutil, "which", return_value="/usr/bin/gh"), patch.object(
-            workspace_hub.subprocess, "run"
-        ) as run:
-            run.return_value.returncode = 0
-            self.assertTrue(workspace_hub.require_github_login())
-            run.assert_called_once()
-
-    def test_github_login_gate_runs_browser_login_and_verifies(self):
-        with patch.object(workspace_hub.shutil, "which", return_value="/usr/bin/gh"), patch.object(
-            workspace_hub.subprocess, "run"
-        ) as run:
-            run.side_effect = [
-                type("Result", (), {"returncode": 1})(),
-                type("Result", (), {"returncode": 0})(),
-                type("Result", (), {"returncode": 0})(),
-            ]
-            self.assertTrue(workspace_hub.require_github_login())
-            self.assertEqual(run.call_count, 3)
-            self.assertIn("login", run.call_args_list[1].args[0])
-
-    def test_github_login_gate_blocks_when_gh_missing(self):
-        with patch.object(workspace_hub.shutil, "which", return_value=None):
-            self.assertFalse(workspace_hub.require_github_login())
-
-    def test_github_login_gate_blocks_when_browser_login_fails(self):
-        with patch.object(workspace_hub.shutil, "which", return_value="/usr/bin/gh"), patch.object(
-            workspace_hub.subprocess, "run"
-        ) as run:
-            run.side_effect = [
-                type("Result", (), {"returncode": 1})(),
-                type("Result", (), {"returncode": 1})(),
-            ]
-            self.assertFalse(workspace_hub.require_github_login())
+    def test_project_launch_does_not_trigger_github_login(self):
+        project = {"id": "demo", "name": "Demo", "launch": ["python", "-c", "pass"]}
+        with patch.object(workspace_hub.subprocess, "Popen") as popen, patch.object(
+            workspace_hub, "require_github_login", create=True
+        ) as obsolete_gate:
+            workspace_hub.launch_project(project)
+            popen.assert_called_once()
+            obsolete_gate.assert_not_called()
 
     def test_save_projects_writes_valid_json(self):
         with tempfile.TemporaryDirectory() as temp:
