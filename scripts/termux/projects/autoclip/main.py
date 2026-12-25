@@ -317,6 +317,77 @@ def system_status() -> str:
     return format_system_status(True, runs, DRIVE_INVENTORY)
 
 
+
+def render_readiness_audit() -> str:
+    """Read-only checklist for the guarded pipeline; never dispatches processing."""
+    lines = ["AUDIT RENDER — PEMERIKSAAN READ-ONLY", ""]
+    blockers: list[str] = []
+    try:
+        _gh(["auth", "status"], timeout=15)
+        lines.append("✓ Login GitHub aktif.")
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        lines.append("✗ Login GitHub belum dapat diverifikasi.")
+        blockers.append("Login GitHub belum terverifikasi.")
+
+    try:
+        workflow = _gh([
+            "workflow", "view", "cloud-full-pipeline.yml",
+            "--repo", REPO, "--yaml",
+        ], timeout=20).stdout
+        required = {
+            "manual workflow trigger": "workflow_dispatch:",
+            "staging-only guard": "cloud-agent-integration-staging",
+            "processing approval gate": "inputs.confirm_processing == true",
+            "separate upload approval": "confirm_drive_upload:",
+            "upload approval condition": "if: inputs.confirm_drive_upload == true",
+            "processing approval defaults off": "default: false",
+        }
+        missing = [label for label, token in required.items() if token not in workflow]
+        for label in required:
+            if label not in missing:
+                lines.append(f"✓ Workflow: {label}.")
+        for label in missing:
+            lines.append(f"✗ Workflow: {label} belum terverifikasi.")
+            blockers.append(f"Kontrak workflow tidak lengkap: {label}.")
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+        detail = getattr(exc, "stderr", "") or str(exc)
+        lines.append(f"✗ Konfigurasi workflow tidak dapat dibaca: {detail[:180]}")
+        blockers.append("Konfigurasi workflow tidak dapat diaudit.")
+
+    lines.append("")
+    if isinstance(DRIVE_INVENTORY, dict) and DRIVE_INVENTORY.get("schema_version") == 1:
+        folders = DRIVE_INVENTORY.get("folders", {})
+        input_record = folders.get("INPUT") if isinstance(folders, dict) else None
+        files = input_record.get("files") if isinstance(input_record, dict) else None
+        if isinstance(files, list):
+            lines.append(f"✓ Inventaris INPUT tersedia: {len(files)} file.")
+            if files:
+                lines.append("Sumber yang terdaftar:")
+                for item in files[:20]:
+                    if isinstance(item, dict):
+                        lines.append(f"• {item.get('path') or item.get('name') or '(nama tidak tersedia)'}")
+                lines.append("Pilih satu nama file secara eksplisit sebelum proses apa pun.")
+            else:
+                lines.append("✗ Folder INPUT kosong.")
+                blockers.append("Belum ada video sumber di INPUT.")
+        else:
+            lines.append("✗ Data folder INPUT tidak lengkap.")
+            blockers.append("Inventaris INPUT tidak lengkap.")
+    else:
+        lines.append("✗ Inventaris Drive belum dimuat di sesi panel ini.")
+        lines.append("Tekan DRIVE ↻ untuk pemeriksaan read-only.")
+        blockers.append("Inventaris Drive belum tersedia.")
+
+    lines.extend(["", "Tidak ada video yang diunduh atau diproses. Workflow tidak dijalankan."])
+    if blockers:
+        lines.extend(["", "HASIL: BELUM SIAP UNTUK AKTIVASI"])
+        lines.extend(f"• {item}" for item in blockers)
+    else:
+        lines.extend(["", "HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS."])
+        lines.append("Ini bukan persetujuan untuk menjalankan render; pemilihan file dan dua persetujuan tetap wajib.")
+    return "\n".join(lines)
+
+
 def login_status() -> str:
     try:
         result = _gh(["auth", "status"], timeout=15)
@@ -330,8 +401,9 @@ def run_cli() -> None:
     print("\n=== AUTOCLIP INFINITY ===")
     print("1. KODE — buka repository")
     print("2. LOGIN — periksa sesi GitHub (tanpa login ulang)")
-    print("3. RENDER — belum diaktifkan")
+    print("3. RENDER — tetap nonaktif; audit kesiapan read-only")
     print("4. STATUS — ringkasan GitHub, Actions, dan Drive")
+    print("10. AUDIT RENDER — periksa kesiapan tanpa memproses video")
     print("5. PROJECT — buka repository")
     print("6. HASIL — lihat daftar file OUTPUT dari inventaris terakhir")
     print("7. ACTIONS — buka daftar workflow GitHub")
@@ -346,6 +418,8 @@ def run_cli() -> None:
         print("Render belum diaktifkan. Perlu pemilihan file yang tepat dan persetujuan processing + upload secara terpisah.")
     elif choice == "4":
         print(system_status())
+    elif choice == "10":
+        print(render_readiness_audit())
     elif choice == "6":
         print(show_output_files())
     elif choice == "7":
@@ -367,7 +441,7 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "INPUT", "HASIL", "ACTIONS", "DRIVE ↻"):
+        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "INPUT", "HASIL", "ACTIONS", "DRIVE ↻", "AUDIT RENDER"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
@@ -430,6 +504,8 @@ def run_gui() -> None:
                         "Render belum diaktifkan. Panel harus meminta file sumber "
                         "yang tepat serta persetujuan processing dan upload secara terpisah."
                     )
+                elif selected == "AUDIT RENDER":
+                    run_with_loading("Memeriksa kontrak keamanan render...", lambda: render_readiness_audit()[:7000])
                 elif selected == "STATUS":
                     run_with_loading("Memeriksa GitHub, Actions, dan Drive...", lambda: system_status()[:5000])
                 elif selected == "INPUT":
