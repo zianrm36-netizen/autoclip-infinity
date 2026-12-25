@@ -4,8 +4,10 @@ set -euo pipefail
 readonly REPO="zianrm36-netizen/autoclip-infinity"
 readonly HUB_DIR="$HOME/.local/share/workspace-hub"
 readonly HUB_SCRIPT="$HUB_DIR/workspace_hub.py"
+readonly AUTOCLIP_DIR="$HUB_DIR/projects/autoclip"
+readonly AUTOCLIP_PANEL="$AUTOCLIP_DIR/main.py"
 readonly INSTALL_PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin/workspace"
-readonly HUB_SOURCE_COMMIT="0c86e2684a864a11c5d082418060ec18955a407e"
+readonly HUB_SOURCE_COMMIT="b9d1f5b8cd11b5af4a5df46f2b35192f940bf33f"
 
 fail() {
   printf 'Workspace Hub installer: %s\n' "$*" >&2
@@ -45,13 +47,14 @@ if ! python -c 'import termuxgui' >/dev/null 2>&1; then
 fi
 
 printf '\n[5/5] Memasang Workspace Hub...\n'
-mkdir -p "$HUB_DIR" "$PREFIX/bin"
+mkdir -p "$HUB_DIR" "$AUTOCLIP_DIR" "$PREFIX/bin"
 if [ -e "$INSTALL_PATH" ] && ! grep -q 'WORKSPACE_HUB_LAUNCHER' "$INSTALL_PATH"; then
   fail "$INSTALL_PATH sudah ada dan bukan launcher Workspace Hub. Tidak ditimpa."
 fi
 
 curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/termux/workspace_hub.py" -o "$HUB_SCRIPT"
-python -m py_compile "$HUB_SCRIPT"
+curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/termux/projects/autoclip/main.py" -o "$AUTOCLIP_PANEL"
+python -m py_compile "$HUB_SCRIPT" "$AUTOCLIP_PANEL"
 
 cat > "$INSTALL_PATH" <<'WORKSPACE_EOF'
 #!/data/data/com.termux/files/usr/bin/bash
@@ -60,10 +63,10 @@ set -euo pipefail
 exec python "$HOME/.local/share/workspace-hub/workspace_hub.py" "$@"
 WORKSPACE_EOF
 chmod 700 "$INSTALL_PATH"
-chmod 600 "$HUB_SCRIPT"
+chmod 600 "$HUB_SCRIPT" "$AUTOCLIP_PANEL"
 
 printf '\nSetup selesai! Jalankan satu perintah ini kapan pun:\n'
 printf '  workspace\n\n'
 printf 'Login GitHub tidak diminta lagi selama sesi gh tetap valid.\n'
 printf 'Jika Termux:GUI Android belum terpasang, menu terminal tetap tersedia; instal APK plugin secara manual untuk GUI.\n'
-printf 'AUTOCLIP INFINITY sudah menjadi project pertama di Workspace Hub.\n'
+printf 'AUTOCLIP INFINITY sudah menjadi project pertama dengan panel GUI terpisah.\n'
