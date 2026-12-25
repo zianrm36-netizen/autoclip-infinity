@@ -405,7 +405,7 @@ def run_cli() -> None:
     print("4. ACTIONS — buka riwayat workflow")
     print("5. AUDIT RENDER — pemeriksaan keamanan read-only")
     print("6. RENDER — belum diaktifkan")
-    choice = input("\\nPilih: ").strip()
+    choice = input("\nPilih: ").strip()
     if choice == "1":
         print(open_repo())
     elif choice == "2":
