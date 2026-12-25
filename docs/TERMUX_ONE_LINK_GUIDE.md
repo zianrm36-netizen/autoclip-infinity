@@ -1,6 +1,6 @@
 # WORKSPACE HUB — Panduan Instalasi Termux Satu Link
 
-Workspace Hub adalah satu pintu masuk untuk semua project di HP. Perintah hariannya hanya `workspace`. AUTOCLIP INFINITY sudah menjadi project pertama; project lain bisa ditambahkan kemudian.
+Workspace Hub adalah satu pintu masuk untuk semua project di HP. Perintah hariannya hanya `workspace`. Setiap project akan memiliki interface/panel sendiri. Untuk tahap ini, yang dipasang dan difokuskan adalah panel AUTOCLIP INFINITY.
 
 ## Instalasi pertama
 
@@ -9,7 +9,7 @@ Workspace Hub adalah satu pintu masuk untuk semua project di HP. Perintah harian
 3. Jalankan satu blok perintah berikut di Termux:
 
 ```bash
-pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/6c5806f4fd3127f8d5bb277b22bd7d74a75c5003/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
+pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/3b6a0ac42f2419d6e1a80ebd9626edb4ded3dab3/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
 ```
 
 Installer akan:
@@ -17,7 +17,7 @@ Installer akan:
 - Meminta login GitHub melalui browser hanya jika belum ada sesi login yang valid.
 - Memverifikasi login dan menyimpan sesi melalui GitHub CLI.
 - Memasang perintah `workspace`.
-- Mendaftarkan AUTOCLIP INFINITY sebagai project pertama.
+- Mendaftarkan AUTOCLIP INFINITY sebagai project pertama.\n- Memasang panel AUTOCLIP secara terpisah di folder module miliknya.
 
 Jangan pernah mengirim token, password, atau kode autentikasi kepada siapa pun.
 
@@ -29,7 +29,7 @@ Setelah instalasi selesai, cukup jalankan:
 workspace
 ```
 
-Workspace Hub menampilkan daftar project. Pilih AUTOCLIP INFINITY untuk membuka panelnya. Login GitHub tidak diminta setiap kali membuka Workspace Hub atau memilih project; autentikasi hanya diulang jika sesi GitHub dicabut atau tidak lagi valid.
+Workspace Hub menampilkan daftar project. Pilih AUTOCLIP INFINITY untuk membuka panel khusus AUTOCLIP. Interface project lain nantinya tidak akan dicampur ke panel ini. Login GitHub tidak diminta setiap kali membuka Workspace Hub atau memilih project; autentikasi hanya diulang jika sesi GitHub dicabut atau tidak lagi valid.
 
 ## Catatan penting
 
