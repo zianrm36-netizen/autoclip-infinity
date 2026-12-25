@@ -112,6 +112,57 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
         self.assertIn("def system_status()", panel)
         self.assertIn('lambda: system_status()[:5000]', panel)
 
+    def test_render_audit_is_read_only_and_keeps_render_disabled(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        workflow = """on:
+  workflow_dispatch:
+    inputs:
+      confirm_processing:
+        default: false
+      confirm_drive_upload:
+        default: false
+jobs:
+  full-pipeline:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true
+    steps:
+      - name: Upload
+        if: inputs.confirm_drive_upload == true
+"""
+        calls = []
+        def fake_gh(args, timeout=30):
+            calls.append(args)
+            if args[:2] == ["auth", "status"]:
+                return subprocess.CompletedProcess(args, 0, "", "")
+            if args[:2] == ["workflow", "view"]:
+                return subprocess.CompletedProcess(args, 0, workflow, "")
+            raise AssertionError(f"Unexpected command: {args}")
+        with patch.object(panel, "_gh", side_effect=fake_gh), patch.object(
+            panel, "DRIVE_INVENTORY", None
+        ):
+            rendered = panel.render_readiness_audit()
+        self.assertIn("manual workflow trigger", rendered)
+        self.assertIn("processing approval gate", rendered)
+        self.assertIn("separate upload approval", rendered)
+        self.assertIn("Belum siap untuk aktivasi", rendered)
+        self.assertIn("workflow tidak dijalankan", rendered.lower())
+        self.assertEqual(len(calls), 2)
+        self.assertFalse(any("workflow" in call and "run" in call for call in calls))
+
+    def test_render_audit_blocks_when_workflow_guard_is_missing(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        def fake_gh(args, timeout=30):
+            if args[:2] == ["auth", "status"]:
+                return subprocess.CompletedProcess(args, 0, "", "")
+            return subprocess.CompletedProcess(args, 0, "workflow_dispatch:\n", "")
+        with patch.object(panel, "_gh", side_effect=fake_gh), patch.object(
+            panel, "DRIVE_INVENTORY", None
+        ):
+            rendered = panel.render_readiness_audit()
+        self.assertIn("staging-only guard belum terverifikasi", rendered)
+        self.assertIn("BELUM SIAP UNTUK AKTIVASI", rendered)
+
     def test_full_pipeline_is_staging_only_and_requires_processing_consent(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "cloud-full-pipeline.yml").read_text(encoding="utf-8")
         self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", workflow)
