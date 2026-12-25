@@ -8,7 +8,6 @@ GitHub Actions workflows are explicitly wired and tested.
 from __future__ import annotations
 
 import subprocess
-import webbrowser
 
 REPO = "zianrm36-netizen/autoclip-infinity"
 
@@ -17,7 +16,7 @@ def read_only_status() -> str:
     try:
         result = subprocess.run(
             ["gh", "run", "list", "--repo", REPO, "--limit", "5",
-             "--json", "name,status,conclusion,headBranch,createdAt"],
+             "--json", "workflowName,status,conclusion,headBranch,createdAt"],
             check=True, capture_output=True, text=True, timeout=20,
         )
         return result.stdout.strip() or "Belum ada workflow run yang ditampilkan."
