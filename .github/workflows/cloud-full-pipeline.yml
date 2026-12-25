@@ -120,6 +120,45 @@ jobs:
           echo "Download duration: $((SECONDS - DOWNLOAD_START)) seconds"
           echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
 
+      - name: Record source provenance
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib
+          import json
+          import subprocess
+          from pathlib import Path
+
+          source = Path("input") / Path(__import__("os").environ["VIDEO_PATH"]).name
+          if not source.is_file() or source.stat().st_size <= 0:
+              raise SystemExit("Downloaded source is missing or empty.")
+          probe = subprocess.run(
+              [
+                  "ffprobe", "-v", "error", "-show_format", "-show_streams",
+                  "-of", "json", str(source),
+              ],
+              check=True, capture_output=True, text=True,
+          )
+          metadata = json.loads(probe.stdout)
+          video = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "video"), {})
+          audio = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "audio"), {})
+          duration = metadata.get("format", {}).get("duration")
+          report = {
+              "source_file": source.name,
+              "size_bytes": source.stat().st_size,
+              "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+              "media_duration_seconds": round(float(duration), 3) if duration else None,
+              "video_codec": video.get("codec_name"),
+              "width": video.get("width"),
+              "height": video.get("height"),
+              "audio_codec": audio.get("codec_name"),
+          }
+          Path("out/PIPELINE/source_provenance.json").write_text(
+              json.dumps(report, indent=2), encoding="utf-8"
+          )
+          print(json.dumps(report, indent=2))
+          PY
+
       - name: Extract audio
         run: |
           set -euo pipefail
@@ -184,12 +223,13 @@ jobs:
               "language": info.language,
               "language_probability": info.language_probability,
               "segment_count": len(segments),
-              "duration_seconds": round(time.perf_counter() - whisper_started, 3),
+              "audio_duration_seconds": round(float(info.duration), 3) if info.duration is not None else None,
+              "inference_runtime_seconds": round(time.perf_counter() - whisper_started, 3),
               "status": "success",
           }
           Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
           print(json.dumps(report, indent=2))
-          print(f"WHISPER_DURATION_SECONDS={report['duration_seconds']}")
+          print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
           PY
 
       - name: Run full pipeline
@@ -241,6 +281,12 @@ jobs:
               router=router,
               job_id=job_id,
           )
+          provenance_path = output_dir / "source_provenance.json"
+          if provenance_path.is_file():
+              report["source_provenance"] = json.loads(provenance_path.read_text(encoding="utf-8"))
+              (output_dir / "pipeline_report.json").write_text(
+                  json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+              )
           print("Pipeline status:", report["status"])
           print("Counts:", report["counts"])
           print("AI verified:", report.get("ai_verified"))
