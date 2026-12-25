@@ -135,8 +135,10 @@ def run_gui(projects: list[dict]) -> None:
                     continue
                 _, project, action = selected
                 if action == "project" and project is not None:
-                    activity.finish()
+                    # Start the project process before closing the hub. This overlaps
+                    # startup and avoids a blank-screen pause during the GUI handoff.
                     launch_project(project)
+                    activity.finish()
                     break
                 if action == "add":
                     status.settext(
