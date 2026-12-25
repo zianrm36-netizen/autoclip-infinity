@@ -86,16 +86,21 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "drive-source-preflight.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", workflow)
-        self.assertIn("rclone lsjson", workflow)
+        self.assertIn('"rclone", "lsjson"', workflow)
+        self.assertIn('for folder in ("INPUT", "OUTPUT")', workflow)
+        self.assertIn("actions/upload-artifact@", workflow)
         self.assertNotIn("rclone copy ", workflow)
         self.assertNotIn("rclone delete", workflow)
 
-    def test_panel_drive_control_only_reads_history_and_opens_workflow(self):
+    def test_panel_drive_control_refreshes_read_only_inventory(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
-        self.assertIn("def read_only_drive_status()", panel)
-        self.assertIn("def open_drive_workflow()", panel)
-        self.assertIn('"run", "list"', panel)
-        self.assertNotIn("gh workflow run", panel)
+        self.assertIn("def refresh_drive_inventory()", panel)
+        self.assertIn("def format_drive_inventory(data)", panel)
+        self.assertIn('"workflow", "run"', panel)
+        self.assertIn('"run", "download"', panel)
+        self.assertIn("DRIVE ↻", panel)
+        self.assertNotIn("rclone copy", panel)
+        self.assertNotIn("rclone delete", panel)
 
     def test_save_projects_writes_valid_json(self):
         with tempfile.TemporaryDirectory() as temp:

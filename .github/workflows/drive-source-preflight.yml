@@ -31,9 +31,9 @@ jobs:
 
       - name: Configure Google Drive with automatic OAuth refresh
         env:
-          RCLONE_REFRESH_TOKEN: \${{ secrets.RCLONE_REFRESH_TOKEN }}
-          RCLONE_CONFIG_ID: \${{ secrets.RCLONE_CONFIG_ID }}
-          RCLONE_CONFIG_SECRET: \${{ secrets.RCLONE_CONFIG_SECRET }}
+          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
         run: |
           set -euo pipefail
           python scripts/configure_rclone_from_secrets.py
