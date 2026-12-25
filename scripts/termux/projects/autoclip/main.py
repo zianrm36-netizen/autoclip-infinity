@@ -7,6 +7,7 @@ GitHub Actions workflow. Processing and Drive writes remain separate actions.
 from __future__ import annotations
 
 import json
+import platform
 import subprocess
 import tempfile
 import threading
@@ -17,6 +18,20 @@ from pathlib import Path
 REPO = "zianrm36-netizen/autoclip-infinity"
 DRIVE_REF = "cloud-agent-integration-staging"
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
+
+
+def installation_info() -> str:
+    """Show the exact installed source revision and active Python runtime."""
+    version_file = Path(__file__).with_name("version.json")
+    source_commit = "tidak tercatat"
+    try:
+        metadata = json.loads(version_file.read_text(encoding="utf-8"))
+        if isinstance(metadata, dict):
+            source_commit = str(metadata.get("source_commit") or source_commit)
+    except (OSError, json.JSONDecodeError):
+        pass
+    short_commit = source_commit[:12] if source_commit != "tidak tercatat" else source_commit
+    return f"Aplikasi: {short_commit}  |  Python: {platform.python_version()}"
 
 
 def _gh(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:
@@ -485,6 +500,7 @@ def login_status() -> str:
 
 def run_cli() -> None:
     print("\n=== AUTOCLIP INFINITY ===")
+    print(installation_info())
     print("1. PROJECT — buka repository AUTOCLIP")
     print("2. DRIVE ↻ — refresh dan tampilkan INPUT + OUTPUT")
     print("3. STATUS — ringkasan login, Actions, dan Drive")
@@ -514,7 +530,7 @@ def run_gui() -> None:
         root = tg.LinearLayout(activity)
         title = tg.TextView(activity, "AUTOCLIP INFINITY", root)
         title.settextsize(24)
-        subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
+        subtitle = tg.TextView(activity, f"Cloud video workflow controller\\n{installation_info()}", root)
 
         buttons: list[tuple[object, str]] = []
         for label in ("PROJECT", "DRIVE ↻", "STATUS", "ACTIONS", "AUDIT RENDER", "RENDER"):
