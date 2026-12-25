@@ -218,6 +218,7 @@ class TestResultReporting(unittest.TestCase):
                     "status": "failed",
                     "lease_token": "token",
                     "error": "command_failed",
+                    "retryable": False,
                 },
             ),
         )
@@ -249,6 +250,62 @@ class TestResultReporting(unittest.TestCase):
                 request_fn=request_fn,
             )
         self.assertEqual(request_fn.call_count, 2)
+
+
+    def test_retryable_flag_is_set_for_transient_command_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            video = root / "source.mp4"
+            video.write_bytes(b"video")
+            log_dir = root / "logs"
+            request_fn = Mock(side_effect=[
+                {"task": {"id": "TASK-RETRY-001", "lease_token": "token"}},
+                {"task": {"status": "failed"}},
+            ])
+
+            def failed_command(*args, **kwargs):
+                Path(kwargs["log_path"]).parent.mkdir(parents=True, exist_ok=True)
+                Path(kwargs["log_path"]).write_text(
+                    "temporary failure in name resolution"
+                )
+                return 7
+
+            with patch.object(Agent, "INPUT_DIR", root), patch.object(
+                Agent, "LOG_DIR", log_dir
+            ), patch.object(Agent, "run_with_heartbeat", side_effect=failed_command):
+                Agent.run_once("agent-test", request_fn=request_fn)
+
+        result_body = request_fn.call_args_list[1].args[2]
+        self.assertEqual(result_body["status"], "failed")
+        self.assertIs(result_body["retryable"], True)
+
+    def test_permanent_command_failure_is_not_marked_retryable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            video = root / "source.mp4"
+            video.write_bytes(b"video")
+            request_fn = Mock(side_effect=[
+                {"task": {"id": "TASK-RETRY-002", "lease_token": "token"}},
+                {"task": {"status": "failed"}},
+            ])
+
+            def failed_command(*args, **kwargs):
+                Path(kwargs["log_path"]).parent.mkdir(parents=True, exist_ok=True)
+                Path(kwargs["log_path"]).write_text("quota exceeded")
+                return 7
+
+            with patch.object(Agent, "INPUT_DIR", root), patch.object(
+                Agent, "LOG_DIR", root / "logs"
+            ), patch.object(Agent, "run_with_heartbeat", side_effect=failed_command):
+                Agent.run_once("agent-test", request_fn=request_fn)
+
+        result_body = request_fn.call_args_list[1].args[2]
+        self.assertIs(result_body["retryable"], False)
+
+    def test_transient_agent_timeout_is_retryable_but_invalid_payload_is_not(self):
+        self.assertTrue(Agent.is_retryable_failure(TimeoutError("command timed out")))
+        self.assertFalse(Agent.is_retryable_failure(ValueError("invalid task payload")))
+
 
 
 class TestContinuousWorker(unittest.TestCase):
