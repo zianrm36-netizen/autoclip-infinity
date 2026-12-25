@@ -30,13 +30,14 @@ Setelah instalasi selesai, cukup jalankan:
 workspace
 ```
 
-Workspace Hub menampilkan daftar project. Pilih AUTOCLIP INFINITY untuk membuka panel khusus AUTOCLIP. Interface project lain nantinya tidak akan dicampur ke panel ini. Login GitHub tidak diminta setiap kali membuka Workspace Hub atau memilih project; autentikasi hanya diulang jika sesi GitHub dicabut atau tidak lagi valid.
+Workspace Hub menampilkan daftar project. Pilih AUTOCLIP INFINITY untuk membuka panel khusus AUTOCLIP. Di panel AUTOCLIP, `DRIVE` hanya membaca riwayat workflow preflight dan membuka halaman workflow; tombol itu tidak menjalankan workflow. `ACTIONS` membuka daftar workflow GitHub. Interface project lain nantinya tidak akan dicampur ke panel ini. Login GitHub tidak diminta setiap kali membuka Workspace Hub atau memilih project; autentikasi hanya diulang jika sesi GitHub dicabut atau tidak lagi valid.
 
 ## Catatan penting
 
 - Termux berfungsi sebagai remote control, bukan mesin pemrosesan video.
 - Video tetap diproses di cloud melalui workflow yang sudah mendapat persetujuan.
 - Installer tidak menjalankan render, upload Google Drive, deployment, atau job cloud.
+- Workflow Drive preflight di branch staging dirancang untuk inventaris read-only folder INPUT; workflow harus tersedia di default branch sebelum tombol Run workflow GitHub dapat digunakan. Workflow dibatasi agar job hanya berjalan dari `cloud-agent-integration-staging`.
 - Jika plugin Termux:GUI Android tidak tersedia, launcher tetap menyediakan menu terminal.
 - Kredensial login disimpan oleh GitHub CLI di lingkungan Termux. Jangan membagikan token atau folder konfigurasi autentikasi.
 - Menghapus data Termux akan menghapus paket dan sesi login lokal. Setelah reset, jalankan kembali instalasi pertama.
