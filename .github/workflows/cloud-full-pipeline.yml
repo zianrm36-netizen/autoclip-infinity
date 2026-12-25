@@ -56,7 +56,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y ffmpeg rclone
+          sudo apt-get install -y ffmpeg curl
+          curl -fsS https://rclone.org/install.sh | sudo bash
+          rclone version
 
       - name: Install Python dependencies
         run: |
