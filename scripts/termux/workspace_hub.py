@@ -100,15 +100,19 @@ def run_cli(projects: list[dict]) -> None:
         print(f"Project terdaftar: {len(projects)}")
 
 
-def run_gui(projects: list[dict]) -> None:
+def run_gui(projects: list[dict] | None = None) -> None:
     try:
         import termuxgui as tg
     except ImportError:
-        run_cli(projects)
+        run_cli(projects if projects is not None else load_projects())
         return
 
     with tg.Connection() as connection:
+        # Bring up the Android activity before disk/config work so the GUI
+        # transition starts as early as possible after `workspace` is invoked.
         activity = tg.Activity(connection)
+        if projects is None:
+            projects = load_projects()
         root = tg.LinearLayout(activity)
         title = tg.TextView(activity, "WORKSPACE HUB", root)
         title.settextsize(26)
@@ -156,12 +160,11 @@ def run_gui(projects: list[dict]) -> None:
 
 
 def main() -> None:
-    projects = load_projects()
     try:
-        run_gui(projects)
+        run_gui()
     except (RuntimeError, OSError) as exc:
         print(f"GUI tidak tersedia ({exc}); memakai menu terminal.")
-        run_cli(projects)
+        run_cli(load_projects())
 
 
 if __name__ == "__main__":
