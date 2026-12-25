@@ -448,7 +448,7 @@ def format_render_audit_summary(report: str) -> str:
         "",
         "Mode read-only. Tidak ada render atau upload dijalankan.",
     ])
-    return "\\n".join(summary)
+    return "\n".join(summary)
 
 
 def login_status() -> str:
