@@ -285,7 +285,7 @@ def format_system_status(github_authenticated: bool, runs: object, drive_invento
         except (TypeError, ValueError):
             lines.append("Usia inventaris tidak dapat diverifikasi.")
     lines.extend(["", "Tidak ada render, perubahan Drive, queue claim, atau deploy yang dijalankan."])
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 
 def system_status() -> str:
