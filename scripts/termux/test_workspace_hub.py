@@ -44,11 +44,30 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
     def test_project_launch_does_not_trigger_github_login(self):
         project = {"id": "demo", "name": "Demo", "launch": ["python", "-c", "pass"]}
         with patch.object(workspace_hub.subprocess, "Popen") as popen, patch.object(
-            workspace_hub, "require_github_login", create=True
-        ) as obsolete_gate:
+            workspace_hub.subprocess, "run"
+        ) as run:
             workspace_hub.launch_project(project)
             popen.assert_called_once()
-            obsolete_gate.assert_not_called()
+            run.assert_not_called()
+
+    def test_existing_autoclip_registry_migrates_to_dedicated_panel(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            registry = root / "projects.json"
+            panel = root / "projects" / "autoclip" / "main.py"
+            panel.parent.mkdir(parents=True)
+            panel.write_text("# panel", encoding="utf-8")
+            registry.write_text(json.dumps([{
+                "id": "autoclip-infinity",
+                "name": "AUTOCLIP INFINITY",
+                "launch": ["python", str(root / "old-main.py")],
+                "enabled": True,
+            }]), encoding="utf-8")
+            with patch.object(workspace_hub, "CONFIG_DIR", root), patch.object(
+                workspace_hub, "REGISTRY", registry
+            ), patch.object(workspace_hub, "AUTOCLIP_PANEL", panel):
+                projects = workspace_hub.load_projects()
+            self.assertEqual(projects[0]["launch"], ["python", str(panel)])
 
     def test_save_projects_writes_valid_json(self):
         with tempfile.TemporaryDirectory() as temp:
