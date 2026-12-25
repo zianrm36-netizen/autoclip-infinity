@@ -3,16 +3,16 @@
 Automated video clipping pipeline — cloud-operated, free-AI only. Termux is optional remote-terminal tooling, not a video-processing runtime.
 
 **Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
-**Current staging status (2026-12-25):** PRs [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34), [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43), [#64](https://github.com/zianrm36-netizen/autoclip-infinity/pull/64), [#66](https://github.com/zianrm36-netizen/autoclip-infinity/pull/66), and [#67](https://github.com/zianrm36-netizen/autoclip-infinity/pull/67) are merged into `cloud-agent-integration-staging`. PR #64 makes staging Bridge deployment manual-only and branch-guarded. PR #66 adds the safe Termux-to-existing-Codespace bootstrap; PR #67 adds the one-link setup guide. **Production readiness is not claimed.**
-**Current staging status addendum:** [docs/STAGING_STATUS_2026-12-25.md](docs/STAGING_STATUS_2026-12-25.md).
-**Latest verified checks on this exact SHA:** Cloud Runner #188, Bridge Tests #570, Pipeline Tests #515, and Workflow Quality/Security Audit #651 all passed. Staging Worker deployment, D1 migration, Cloudflare Access routing, and health verification remain unverified; the last recorded deployment attempt stopped before D1 access because `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `CF_ACCESS_ALLOWED_EMAILS` were missing.
+**Current staging status (2026-12-25):** PRs [#34](https://github.com/zianrm36-netizen/autoclip-infinity/pull/34), [#43](https://github.com/zianrm36-netizen/autoclip-infinity/pull/43), [#64](https://github.com/zianrm36-netizen/autoclip-infinity/pull/64), [#66](https://github.com/zianrm36-netizen/autoclip-infinity/pull/66), [#67](https://github.com/zianrm36-netizen/autoclip-infinity/pull/67), and [#69](https://github.com/zianrm36-netizen/autoclip-infinity/pull/69) are merged into `cloud-agent-integration-staging`. PR #69 makes Drive Source Preflight manual-only/read-only and requires explicit filename selection and download confirmation for Drive Test.
+**Latest merged commit:** `aa00e050a391288718ea68c8bb1a23f3ec3e9c94`.
+**Post-merge validation on that exact commit:** Workflow Quality and Security Audit [run #51738672873](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51738672873) passed both Actionlint and Zizmor.
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md)
 **Runbook:** [RUNBOOK.md](RUNBOOK.md)
 **One-link Termux guide:** [docs/TERMUX_ONE_LINK_GUIDE.md](docs/TERMUX_ONE_LINK_GUIDE.md)
 
-Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on the current staging branch and its associated pull requests as the integration gate. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable.
+Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on the current staging branch and its associated pull requests as the integration gate. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable. Staging Worker deployment, D1 migration, Cloudflare Access routing, and health verification remain unverified. **Production readiness is not claimed.**
 
 ## What It Does
 
