@@ -48,7 +48,7 @@ jobs:
           fi
 
           SOURCE_FILE_LOWER="${SOURCE_FILE,,}"
-          if [[ ! "$SOURCE_FILE_LOWER" =~ \\.(mov|mp4|mkv|webm|m4v)$ ]]; then
+          if [[ ! "$SOURCE_FILE_LOWER" =~ \.(mov|mp4|mkv|webm|m4v)$ ]]; then
             echo "Unsupported source extension."
             exit 2
           fi
@@ -66,7 +66,7 @@ jobs:
           test -n "$RCLONE_CONFIG_CONTENT"
           mkdir -p "$HOME/.config/rclone"
           chmod 700 "$HOME/.config/rclone"
-          printf '%s' "$RCLONE_CONFIG_CONTENT" \\
+          printf '%s' "$RCLONE_CONFIG_CONTENT" \
             > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
           python scripts/verify_drive_root.py
@@ -82,9 +82,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/autoclip/input"
           echo "Downloading explicitly selected source: $SOURCE_FILE"
 
-          rclone copyto \\
-            "gdrive:INPUT/$SOURCE_FILE" \\
-            "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE" \\
+          rclone copyto \
+            "gdrive:INPUT/$SOURCE_FILE" \
+            "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE" \
             --stats 10s
 
       - name: Analyze Video
@@ -97,9 +97,9 @@ jobs:
           VIDEO="$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
 
           ffprobe -v error \\
-            -show_entries format=filename,duration,size,format_name \\
-            -show_streams \\
-            -of json "$VIDEO" \\
+            -show_entries format=filename,duration,size,format_name \
+            -show_streams \
+            -of json "$VIDEO" \
             > "$RUNNER_TEMP/video_probe.json"
 
           mkdir -p reports
