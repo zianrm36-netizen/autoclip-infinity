@@ -38,6 +38,8 @@ on:
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
       - "scripts/test_cloud_runner.py"
+      - "scripts/source_preflight.py"
+      - "scripts/test_source_preflight.py"
       - "scripts/transcription_checkpoint.py"
       - "scripts/test_transcription_checkpoint.py"
       - "scripts/autoclip_cli.py"
