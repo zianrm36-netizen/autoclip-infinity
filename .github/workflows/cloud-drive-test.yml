@@ -96,7 +96,7 @@ jobs:
 
           VIDEO="$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
 
-          ffprobe -v error \\
+          ffprobe -v error \
             -show_entries format=filename,duration,size,format_name \
             -show_streams \
             -of json "$VIDEO" \
