@@ -61,26 +61,27 @@ def open_actions() -> str:
     return open_url(ACTIONS_URL, "GitHub Actions dibuka.")
 
 def copy_result_to_clipboard(value: str) -> str:
-    """Copy the latest visible result using the Termux:API clipboard bridge."""
+    """Copy text using Termux:API and return a concise result for the GUI."""
     if not value.strip():
-        return "Belum ada hasil untuk disalin. Jalankan salah satu pemeriksaan dulu."
+        return "Belum ada hasil yang bisa disalin."
     try:
         subprocess.run(
             ["termux-clipboard-set"],
             input=value,
             text=True,
             check=True,
-            capture_output=True,
-            timeout=10,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            timeout=3,
         )
-        return "Hasil berhasil disalin ke clipboard HP. Sekarang bisa ditempel di chat atau aplikasi lain."
+        return "✅ BERHASIL TERSALIN — hasil sudah masuk clipboard HP."
     except FileNotFoundError:
-        return "Fitur salin belum tersedia. Pastikan paket Termux:API dan aplikasi Android Termux:API sudah terpasang."
+        return "❌ Clipboard tidak tersedia. Pastikan Termux:API terpasang."
     except subprocess.CalledProcessError as exc:
-        detail = (exc.stderr or exc.stdout or "Clipboard tidak merespons.").strip()
-        return f"Gagal menyalin hasil: {detail[:250]}"
+        detail = (exc.stderr or "Clipboard tidak merespons.").strip()
+        return f"❌ Gagal menyalin: {detail[:180]}"
     except subprocess.TimeoutExpired:
-        return "Clipboard timeout. Coba tekan SALIN HASIL sekali lagi."
+        return "❌ Clipboard tidak merespons (timeout). Pastikan aplikasi Termux:API aktif."
 
 
 def _format_size(value: object) -> str:
@@ -516,7 +517,7 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("PROJECT", "DRIVE ↻", "STATUS", "ACTIONS", "AUDIT RENDER", "SALIN HASIL", "RENDER"):
+        for label in ("PROJECT", "DRIVE ↻", "STATUS", "ACTIONS", "AUDIT RENDER", "RENDER"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
@@ -526,6 +527,7 @@ def run_gui() -> None:
             root,
         )
         loading = tg.TextView(activity, "", root)
+        status.sendlongclickevent(True)
 
         action_lock = threading.Lock()
         last_result = {"text": ""}
@@ -574,12 +576,6 @@ def run_gui() -> None:
                     continue
                 if selected == "PROJECT":
                     run_with_loading("Membuka repository...", open_repo)
-                elif selected == "SALIN HASIL":
-                    result_to_copy = last_result["text"]
-                    run_with_loading(
-                        "Menyalin hasil ke clipboard...",
-                        lambda: copy_result_to_clipboard(result_to_copy),
-                    )
                 elif selected == "RENDER":
                     status.settext(
                         "Render belum diaktifkan. Panel harus meminta file sumber "
@@ -595,6 +591,15 @@ def run_gui() -> None:
                     run_with_loading(
                         "Menjalankan pemeriksaan Drive dan menunggu hasil...",
                         lambda: refresh_drive_inventory()[:12000],
+                    )
+            elif event.type == tg.Event.longClick and event.value.get("id") == status.id:
+                result_to_copy = last_result["text"]
+                if not result_to_copy.strip():
+                    status.settext("Belum ada hasil. Jalankan pemeriksaan dulu, lalu tekan dan tahan area hasil.")
+                else:
+                    run_with_loading(
+                        "Menyalin hasil...",
+                        lambda: copy_result_to_clipboard(result_to_copy),
                     )
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
                 break
