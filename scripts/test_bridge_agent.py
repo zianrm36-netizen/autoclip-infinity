@@ -143,6 +143,63 @@ class TestLeaseProtection(unittest.TestCase):
         self.assertEqual(result, 0)
 
 
+class TestResultReporting(unittest.TestCase):
+    def test_reconciles_lost_success_acknowledgement_without_duplicate_post(self):
+        request_fn = Mock(side_effect=[
+            {"task": {"id": "TASK-RESULT-001", "lease_token": "token"}},
+            TimeoutError("response lost after Bridge commit"),
+            {"task": {"status": "succeeded"}},
+        ])
+        with patch.object(Agent, "build_command", return_value=["list"]), patch.object(
+            Agent, "run_with_heartbeat", return_value=0
+        ):
+            result = Agent.run_once("agent-test", request_fn=request_fn)
+
+        self.assertEqual(result, (0, True, False))
+        self.assertEqual(
+            [call.args[:2] for call in request_fn.call_args_list],
+            [
+                ("POST", "/v1/agent/poll"),
+                ("POST", "/v1/agent/tasks/TASK-RESULT-001/result"),
+                ("GET", "/v1/tasks/TASK-RESULT-001"),
+            ],
+        )
+        self.assertEqual(request_fn.call_count, 3)
+
+    def test_retries_result_post_only_when_bridge_still_reports_running(self):
+        calls = []
+        def request_fn(method, path, body=None):
+            calls.append((method, path))
+            if method == "POST" and path == "/v1/agent/tasks/TASK-RESULT-002/result":
+                if calls.count((method, path)) == 1:
+                    raise TimeoutError("temporary network interruption")
+                return {"task": {"status": "succeeded"}}
+            if method == "GET":
+                return {"task": {"status": "running"}}
+            raise AssertionError(f"unexpected request: {method} {path}")
+
+        with patch.object(Agent.time, "sleep"):
+            report = Agent.report_result_with_retry(
+                "TASK-RESULT-002", "token", "succeeded", request_fn=request_fn
+            )
+
+        self.assertEqual(report["task"]["status"], "succeeded")
+        self.assertEqual(
+            sum(1 for method, _ in calls if method == "POST"), 2
+        )
+
+    def test_does_not_repeat_result_when_bridge_reports_conflicting_terminal_state(self):
+        request_fn = Mock(side_effect=[
+            TimeoutError("response lost"),
+            {"task": {"status": "failed"}},
+        ])
+        with self.assertRaisesRegex(RuntimeError, "unexpected state"):
+            Agent.report_result_with_retry(
+                "TASK-RESULT-003", "token", "succeeded", request_fn=request_fn
+            )
+        self.assertEqual(request_fn.call_count, 2)
+
+
 class TestContinuousWorker(unittest.TestCase):
     class StopAfterWaits:
         def __init__(self, limit):
