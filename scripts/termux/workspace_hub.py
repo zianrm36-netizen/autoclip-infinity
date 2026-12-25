@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -55,44 +54,7 @@ def save_projects(projects: list[dict]) -> None:
     temporary.replace(REGISTRY)
 
 
-def require_github_login() -> bool:
-    """Require a valid GitHub CLI session before entering any project."""
-    if not shutil.which("gh"):
-        print("GitHub CLI (gh) belum terpasang. Jalankan installer Workspace Hub.")
-        return False
-
-    status = subprocess.run(
-        ["gh", "auth", "status", "--hostname", "github.com"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    if status.returncode == 0:
-        return True
-
-    print("Login GitHub wajib sebelum membuka project.")
-    print("Browser/device login GitHub akan dibuka; ikuti instruksi resminya.")
-    login = subprocess.run(
-        ["gh", "auth", "login", "--hostname", "github.com", "--git-protocol", "https", "--web"],
-        check=False,
-    )
-    if login.returncode != 0:
-        print("Login GitHub belum selesai. Project tidak dibuka.")
-        return False
-
-    verify = subprocess.run(
-        ["gh", "auth", "status", "--hostname", "github.com"],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    if verify.returncode != 0:
-        print("Verifikasi login GitHub gagal. Project tidak dibuka.")
-        return False
-    return True
-
-
-def launch_project_after_login(project: dict) -> None:
+def launch_project(project: dict) -> None:
     command = project.get("launch")
     if not isinstance(command, list) or not command:
         print(f"{project['name']}: belum memiliki launcher.")
@@ -117,9 +79,7 @@ def run_cli(projects: list[dict]) -> None:
     if choice == "0":
         return
     if choice.isdigit() and 1 <= int(choice) <= len(projects):
-        project = projects[int(choice) - 1]
-        if require_github_login():
-            launch_project_after_login(project)
+        launch_project(projects[int(choice) - 1])
     elif choice == str(len(projects) + 1):
         print(f"Registry project: {REGISTRY}")
         print("Project baru dapat ditambahkan sebagai entri JSON di registry.")
@@ -163,11 +123,9 @@ def run_gui(projects: list[dict]) -> None:
                     continue
                 _, project, action = selected
                 if action == "project" and project is not None:
-                    if require_github_login():
-                        activity.finish()
-                        launch_project_after_login(project)
-                        break
-                    status.settext("Login GitHub wajib. Selesaikan login lalu klik project lagi.")
+                    activity.finish()
+                    launch_project(project)
+                    break
                 if action == "add":
                     status.settext(
                         "Tambah project: daftarkan project di "
