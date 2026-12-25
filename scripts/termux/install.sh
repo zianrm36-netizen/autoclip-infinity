@@ -40,10 +40,14 @@ printf 'Login GitHub terverifikasi dan disimpan oleh GitHub CLI.\n'
 
 printf '\n[4/5] Menyiapkan GUI Python...\n'
 if ! python -c 'import termuxgui' >/dev/null 2>&1; then
-  python -m pip install termuxgui || printf "Pemasangan binding GUI gagal; fallback menu terminal tetap tersedia.\\n"
+  python -m pip install termuxgui || printf "Pemasangan binding GUI gagal; fallback menu terminal tetap tersedia.\n"
 fi
 if ! python -c 'import termuxgui' >/dev/null 2>&1; then
   printf 'Paket Python Termux:GUI tidak tersedia; Workspace Hub tetap bisa memakai menu terminal.\n'
+fi
+
+if command -v pm >/dev/null 2>&1 && ! pm path com.termux.gui >/dev/null 2>&1; then
+  printf 'Plugin Android Termux:GUI belum terdeteksi. Instal plugin Android secara manual agar GUI dapat dibuka.\n'
 fi
 
 printf '\n[5/5] Memasang Workspace Hub...\n'
