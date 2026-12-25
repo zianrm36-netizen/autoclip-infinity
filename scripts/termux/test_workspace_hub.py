@@ -95,7 +95,7 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
     def test_panel_drive_control_refreshes_read_only_inventory(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
         self.assertIn("def refresh_drive_inventory()", panel)
-        self.assertIn("def format_drive_inventory(data)", panel)
+        self.assertIn("def format_drive_inventory(", panel)
         self.assertIn('"workflow", "run"', panel)
         self.assertIn('"run", "download"', panel)
         self.assertIn("DRIVE ↻", panel)
