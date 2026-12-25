@@ -11,14 +11,14 @@ from pathlib import Path
 
 CONFIG_DIR = Path.home() / ".config" / "workspace-hub"
 REGISTRY = CONFIG_DIR / "projects.json"
-AUTOCLIP_FALLBACK = Path.home() / "command-center" / "main.py"
+AUTOCLIP_PANEL = Path.home() / ".local" / "share" / "workspace-hub" / "projects" / "autoclip" / "main.py"\nAUTOCLIP_FALLBACK = Path.home() / "command-center" / "main.py"
 
 DEFAULT_PROJECTS = [
     {
         "id": "autoclip-infinity",
         "name": "AUTOCLIP INFINITY",
         "description": "Cloud video workflow controller",
-        "launch": ["python", str(AUTOCLIP_FALLBACK)],
+        "launch": ["python", str(AUTOCLIP_PANEL if AUTOCLIP_PANEL.exists() else AUTOCLIP_FALLBACK)],
         "enabled": True,
     }
 ]
