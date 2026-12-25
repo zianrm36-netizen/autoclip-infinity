@@ -56,7 +56,9 @@ jobs:
       - name: Install Rclone and FFmpeg
         run: |
           sudo apt-get update
-          sudo apt-get install -y rclone ffmpeg
+          sudo apt-get install -y curl ffmpeg
+          curl -fsS https://rclone.org/install.sh | sudo bash
+          rclone version
 
       - name: Configure Google Drive
         env:
