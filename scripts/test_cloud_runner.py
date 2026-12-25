@@ -730,6 +730,10 @@ class LocalClipQualityTests(unittest.TestCase):
                 {"codec_type": "audio", "sample_rate": "44100", "channels": 2},
             ]), "dimensions"),
             (self._valid_probe(streams=[
+                {"codec_type": "video", "width": 1920, "height": 1080},
+                {"codec_type": "audio", "sample_rate": "44100", "channels": 2},
+            ]), "expected 720x1280"),
+            (self._valid_probe(streams=[
                 {"codec_type": "video", "width": 720, "height": 1280},
                 {"codec_type": "audio", "sample_rate": "bad", "channels": 2},
             ]), "invalid audio metadata"),
@@ -796,6 +800,25 @@ class LocalClipQualityTests(unittest.TestCase):
             with patch("scripts.cloud_runner.run_capture") as capture:
                 capture.return_value.stdout = self._valid_probe(streams=streams)
                 self.assertEqual(verify_local_clips(Path(tmp), 1), ["clip.mp4"])
+
+    def test_rejects_clip_when_full_decode_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clips = Path(tmp) / "clips"
+            clips.mkdir()
+            (clips / "broken.mp4").write_bytes(b"not-empty")
+            valid_probe = type("Result", (), {"stdout": self._valid_probe()})()
+            with patch(
+                "scripts.cloud_runner.run_capture",
+                side_effect=[
+                    valid_probe,
+                    subprocess.CalledProcessError(1, ["ffmpeg"]),
+                ],
+            ) as capture:
+                with self.assertRaisesRegex(RuntimeError, "could not fully decode"):
+                    verify_local_clips(Path(tmp), 1)
+            self.assertEqual(capture.call_count, 2)
+            self.assertEqual(capture.call_args_list[1].args[0][0], "ffmpeg")
+            self.assertIn("0:v:0", capture.call_args_list[1].args[0])
 
     def test_rejects_invalid_expected_count(self):
         for value in (-1, True, 1.5, "1"):
