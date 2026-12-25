@@ -151,5 +151,106 @@ class EndToEndRecoverySimulationTests(unittest.TestCase):
                     item.stop()
 
 
+    def _assert_pipeline_failure_blocks_drive_writes(self, pipeline_report, *, qc_failure=False):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            input_dir = root / "input"
+            output_dir = root / "output"
+            checkpoints = root / "checkpoints"
+            restore_dir = root / "restore"
+            input_dir.mkdir()
+            output_dir.mkdir()
+
+            task = {
+                "id": "task-failure-guard-001",
+                "attempt_count": 1,
+                "payload": {
+                    "video": "fixture.mp4",
+                    "job_id": "failure-guard-001",
+                    "language": "id",
+                    "max_clips": 1,
+                },
+            }
+
+            class HealthyHeartbeat:
+                def check(self):
+                    return None
+
+            def fake_run_command(args, heartbeat=None, timeout=None):
+                if args[:2] == ["rclone", "copyto"]:
+                    Path(args[-1]).write_bytes(b"deterministic source fixture")
+
+            def fake_transcribe(audio_path, srt_path, txt_path, language, heartbeat=None):
+                srt_path.write_text(
+                    "1\\n00:00:00,000 --> 00:00:01,000\\nfixture transcript\\n",
+                    encoding="utf-8",
+                )
+                txt_path.write_text("fixture transcript\\n", encoding="utf-8")
+                return {
+                    "model": "large-v3-turbo",
+                    "language": language,
+                    "language_probability": 1.0,
+                    "segment_count": 1,
+                    "status": "success",
+                }
+
+            qc_error = RuntimeError("simulated local QC rejection")
+            with (
+                patch("scripts.cloud_runner.INPUT", input_dir),
+                patch("scripts.cloud_runner.OUTPUT", output_dir),
+                patch("scripts.cloud_runner.WORK", root),
+                patch("scripts.cloud_runner.CHECKPOINTS", checkpoints),
+                patch("scripts.cloud_runner.CHECKPOINT_RESTORE", restore_dir),
+                patch("scripts.cloud_runner.ensure_local_space_for_source", return_value=(10**9, 32)),
+                patch("scripts.cloud_runner.probe_source_media", return_value={
+                    "status": "valid", "duration_seconds": 10.0,
+                    "width": 1920, "height": 1080,
+                    "video_codec": "h264", "audio_codec": "aac",
+                }),
+                patch("scripts.cloud_runner.remote_output_exists", return_value=False),
+                patch("scripts.cloud_runner.run_command", side_effect=fake_run_command),
+                patch("scripts.cloud_runner.transcribe", side_effect=fake_transcribe),
+                patch("scripts.cloud_runner.build_router", return_value=None),
+                patch("scripts.pipeline.full_pipeline.run_pipeline", return_value=pipeline_report),
+                patch(
+                    "scripts.cloud_runner.verify_local_clips",
+                    side_effect=qc_error if qc_failure else None,
+                ) as verify_local,
+                patch("scripts.cloud_runner.ensure_drive_space") as drive_space,
+                patch("scripts.cloud_runner.run_command_with_heartbeat") as upload,
+                patch("scripts.cloud_runner.verify_drive_upload") as verify_upload,
+                patch("scripts.cloud_runner.build_success_manifest") as manifest,
+                patch("scripts.cloud_runner.publish_success_manifest") as publish_manifest,
+            ):
+                if qc_failure:
+                    with self.assertRaisesRegex(RuntimeError, "simulated local QC rejection"):
+                        process(task, HealthyHeartbeat())
+                    verify_local.assert_called_once()
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "Pipeline ended with status: failed"):
+                        process(task, HealthyHeartbeat())
+                    verify_local.assert_not_called()
+
+                drive_space.assert_not_called()
+                upload.assert_not_called()
+                verify_upload.assert_not_called()
+                manifest.assert_not_called()
+                publish_manifest.assert_not_called()
+
+    def test_failed_pipeline_never_attempts_drive_upload(self):
+        self._assert_pipeline_failure_blocks_drive_writes({
+            "status": "failed",
+            "counts": {"clips_rendered": 0},
+            "ai_verified": False,
+        })
+
+    def test_local_quality_control_failure_never_attempts_drive_upload(self):
+        self._assert_pipeline_failure_blocks_drive_writes({
+            "status": "completed",
+            "counts": {"clips_rendered": 1},
+            "ai_verified": False,
+        }, qc_failure=True)
+
+
 if __name__ == "__main__":
     unittest.main()
