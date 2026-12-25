@@ -105,6 +105,13 @@ jobs:
             fi
           fi
 
+      - name: Check source size and local disk reserve
+        env:
+          VIDEO_FILE: ${{ inputs.video_file }}
+        run: |
+          set -euo pipefail
+          python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE"
+
       - name: Download source video
         env:
           VIDEO_FILE: ${{ inputs.video_file }}
@@ -122,49 +129,13 @@ jobs:
           echo "Download duration: $((SECONDS - DOWNLOAD_START)) seconds"
           echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
 
-      - name: Record source provenance
+      - name: Validate downloaded source and record provenance
+        env:
+          VIDEO_PATH: input/${{ inputs.video_file }}
         run: |
           set -euo pipefail
-          python - <<'PY'
-          import hashlib
-          import json
-          import os
-          import subprocess
-          from pathlib import Path
-
-          source = Path(os.environ["VIDEO_PATH"])
-          if not source.is_file() or source.stat().st_size <= 0:
-              raise SystemExit("Downloaded source is missing or empty.")
-          probe = subprocess.run(
-              [
-                  "ffprobe", "-v", "error", "-show_format", "-show_streams",
-                  "-of", "json", str(source),
-              ],
-              check=True, capture_output=True, text=True,
-          )
-          metadata = json.loads(probe.stdout)
-          video = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "video"), {})
-          audio = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "audio"), {})
-          duration = metadata.get("format", {}).get("duration")
-          digest = hashlib.sha256()
-          with source.open("rb") as handle:
-              for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                  digest.update(chunk)
-          report = {
-              "source_file": source.name,
-              "size_bytes": source.stat().st_size,
-              "sha256": digest.hexdigest(),
-              "media_duration_seconds": round(float(duration), 3) if duration else None,
-              "video_codec": video.get("codec_name"),
-              "width": video.get("width"),
-              "height": video.get("height"),
-              "audio_codec": audio.get("codec_name"),
-          }
-          Path("out/PIPELINE/source_provenance.json").write_text(
-              json.dumps(report, indent=2), encoding="utf-8"
-          )
-          print(json.dumps(report, indent=2))
-          PY
+          mkdir -p out/PIPELINE
+          python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json
 
       - name: Extract audio
         run: |
