@@ -69,6 +69,19 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
                 projects = workspace_hub.load_projects()
             self.assertEqual(projects[0]["launch"], ["python", str(panel)])
 
+    def test_full_pipeline_is_staging_only_and_requires_processing_consent(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "cloud-full-pipeline.yml").read_text(encoding="utf-8")
+        self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", workflow)
+        self.assertIn("inputs.confirm_processing == true", workflow)
+        self.assertIn("confirm_drive_upload:", workflow)
+        self.assertIn("if: inputs.confirm_drive_upload == true", workflow)
+
+    def test_panel_keeps_render_disabled_and_actions_navigation_read_only(self):
+        panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
+        self.assertIn("Render belum diaktifkan", panel)
+        self.assertIn("def open_actions()", panel)
+        self.assertNotIn("gh workflow run", panel)
+
     def test_save_projects_writes_valid_json(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
