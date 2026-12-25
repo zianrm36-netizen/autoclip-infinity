@@ -4,43 +4,42 @@
 
 ## Current integration snapshot — 2026-12-26
 
-### Active staging and PR #77
+### Active staging and merged PR #77
 - **Staging branch:** `cloud-agent-integration-staging`
-- **Latest verified staging commit:** `bf09f3964d9a381578ace92fa704127911ce1b9e`.
-- On that exact staging commit, Bridge Tests [run #51804554373](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51804554373), Cloud Runner [run #51804554388](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51804554388), and Pipeline Tests [run #51804554375](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51804554375) completed successfully.
-- **PR [#77](https://github.com/zianrm36-netizen/autoclip-infinity/pull/77)** targets staging from `fix/source-provenance-harp-verification`. Validated PR head at this snapshot: `7e6f1d574387d0037de6501cc64f7738e6e091b9`; the branch is 11 commits ahead of staging and 0 behind.
-- PR #77 changes: remove generic `kita lihat` from HARP ATTENTION matching; clarify AI verifier semantics so confidence is separate from validity; record exact source filename, byte size, SHA-256, media duration, and stream metadata; distinguish Whisper audio duration from inference runtime. Subsequent commits after the functional code revision `9618c2d6ed1a35a2b432907a776626a070cf5637` update only README and PROJECT_STATE.
-- **PR #77 validation on exact head `7e6f1d574387d0037de6501cc64f7738e6e091b9`:** Pipeline Tests [run #51822054095](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51822054095) passed all steps: Python compile, AI Router, HARP Story Analyzer, pipeline/verifier/renderer, Cloud Runner/rendered-output QC, and optional CLI. Workflow Quality/Security [run #51822054073](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51822054073) passed Actionlint and Zizmor. Earlier cancelled runs are superseded by these successful checks.
-- No submitted PR review or inline review thread was present when this snapshot was checked. CodeRabbit check was skipped; there is no independent CodeRabbit review.
-- PR #77 is **open and not merged**. The required CI checks pass, but staging merge remains a separate controlled action. Production readiness is NOT CLAIMED.
+- **Latest staging commit:** `d18f94d83cadec64ab1b72f601e787e1c214f9f9`, squash merge of [PR #77](https://github.com/zianrm36-netizen/autoclip-infinity/pull/77).
+- Post-merge Pipeline Tests [run #51823269373](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51823269373) passed all steps on the exact merge commit, including Python compilation, AI Router, HARP, pipeline/verifier/renderer, Cloud Runner/QC, and optional CLI.
+- Post-merge Workflow Quality/Security [run #51823269367](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51823269367) passed Actionlint and Zizmor on the exact merge commit.
+- PR #77 removed the generic `kita lihat` HARP ATTENTION trigger, clarified that AI confidence is separate from candidate validity, and added exact source provenance (filename, size, SHA-256, duration, stream metadata) plus corrected Whisper duration/runtime reporting.
+- **No Bridge runtime changes were part of PR #77.** Earlier staging Bridge Tests [run #51804554373](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51804554373) passed on parent baseline `bf09f3964d9a381578ace92fa704127911ce1b9e`.
 
 ### Correct Google Drive secret contract
-- The main `.github/workflows/cloud-full-pipeline.yml` and read-only `.github/workflows/drive-source-preflight.yml` call `scripts/configure_rclone_from_secrets.py` and require these three GitHub Actions secrets:
+- The main `.github/workflows/cloud-full-pipeline.yml` and read-only `.github/workflows/drive-source-preflight.yml` call `scripts/configure_rclone_from_secrets.py` and require three GitHub Actions secrets:
   - `RCLONE_REFRESH_TOKEN`
   - `RCLONE_CONFIG_ID`
   - `RCLONE_CONFIG_SECRET`
 - `scripts/verify_drive_root.py` independently enforces the fixed dedicated `AUTOCLIP_INFINITY` root folder ID. The setup script writes rclone config with restrictive file permissions and does not print token values.
-- The separate optional `.github/workflows/cloud-drive-test.yml` still consumes `RCLONE_CONFIG_CONTENT`. That secret is not the credential contract for the main full-pipeline or Drive Source Preflight workflows.
-- AI verification uses one or more free provider secrets: `GROQ_API_KEY`, `GEMINI_API_KEY`, and/or `OPENROUTER_API_KEY`. When no verifier is available or verification fails, the pipeline fails closed and does not render fallback candidates as AI-verified clips. A run may finish with `completed_no_verified_candidates`; that is not successful clip production.
-- Processing consent and Drive-output consent remain separate: `confirm_processing=true` authorizes downloading/processing the exact selected source; `confirm_drive_upload=true` separately authorizes writing generated results to Drive OUTPUT. Keep both false unless the exact action has been approved.
+- The separate optional `.github/workflows/cloud-drive-test.yml` still consumes `RCLONE_CONFIG_CONTENT`; that is not the credential contract for the main pipeline or read-only preflight.
+- AI verification uses one or more free provider secrets: `GROQ_API_KEY`, `GEMINI_API_KEY`, and/or `OPENROUTER_API_KEY`. If verification is unavailable or fails, the pipeline fails closed and does not render fallback candidates as AI-verified clips.
+- Processing consent and Drive-output consent remain separate: `confirm_processing=true` authorizes downloading/processing the exact selected source; `confirm_drive_upload=true` separately authorizes writing generated results to Drive OUTPUT.
 
 ### Runtime and Drive findings
-- Full Pipeline run [#51799695815](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51799695815) completed its job successfully on staging, downloaded the explicitly selected source, and saved an Actions artifact. The resulting report was `completed_no_verified_candidates`; the Drive upload step was skipped. This run did **not** prove useful clips were generated or uploaded.
-- Drive Source Preflight runs [#51779080698](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51779080698) and [#51778865232](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51778865232) built the rclone configuration and passed the root-folder check, but failed while listing INPUT because rclone reported an expired access token with no usable refresh token. Earlier runs [#51777729650](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51777729650) and [#51772260391](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51772260391) failed during Drive configuration. Treat fresh read-only Drive inventory as unverified until the refresh path is confirmed.
-- These Drive errors are not a reason to weaken exact-filename selection, root-folder scoping, or fail-closed behavior. No credentials were changed as part of this documentation work.
+- Full Pipeline run [#51799695815](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51799695815) completed the workflow but reported `completed_no_verified_candidates`; Drive upload was skipped. It did not prove useful clips were generated or uploaded.
+- Latest reviewed Drive Source Preflight [run #51779080698](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51779080698) successfully created the rclone config and verified the dedicated root folder, then failed while listing INPUT. Rclone reported: expired access token and no usable refresh token.
+- The workflow masks secret values, so logs cannot establish whether the stored refresh-token secret is stale, malformed, or not the actual OAuth refresh token. Do not guess or repeatedly dispatch the same failing workflow. The next required operation is to renew/confirm a valid Google OAuth refresh token, update the existing `RCLONE_REFRESH_TOKEN` secret, then run one read-only preflight.
+- No Drive inventory, download, upload, credential change, or permission change has been performed in this audit. Drive inventory remains unverified.
 
 ### Architecture and deferred work
 - **Codespaces:** repository development and project-management gateway, reusable across projects. It is not the media-processing engine.
 - **GitHub Actions:** cloud execution for Whisper, HARP, AI verification, FFmpeg rendering, tests, and guarded workflow operations.
 - **Google Drive:** dedicated INPUT/OUTPUT storage. Preserve existing user files and use exact source filenames.
 - **Termux:** optional SSH client into an existing Codespace; no local Python, FFmpeg, rclone, video processing, background sync, or automatic Codespace creation.
-- **Not active:** web dashboard, Cloudflare Worker, D1, Cloudflare Zero Trust/Access routing, and associated deployment work. Existing dashboard/Cloudflare draft PRs are parked; do not merge or deploy them as part of this staging effort.
-- **Not authorized by this status:** production deployment, secret/permission changes, queue claims, real video processing, or Google Drive writes/uploads. Each operational side effect still requires its own explicit approval.
+- **Not active:** web dashboard, Cloudflare Worker, D1, Cloudflare Zero Trust/Access routing, and associated deployment work. Existing dashboard/Cloudflare draft PRs are parked.
+- **Not authorized:** production deployment, secret/permission changes, queue claims, real video processing, or Google Drive writes/uploads without the required explicit consent for the exact action.
 
-## Audit actions completed in this update
-- README now documents the split Google Drive secrets used by the main pipeline and distinguishes the optional Drive Test workflow's separate `RCLONE_CONFIG_CONTENT` input.
-- README and this status section now describe Codespaces as the control/development gateway, GitHub Actions as cloud compute, and Termux as optional SSH control.
-- Historical snapshots below are retained for audit traceability; they are not current operating instructions.
+## Audit actions completed
+- PR #77 merged to staging after all PR-head checks passed; post-merge Pipeline Tests, Actionlint, and Zizmor passed on exact merge commit.
+- README and PROJECT_STATE now describe the active architecture and the verified Drive OAuth blocker.
+- No new PR was created for the status correction; documentation is updated directly on the staging branch.
 
 > Older status snapshots below are historical records and may describe earlier branch heads or integration state.
 
