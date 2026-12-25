@@ -144,10 +144,14 @@ jobs:
           video = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "video"), {})
           audio = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "audio"), {})
           duration = metadata.get("format", {}).get("duration")
+          digest = hashlib.sha256()
+          with source.open("rb") as handle:
+              for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                  digest.update(chunk)
           report = {
               "source_file": source.name,
               "size_bytes": source.stat().st_size,
-              "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+              "sha256": digest.hexdigest(),
               "media_duration_seconds": round(float(duration), 3) if duration else None,
               "video_codec": video.get("codec_name"),
               "width": video.get("width"),
