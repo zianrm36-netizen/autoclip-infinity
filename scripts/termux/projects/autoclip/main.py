@@ -10,6 +10,7 @@ import subprocess
 
 REPO = "zianrm36-netizen/autoclip-infinity"
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
+DRIVE_WORKFLOW_URL = f"https://github.com/{REPO}/actions/workflows/drive-source-preflight.yml"
 
 
 def read_only_status() -> str:
@@ -48,6 +49,31 @@ def open_actions() -> str:
     return open_url(ACTIONS_URL, "GitHub Actions dibuka. Dari sini lu bisa melihat workflow dan riwayat run.")
 
 
+def read_only_drive_status() -> str:
+    try:
+        result = subprocess.run(
+            ["gh", "run", "list", "--repo", REPO, "--workflow",
+             "drive-source-preflight.yml", "--limit", "3",
+             "--json", "status,conclusion,headBranch,createdAt,url"],
+            check=True, capture_output=True, text=True, timeout=20,
+        )
+        return result.stdout.strip() or "Belum ada riwayat preflight Google Drive."
+    except FileNotFoundError:
+        return "GitHub CLI (gh) tidak ditemukan di Termux."
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "Tidak ada detail.").strip()
+        return f"Gagal membaca riwayat Drive preflight: {detail[:500]}"
+    except subprocess.TimeoutExpired:
+        return "Permintaan riwayat Drive preflight timeout."
+
+
+def open_drive_workflow() -> str:
+    return open_url(
+        DRIVE_WORKFLOW_URL,
+        "Halaman workflow Drive preflight dibuka. Workflow ini hanya inventaris read-only.",
+    )
+
+
 def login_status() -> str:
     try:
         result = subprocess.run(
@@ -67,6 +93,7 @@ def run_cli() -> None:
     print("5. PROJECT — buka repository")
     print("6. HASIL — akses output belum dikonfigurasi")
     print("7. ACTIONS — buka daftar workflow GitHub")
+    print("8. DRIVE — baca riwayat preflight Drive (read-only)")
     choice = input("\nPilih: ").strip()
     if choice in {"1", "5"}:
         print(open_repo())
@@ -80,6 +107,9 @@ def run_cli() -> None:
         print("Lokasi output Google Drive belum dikonfigurasi di panel.")
     elif choice == "7":
         print(open_actions())
+    elif choice == "8":
+        print(read_only_drive_status())
+        print(open_drive_workflow())
 
 
 def run_gui() -> None:
@@ -93,7 +123,7 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "HASIL", "ACTIONS"):
+        for label in ("KODE", "LOGIN", "RENDER", "STATUS", "PROJECT", "HASIL", "ACTIONS", "DRIVE"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
@@ -130,6 +160,8 @@ def run_gui() -> None:
                     )
                 elif selected == "ACTIONS":
                     status.settext(open_actions())
+                elif selected == "DRIVE":
+                    status.settext(read_only_drive_status()[:1400] + "\\n" + open_drive_workflow())
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
                 break
 
