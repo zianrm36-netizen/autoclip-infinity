@@ -60,6 +60,28 @@ def open_repo() -> str:
 def open_actions() -> str:
     return open_url(ACTIONS_URL, "GitHub Actions dibuka.")
 
+def copy_result_to_clipboard(value: str) -> str:
+    """Copy the latest visible result using the Termux:API clipboard bridge."""
+    if not value.strip():
+        return "Belum ada hasil untuk disalin. Jalankan salah satu pemeriksaan dulu."
+    try:
+        subprocess.run(
+            ["termux-clipboard-set"],
+            input=value,
+            text=True,
+            check=True,
+            capture_output=True,
+            timeout=10,
+        )
+        return "Hasil berhasil disalin ke clipboard HP. Sekarang bisa ditempel di chat atau aplikasi lain."
+    except FileNotFoundError:
+        return "Fitur salin belum tersedia. Pastikan paket Termux:API dan aplikasi Android Termux:API sudah terpasang."
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "Clipboard tidak merespons.").strip()
+        return f"Gagal menyalin hasil: {detail[:250]}"
+    except subprocess.TimeoutExpired:
+        return "Clipboard timeout. Coba tekan SALIN HASIL sekali lagi."
+
 
 def _format_size(value: object) -> str:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
@@ -494,7 +516,7 @@ def run_gui() -> None:
         subtitle = tg.TextView(activity, "Cloud video workflow controller", root)
 
         buttons: list[tuple[object, str]] = []
-        for label in ("PROJECT", "DRIVE ↻", "STATUS", "ACTIONS", "AUDIT RENDER", "RENDER"):
+        for label in ("PROJECT", "DRIVE ↻", "STATUS", "ACTIONS", "AUDIT RENDER", "SALIN HASIL", "RENDER"):
             button = tg.Button(activity, label, root)
             buttons.append((button, label))
 
@@ -506,6 +528,7 @@ def run_gui() -> None:
         loading = tg.TextView(activity, "", root)
 
         action_lock = threading.Lock()
+        last_result = {"text": ""}
 
         def run_with_loading(label: str, action) -> None:
             """Run slow work in the background while the GUI stays responsive."""
@@ -528,7 +551,8 @@ def run_gui() -> None:
                 try:
                     status.settext("Permintaan sedang berjalan. Mohon tunggu...")
                     result = action()
-                    status.settext(str(result))
+                    last_result["text"] = str(result)
+                    status.settext(last_result["text"])
                 except Exception as exc:
                     status.settext(f"Proses gagal: {type(exc).__name__}: {exc}")
                 finally:
@@ -550,6 +574,12 @@ def run_gui() -> None:
                     continue
                 if selected == "PROJECT":
                     run_with_loading("Membuka repository...", open_repo)
+                elif selected == "SALIN HASIL":
+                    result_to_copy = last_result["text"]
+                    run_with_loading(
+                        "Menyalin hasil ke clipboard...",
+                        lambda: copy_result_to_clipboard(result_to_copy),
+                    )
                 elif selected == "RENDER":
                     status.settext(
                         "Render belum diaktifkan. Panel harus meminta file sumber "
