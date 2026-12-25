@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import subprocess
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -291,6 +292,31 @@ def run_gui() -> None:
             "Pilih menu. DRIVE ↻ mengambil daftar INPUT dan OUTPUT dari Google Drive (read-only).",
             root,
         )
+        loading = tg.TextView(activity, "", root)
+
+        def run_with_loading(label: str, action) -> None:
+            """Keep a small animated indicator visible during slow CLI calls."""
+            stop = threading.Event()
+            frames = ("◐", "◓", "◑", "◒")
+
+            def animate() -> None:
+                index = 0
+                while not stop.is_set():
+                    loading.settext(f"{frames[index % len(frames)]}  {label}")
+                    index += 1
+                    stop.wait(0.3)
+
+            animation = threading.Thread(target=animate, daemon=True)
+            animation.start()
+            try:
+                result = action()
+                status.settext(str(result))
+            except Exception as exc:
+                status.settext(f"Proses gagal: {type(exc).__name__}: {exc}")
+            finally:
+                stop.set()
+                animation.join(timeout=1)
+                loading.settext("")
 
         for event in connection.events():
             if event.type == tg.Event.click:
@@ -302,27 +328,27 @@ def run_gui() -> None:
                 if selected is None:
                     continue
                 if selected in {"KODE", "PROJECT"}:
-                    status.settext(open_repo())
+                    run_with_loading("Membuka repository...", open_repo)
                 elif selected == "LOGIN":
-                    status.settext(login_status())
+                    run_with_loading("Memeriksa sesi GitHub...", login_status)
                 elif selected == "RENDER":
                     status.settext(
                         "Render belum diaktifkan. Panel harus meminta file sumber "
                         "yang tepat serta persetujuan processing dan upload secara terpisah."
                     )
                 elif selected == "STATUS":
-                    status.settext(read_only_status()[:1800])
+                    run_with_loading("Mengambil status GitHub Actions...", lambda: read_only_status()[:1800])
                 elif selected == "INPUT":
                     status.settext(show_input_files()[:12000])
                 elif selected == "HASIL":
                     status.settext(show_output_files()[:12000])
                 elif selected == "ACTIONS":
-                    status.settext(open_actions())
+                    run_with_loading("Membuka GitHub Actions...", open_actions)
                 elif selected == "DRIVE ↻":
                     if DRIVE_REQUESTED_AT is None:
-                        status.settext(start_drive_inventory())
+                        run_with_loading("Mengirim permintaan inventaris Drive...", start_drive_inventory)
                     else:
-                        status.settext(check_drive_inventory()[:12000])
+                        run_with_loading("Mengambil data Drive dari GitHub Actions...", lambda: check_drive_inventory()[:12000])
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
                 break
 
