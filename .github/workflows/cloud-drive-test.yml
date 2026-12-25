@@ -23,16 +23,35 @@ permissions:
 
 jobs:
   drive-test:
-    # Do not allocate a runner or access Drive unless the operator explicitly confirms.
-    if: ${{ inputs.confirm_download }}
+    # Only run from the trusted staging ref after explicit download confirmation.
+    if: ${{ github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_download }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
     steps:
-      - name: Checkout repository
+      - name: Checkout trusted staging code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: cloud-agent-integration-staging
           persist-credentials: false
+
+      - name: Validate Explicit Source Filename
+        env:
+          SOURCE_FILE: ${{ inputs.source_file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -z "$SOURCE_FILE" ] || [ "$SOURCE_FILE" = "." ] || [ "$SOURCE_FILE" = ".." ] || [[ "$SOURCE_FILE" == */* ]] || [[ "$SOURCE_FILE" == *\\* ]] || [[ "$SOURCE_FILE" =~ [[:cntrl:]] ]]; then
+            echo "Invalid source_file: provide one exact filename without control characters or path separators."
+            exit 2
+          fi
+
+          SOURCE_FILE_LOWER="${SOURCE_FILE,,}"
+          if [[ ! "$SOURCE_FILE_LOWER" =~ \\.(mov|mp4|mkv|webm|m4v)$ ]]; then
+            echo "Unsupported source extension."
+            exit 2
+          fi
 
       - name: Install Rclone and FFmpeg
         run: |
@@ -47,37 +66,25 @@ jobs:
           test -n "$RCLONE_CONFIG_CONTENT"
           mkdir -p "$HOME/.config/rclone"
           chmod 700 "$HOME/.config/rclone"
-          printf '%s' "$RCLONE_CONFIG_CONTENT" \
+          printf '%s' "$RCLONE_CONFIG_CONTENT" \\
             > "$HOME/.config/rclone/rclone.conf"
           chmod 600 "$HOME/.config/rclone/rclone.conf"
           python scripts/verify_drive_root.py
           rclone listremotes
 
-      - name: Validate and Download Explicit Source Video
+      - name: Download Explicit Source Video
         env:
           SOURCE_FILE: ${{ inputs.source_file }}
         shell: bash
         run: |
           set -euo pipefail
 
-          REMOTE="gdrive:INPUT"
-
-          if [ -z "$SOURCE_FILE" ] || [ "$SOURCE_FILE" = "." ] || [ "$SOURCE_FILE" = ".." ] || [[ "$SOURCE_FILE" == */* ]] || [[ "$SOURCE_FILE" =~ [[:cntrl:]] ]]; then
-            echo "Invalid source_file: provide one exact filename without control characters or path separators."
-            exit 2
-          fi
-
-          if [[ ! "$SOURCE_FILE" =~ \.(mov|mp4|mkv|webm|m4v)$ ]]; then
-            echo "Unsupported source extension."
-            exit 2
-          fi
-
           mkdir -p "$RUNNER_TEMP/autoclip/input"
           echo "Downloading explicitly selected source: $SOURCE_FILE"
 
-          rclone copyto \
-            "$REMOTE/$SOURCE_FILE" \
-            "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE" \
+          rclone copyto \\
+            "gdrive:INPUT/$SOURCE_FILE" \\
+            "$RUNNER_TEMP/autoclip/input/$SOURCE_FILE" \\
             --stats 10s
 
       - name: Analyze Video
@@ -89,10 +96,10 @@ jobs:
 
           VIDEO="$RUNNER_TEMP/autoclip/input/$SOURCE_FILE"
 
-          ffprobe -v error \
-            -show_entries format=filename,duration,size,format_name \
-            -show_streams \
-            -of json "$VIDEO" \
+          ffprobe -v error \\
+            -show_entries format=filename,duration,size,format_name \\
+            -show_streams \\
+            -of json "$VIDEO" \\
             > "$RUNNER_TEMP/video_probe.json"
 
           mkdir -p reports
