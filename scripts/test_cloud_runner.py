@@ -1419,7 +1419,7 @@ class HarpStageCheckpointTests(unittest.TestCase):
                                 checkpoint_dir=old_checkpoint,
                                 checkpoint_identity={"task_id": "task-1", "source_sha256": "a" * 64},
                             )
-            self.assertEqual(first["status"], "completed")
+            self.assertEqual(first["status"], "completed_no_verified_candidates")
             self.assertFalse(first["harp_checkpoint_restored"])
             self.assertEqual(analyze.call_count, 1)
 
@@ -1434,7 +1434,7 @@ class HarpStageCheckpointTests(unittest.TestCase):
                                 checkpoint_restore_dir=old_checkpoint,
                                 checkpoint_identity={"task_id": "task-1", "source_sha256": "a" * 64},
                             )
-            self.assertEqual(second["status"], "completed")
+            self.assertEqual(second["status"], "completed_no_verified_candidates")
             self.assertTrue(second["harp_checkpoint_restored"])
             self.assertTrue((new_checkpoint / "harp_analysis.json").is_file())
 
