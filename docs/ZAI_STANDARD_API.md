@@ -6,7 +6,7 @@ AUTOCLIP INFINITY supports Z.AI Standard API as an optional fourth AI Router pro
 
 - GitHub Actions secret: `ZAI_API_KEY`
 - Optional model override: `ZAI_MODEL`
-- Default model: `glm-4.7`
+- Default model: `glm-5.3-flash`
 - Standard API base URL: `https://api.z.ai/api/paas/v4`
 - Chat completions endpoint: `/chat/completions`
 - Authentication: HTTP Bearer token
@@ -19,7 +19,7 @@ The adapter is OpenAI-compatible and uses the shared bounded HTTP adapter. The A
 - Z.AI is included only when `ZAI_API_KEY` is present.
 - The router has a hard maximum of four provider calls per individual `route_call`.
 - AI Producer Chat and the full pipeline use one attempt per provider, so retries cannot consume the budget before Z.AI is reached.
-- Standard API usage may be billable. Check the Z.AI account balance, usage bundle, and pay-as-you-go settings before adding the secret.
+- AUTOCLIP defaults to GLM-5.3-Flash for lower-cost inference. Flash is not automatically free: Standard API usage is billed according to Z.AI pricing and account billing settings. Check balance, usage bundle, and pay-as-you-go settings before making live requests.
 
 Adding the secret enables Z.AI as a fallback; it does not itself authorize video rendering, Google Drive uploads, queue execution, or deployment.
 
@@ -41,4 +41,4 @@ Important examples:
 - `1315`: key is restricted to enterprise Coding Plan scenarios; verify that the key product matches the API endpoint.
 - `1313`: Fair Usage Policy restriction; contact provider support rather than rotating keys.
 
-The manual connectivity workflow intentionally makes one request only and never retries. It cannot repair account balance, subscription entitlement, or provider-side restrictions. Consult the [official Z.AI error-code reference](https://docs.z.ai/api-reference/api-code) and [API introduction](https://docs.z.ai/api-reference/introduction) before changing billing or key configuration.
+The manual connectivity workflow intentionally makes one request only and never retries. It cannot repair account balance, subscription entitlement, or provider-side restrictions. Consult the [official Z.AI error-code reference](https://docs.z.ai/api-reference/api-code), [API introduction](https://docs.z.ai/api-reference/introduction), and [quick start](https://docs.z.ai/guides/overview/quick-start) before changing billing or key configuration.

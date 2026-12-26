@@ -22,7 +22,7 @@ class TestOpenAICompatAdapters(unittest.TestCase):
         (OpenRouterAdapter, "https://openrouter.ai/api/v1/chat/completions",
          "openrouter/free", "OPENROUTER_API_KEY"),
         (ZAIAdapter, "https://api.z.ai/api/paas/v4/chat/completions",
-         "glm-4.7", "ZAI_API_KEY"),
+         "glm-5.3-flash", "ZAI_API_KEY"),
     ]
 
     def test_200_ok_for_all(self):
@@ -40,11 +40,11 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                     self.assertEqual(post.call_args[1]["json"]["model"], expected_model)
 
     def test_zai_model_can_be_overridden(self):
-        with patch.dict("os.environ", {"ZAI_MODEL": "glm-5.4"}):
+        with patch.dict("os.environ", {"ZAI_MODEL": "glm-custom"}):
             with patch("router.adapters.openai_compat.requests.post") as post:
                 post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
                 ZAIAdapter().call([{"role": "user", "content": "x"}])
-                self.assertEqual(post.call_args[1]["json"]["model"], "glm-5.4")
+                self.assertEqual(post.call_args[1]["json"]["model"], "glm-custom")
 
     def test_429_with_retry_after(self):
         for cls, *_ in self.ADAPTERS:
@@ -103,3 +103,7 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                     r = cls().call([{"role": "user", "content": "x"}])
                     self.assertFalse(r.ok)
                     self.assertIn("network_error", r.reason)
+
+
+if __name__ == "__main__":
+    unittest.main()

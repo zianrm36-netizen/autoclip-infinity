@@ -14,7 +14,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 ENDPOINT = "https://api.z.ai/api/paas/v4/chat/completions"
-DEFAULT_MODEL = "glm-5.4"
+DEFAULT_MODEL = "glm-5.3-flash"
 
 # Z.AI documents an inner business code in addition to the HTTP status.
 # Keep messages locally-authored: never echo provider text into Actions logs.

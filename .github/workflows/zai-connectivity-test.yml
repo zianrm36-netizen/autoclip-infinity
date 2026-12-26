@@ -29,7 +29,7 @@ jobs:
       - name: Run one direct Z.AI Standard API request
         env:
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
-          ZAI_MODEL: glm-5.4
+          ZAI_MODEL: glm-5.3-flash
         run: python scripts/zai_connectivity_probe.py "$RUNNER_TEMP/zai-connectivity-result.json"
 
       - name: Publish sanitized connectivity result
