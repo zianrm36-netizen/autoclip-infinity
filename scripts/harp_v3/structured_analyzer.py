@@ -296,8 +296,8 @@ def analyze_structured_candidates(
                     reasons.append("payoff_not_at_sentence_boundary")
                 if not MIN_CLIP_SECONDS <= duration <= MAX_CLIP_SECONDS:
                     reasons.append("duration_outside_25_60_seconds")
-                if clip_end > source_duration:
-                    reasons.append("payoff_breath_unavailable")
+                if payoff["end"] > source_duration:
+                    reasons.append("payoff_outside_source_bounds")
                 loop = _loop_connected(hook["text"], payoff["text"])
                 score = (
                     hook["skor"] * 0.35
