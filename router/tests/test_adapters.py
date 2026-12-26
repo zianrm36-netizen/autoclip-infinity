@@ -22,7 +22,7 @@ class TestOpenAICompatAdapters(unittest.TestCase):
         (OpenRouterAdapter, "https://openrouter.ai/api/v1/chat/completions",
          "openrouter/free", "OPENROUTER_API_KEY"),
         (ZAIAdapter, "https://api.z.ai/api/paas/v4/chat/completions",
-         "glm-5.3-flash", "ZAI_API_KEY"),
+         "glm-4.7-flash", "ZAI_API_KEY"),
     ]
 
     def test_200_ok_for_all(self):
@@ -39,12 +39,38 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                     self.assertEqual(post.call_args[0][0], expected_url)
                     self.assertEqual(post.call_args[1]["json"]["model"], expected_model)
 
-    def test_zai_model_can_be_overridden(self):
-        with patch.dict("os.environ", {"ZAI_MODEL": "glm-custom"}):
+    def test_zai_text_model_can_be_overridden_with_an_approved_free_model(self):
+        with patch.dict("os.environ", {"ZAI_MODEL": "glm-4.5-flash"}, clear=True):
             with patch("router.adapters.openai_compat.requests.post") as post:
                 post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
                 ZAIAdapter().call([{"role": "user", "content": "x"}])
-                self.assertEqual(post.call_args[1]["json"]["model"], "glm-custom")
+                self.assertEqual(post.call_args[1]["json"]["model"], "glm-4.5-flash")
+
+    def test_unapproved_model_is_rejected_without_network_call(self):
+        with patch("router.adapters.openai_compat.requests.post") as post:
+            result = ZAIAdapter().call([{"role": "user", "content": "x"}], model="glm-5.3-flash")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.reason, "unsupported_model_not_in_free_allowlist")
+        post.assert_not_called()
+
+    def test_vision_content_uses_only_glm_4_6v_flash(self):
+        messages = [{"role": "user", "content": [
+            {"type": "text", "text": "Describe this frame"},
+            {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AA=="}},
+        ]}]
+        with patch.dict("os.environ", {}, clear=True):
+            with patch("router.adapters.openai_compat.requests.post") as post:
+                post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
+                result = ZAIAdapter().call(messages)
+        self.assertTrue(result.ok)
+        self.assertEqual(post.call_args[1]["json"]["model"], "glm-4.6v-flash")
+
+    def test_vision_model_is_rejected_for_text_only_request(self):
+        with patch("router.adapters.openai_compat.requests.post") as post:
+            result = ZAIAdapter().call([{"role": "user", "content": "x"}], model="glm-4.6v-flash")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.reason, "glm_4_6v_flash_reserved_for_vision")
+        post.assert_not_called()
 
     def test_429_with_retry_after(self):
         for cls, *_ in self.ADAPTERS:
