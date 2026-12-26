@@ -10,6 +10,24 @@ import requests
 from .base import AdapterResponse, ProviderAdapter, error_response, ok_response
 
 
+def _extract_text_content(message: Any) -> str | None:
+    """Extract only user-facing answer text from common chat response shapes."""
+    if not isinstance(message, dict):
+        return None
+    content = message.get("content")
+    if isinstance(content, str):
+        return content if content.strip() else None
+    if isinstance(content, list):
+        parts = [
+            part.get("text", "")
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text"), str)
+        ]
+        joined = "".join(parts).strip()
+        return joined or None
+    return None
+
+
 class OpenAICompatAdapter(ProviderAdapter):
     """Base for providers exposing OpenAI-compatible /chat/completions."""
 
@@ -63,11 +81,17 @@ class OpenAICompatAdapter(ProviderAdapter):
         if resp.status_code == 200:
             try:
                 data = resp.json()
-                content = data["choices"][0]["message"]["content"]
+                choices = data.get("choices", []) if isinstance(data, dict) else []
+                message = choices[0].get("message", {}) if choices and isinstance(choices[0], dict) else {}
+                content = _extract_text_content(message)
+                if content is None:
+                    return error_response(
+                        200, "empty_response", latency_ms=latency_ms
+                    )
                 return ok_response(content, latency_ms=latency_ms, raw=data)
-            except (ValueError, KeyError, IndexError, TypeError) as exc:
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError):
                 return error_response(
-                    200, f"parse_error: {exc}", latency_ms=latency_ms
+                    200, "invalid_response_shape", latency_ms=latency_ms
                 )
 
         retry_after = None
