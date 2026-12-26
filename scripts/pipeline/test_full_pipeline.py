@@ -303,8 +303,18 @@ class TestRunPipelineFlow(unittest.TestCase):
                 "candidates": directed_candidates,
                 "execution_authorized": False, "drive_write_authorized": False,
             }
+            campaign_result = {
+                "status": "success",
+                "strategy": {
+                    "campaign_type": "restoration_transformation",
+                    "confidence": 9,
+                    "primary_angle": "transformasi sebelum dan sesudah",
+                },
+                "execution_authorized": False, "drive_write_authorized": False,
+            }
             with patch.object(FP, "analyze_video", return_value=visual_result) as vision, \
                  patch.object(FP, "verify_candidates", return_value=verified) as verify, \
+                 patch.object(FP, "analyze_campaign", return_value=campaign_result) as campaign, \
                  patch.object(FP, "direct_candidates", return_value=director_result) as director, \
                  patch.object(FP, "render_all", return_value=_fake_render([True])) as render:
                 report = FP.run_pipeline(
@@ -313,6 +323,9 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertEqual(report["visual_analysis_status"], "success")
             self.assertEqual(report["visual_frames_analyzed"], 1)
             self.assertEqual(report["editing_directions_status"], "success")
+            self.assertEqual(report["campaign_strategy_status"], "success")
+            self.assertEqual(report["campaign_type"], "restoration_transformation")
+            self.assertTrue((out / "campaign_strategy.json").exists())
             self.assertTrue((out / "visual_analysis.json").exists())
             self.assertTrue((out / "editing_directions.json").exists())
             verify_candidates = verify.call_args.args[0]
@@ -324,6 +337,11 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertEqual(render.call_args.args[1][0]["text_placement"], "upper_third")
             vision.assert_called_once()
             director.assert_called_once()
+            campaign.assert_called_once()
+            self.assertEqual(
+                director.call_args.args[2]["campaign_type"],
+                "restoration_transformation",
+            )
     def test_no_router_provided(self):
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
