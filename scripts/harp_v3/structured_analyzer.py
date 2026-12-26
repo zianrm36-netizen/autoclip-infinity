@@ -163,7 +163,9 @@ def _attention_window(
     selected = [
         item for item in segments
         if float(item["start"]) >= start - 0.001
+        and float(item["start"]) < end
         and float(item["end"]) <= end + 0.001
+        and float(item["end"]) > start
         and str(item.get("text", "")).strip()
     ]
     selected.sort(key=lambda item: (float(item["start"]), float(item["end"])))
