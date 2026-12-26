@@ -15,20 +15,24 @@ def source_segments(reveal_start=14.0, payoff_start=29.0, payoff_end=31.0,
                     hook_text="Kali ini kita bandingkan hasil restorasi ini.",
                     attention_gap=1.0):
     hook = {"index": 1, "start": 0.0, "end": 2.0, "text": hook_text}
-    attention = [
-        {"index": 2, "start": 2.5, "end": 5.0,
-         "text": "Tapi kondisinya masih rusak."},
-        {"index": 3, "start": 5.0 + attention_gap, "end": 9.0 + attention_gap,
-         "text": "Apa yang sebenarnya terjadi?"},
-        {"index": 4, "start": 9.0 + attention_gap, "end": reveal_start - 1.0,
-         "text": "Kita belum tahu bagaimana hasil akhirnya."},
+    proposed = [
+        (2.5, 5.0, "Tapi kondisinya masih rusak."),
+        (5.0 + attention_gap, 9.0 + attention_gap, "Apa yang sebenarnya terjadi?"),
+        (9.0 + attention_gap, reveal_start - 1.0,
+         "Kita belum tahu bagaimana hasil akhirnya."),
     ]
+    attention = []
+    for index, (start, end, text) in enumerate(proposed, 2):
+        end = min(end, reveal_start - 0.1)
+        if start < reveal_start and end > start:
+            attention.append({
+                "index": index, "start": start, "end": end, "text": text,
+            })
     reveal = {"index": 5, "start": reveal_start, "end": reveal_start + 2.0,
               "text": "Inilah hasil pengecatan motor."}
     payoff = {"index": 6, "start": payoff_start, "end": payoff_end,
               "text": "Hasil akhirnya keren banget."}
     return [hook, *attention, reveal, payoff]
-
 
 class StructuredHarpTests(unittest.TestCase):
     def test_complete_story_uses_independent_stage_scores_and_weights(self):
@@ -123,7 +127,7 @@ class StructuredHarpTests(unittest.TestCase):
         candidates = analyze_structured_candidates(segments, score_segment)
         moments = [item for item in candidates if item["tipe"] == "moment"]
         self.assertTrue(moments)
-        self.assertIsNone(moments[0]["alasan_gugur"] if moments[0]["harp_eligible"] else None)
+        self.assertIn("hook_score_below_6", moments[0]["alasan_gugur"])
         self.assertIsNotNone(moments[0]["emosi"])
         self.assertEqual(moments[0]["segmen"]["reveal"]["teks"], "")
         self.assertEqual(moments[0]["segmen"]["payoff"]["teks"], "")
