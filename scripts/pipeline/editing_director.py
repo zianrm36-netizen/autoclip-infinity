@@ -155,12 +155,19 @@ def parse_adaptive_directions(content: str, candidates: list[dict[str, Any]]) ->
 def direct_candidates(
     candidates: list[dict[str, Any]], router: Any,
     campaign_strategy: dict[str, Any] | None = None,
+    max_candidates: int = 5,
 ) -> dict[str, Any]:
-    """Attach HARP-timed overlay events; model output never supplies timestamps."""
+    """Direct the same score-ranked clip set the renderer will select."""
     if not candidates:
         return {"status": "skipped", "directions": [], "candidates": []}
-    bounded = candidates[:5]
     try:
+        from scripts.pipeline.renderer import select_clips
+        selected = select_clips(candidates, max_clips=max_candidates)
+        selected_indices = [
+            next(index for index, candidate in enumerate(candidates) if candidate is item)
+            for item in selected
+        ]
+        bounded = [candidates[index] for index in selected_indices]
         specs_by_index = [_stage_specs(candidate) for candidate in bounded]
     except (TypeError, ValueError, OverflowError):
         return {
@@ -211,6 +218,7 @@ def direct_candidates(
         normalized = []
         for direction in directions:
             index = direction["index"]
+            original_index = selected_indices[index]
             stage_specs = {spec["stage"]: spec for spec in specs_by_index[index]}
             events, stage_directions = [], []
             for stage in direction["stages"]:
@@ -226,13 +234,13 @@ def direct_candidates(
                     "visual_direction": stage["visual_direction"],
                 })
                 stage_directions.append(dict(stage))
-            enriched[index]["overlay_events"] = events
-            enriched[index]["subtitle_style"] = direction["subtitle_style"]
+            enriched[original_index]["overlay_events"] = events
+            enriched[original_index]["subtitle_style"] = direction["subtitle_style"]
             if stage_directions:
-                enriched[index]["on_screen_text"] = stage_directions[0]["on_screen_text"]
-                enriched[index]["text_placement"] = stage_directions[0]["text_placement"]
+                enriched[original_index]["on_screen_text"] = stage_directions[0]["on_screen_text"]
+                enriched[original_index]["text_placement"] = stage_directions[0]["text_placement"]
             normalized.append({
-                "index": index, "subtitle_style": direction["subtitle_style"],
+                "index": original_index, "subtitle_style": direction["subtitle_style"],
                 "stages": stage_directions, "overlay_events": events,
             })
         return {
