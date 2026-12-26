@@ -1,0 +1,85 @@
+name: AUTOCLIP Source Capacity Preflight
+
+on:
+  # Manual, read-only metadata and runner-capacity check. Never downloads or processes media.
+  workflow_dispatch:
+    inputs:
+      video_file:
+        description: "Exact filename inside Google Drive AUTOCLIP_INFINITY/INPUT"
+        required: true
+        default: "tikmate.app_7713142697971797268.mp4"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-source-capacity-preflight
+  cancel-in-progress: false
+
+jobs:
+  source-capacity:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout staging code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: cloud-agent-integration-staging
+          persist-credentials: false
+
+      - name: Install rclone
+        run: |
+          set -euo pipefail
+          curl -fsS https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Configure Google Drive (read-only checks only)
+        env:
+          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
+        run: |
+          set -euo pipefail
+          python scripts/configure_rclone_from_secrets.py
+          python scripts/verify_drive_root.py
+
+      - name: Validate exact source metadata and runner capacity (no download)
+        env:
+          VIDEO_FILE: ${{ inputs.video_file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$VIDEO_FILE" || "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" || "$VIDEO_FILE" == "." || "$VIDEO_FILE" == ".." ]]; then
+            echo "Invalid source filename; refusing preflight."
+            exit 2
+          fi
+          mkdir -p preflight-report
+          python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE" > preflight-report/source-capacity.json
+          python - <<'PY'
+          import json
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          report_path = Path("preflight-report/source-capacity.json")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          report.update({
+              "schema_version": 1,
+              "checked_at": datetime.now(timezone.utc).isoformat(),
+              "download_performed": False,
+              "render_performed": False,
+              "drive_modified": False,
+          })
+          report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(report, indent=2))
+          PY
+
+      - name: Publish read-only capacity report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: source-capacity-preflight
+          path: preflight-report/
+          if-no-files-found: warn
+          retention-days: 1
