@@ -12,6 +12,10 @@ from scripts import cloud_runner
 
 
 class FakeHeartbeat:
+    def __init__(self, task_id: str, lease_token: str):
+        self.task_id = task_id
+        self.lease_token = lease_token
+
     def start(self):
         return None
 
