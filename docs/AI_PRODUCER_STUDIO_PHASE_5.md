@@ -4,7 +4,7 @@ Status: implementation in review on `feat/phase-5-adaptive-quality-control`.
 
 ## Quality-control pipeline
 
-1. **Deterministic media integrity:** each successful render is independently inspected with FFprobe for H.264, exact 720x1280 portrait dimensions, expected duration, and audio presence. FFmpeg performs a full decode to detect corrupt/truncated media.
+1. **Deterministic media integrity:** each successful render is independently inspected with FFprobe for H.264, exact 720x1280 portrait dimensions, 23.5–60 fps, expected duration, and AAC audio presence. FFmpeg performs a strict full decode (`-xerror`) to detect corrupt/truncated media.
 2. **Rendered-frame visual review:** when enabled by the cloud workflow, Gemini Vision samples two frames per rendered clip. The review is bounded to the renderer's maximum of five clips; it does not claim continuous motion or frame-by-frame tracking.
 3. **Evidence-led AI assessment:** the existing AI Router evaluates sampled visual descriptions alongside HARP v4 Hook/Attention/Reveal/Payoff evidence, campaign strategy, and timed editing directions. It scores campaign alignment, story coherence, text/evidence alignment, and sampled visual alignment.
 4. **Fail-closed outcomes:** a clip passes only when technical checks pass, rendered visual review is available, the AI response is complete and valid, all four quality flags are true, and the score is at least 7/10. Unavailable/ambiguous AI evidence becomes `review`; technical corruption or an explicit AI rejection becomes `rejected`.
