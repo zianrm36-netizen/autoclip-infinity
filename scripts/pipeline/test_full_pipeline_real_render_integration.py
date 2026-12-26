@@ -34,7 +34,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
                     "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=24",
                     "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=44100",
-                    "-t", "8", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-t", "32", "-c:v", "libx264", "-preset", "ultrafast",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", str(video),
                 ],
                 check=True,
@@ -43,17 +43,45 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                 timeout=60,
             )
             transcript.write_text(
-                "1\n00:00:00,000 --> 00:00:07,000\n"
-                "Ini dia hasil akhirnya, proses restorasi dimulai dari awal.\n",
+                "1\n00:00:01,000 --> 00:00:03,000\n"
+                "Kali ini kita bandingkan hasil restorasi ini.\n\n"
+                "2\n00:00:03,500 --> 00:00:05,000\n"
+                "Tapi kondisinya masih rusak.\n\n"
+                "3\n00:00:06,000 --> 00:00:09,000\n"
+                "Apa yang sebenarnya terjadi?\n\n"
+                "4\n00:00:09,000 --> 00:00:13,000\n"
+                "Kita belum tahu bagaimana hasil akhirnya.\n\n"
+                "5\n00:00:14,000 --> 00:00:16,000\n"
+                "Inilah hasil pengecatan motor.\n\n"
+                "6\n00:00:29,000 --> 00:00:31,000\n"
+                "Hasil akhirnya keren banget.\n",
                 encoding="utf-8",
             )
 
             candidate = {
+                "tipe": "harp",
+                "harp_version": "4.0",
+                "harp_eligible": True,
+                "alasan_gugur": None,
                 "category": "HOOK",
+                "start": 1.0,
+                "end": 31.5,
                 "start_seconds": 1.0,
-                "end_seconds": 5.0,
-                "rule_score": 40,
-                "evidence": "synthetic integration fixture",
+                "end_seconds": 31.5,
+                "duration_seconds": 30.5,
+                "rule_score": 80,
+                "average_score": 80,
+                "skor_harp": 8.0,
+                "loop": False,
+                "attention_max_gap_seconds": 1.0,
+                "reveal_position_ratio": 13 / 30.5,
+                "evidence": "Kali ini kita bandingkan hasil restorasi ini. Tapi kondisinya masih rusak. Apa yang sebenarnya terjadi? Kita belum tahu bagaimana hasil akhirnya. Inilah hasil pengecatan motor. Hasil akhirnya keren banget.",
+                "segmen": {
+                    "hook": {"start": 1.0, "end": 3.0, "teks": "Kali ini kita bandingkan hasil restorasi ini.", "skor": 8.0, "sentence_boundary": True},
+                    "attention": {"start": 3.0, "end": 14.0, "teks": "Tapi kondisinya masih rusak. Apa yang sebenarnya terjadi? Kita belum tahu bagaimana hasil akhirnya.", "skor": 8.0},
+                    "reveal": {"start": 14.0, "end": 16.0, "teks": "Inilah hasil pengecatan motor.", "skor": 8.0, "sentence_boundary": True},
+                    "payoff": {"start": 29.0, "end": 31.0, "teks": "Hasil akhirnya keren banget.", "skor": 8.0, "sentence_boundary": True},
+                },
             }
 
             def verify(candidates, router, min_confidence=7):
