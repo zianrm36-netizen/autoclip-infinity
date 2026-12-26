@@ -131,7 +131,8 @@ def validate_candidates(
                             reason = "duration_outside_25_60_seconds"
                 if reason is None and candidate.get("tipe") == "moment":
                     emotion = candidate.get("emosi")
-                    hook = candidate.get("segmen", {}).get("hook", {})
+                    moment_segments = candidate.get("segmen")
+                    hook = moment_segments.get("hook", {}) if isinstance(moment_segments, dict) else {}
                     if not isinstance(emotion, dict) or not _number(emotion.get("skor")) or emotion["skor"] < 6:
                         reason = "moment_emotion_score_below_6"
                     elif not isinstance(hook, dict) or not _number(hook.get("skor")) or hook["skor"] < 6:
