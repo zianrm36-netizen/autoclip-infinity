@@ -33,13 +33,13 @@ def parse_campaign_strategy(content: str) -> dict[str, Any]:
     if not isinstance(data, dict):
         raise ValueError("campaign strategy harus berupa object")
     campaign_type = data.get("campaign_type")
-    if campaign_type not in CAMPAIGN_TYPES:
+    if not isinstance(campaign_type, str) or campaign_type not in CAMPAIGN_TYPES:
         raise ValueError("campaign_type tidak didukung")
     confidence = data.get("confidence")
     if isinstance(confidence, bool) or not isinstance(confidence, int) or not 0 <= confidence <= 10:
         raise ValueError("confidence harus integer 0-10")
     evidence_basis = data.get("evidence_basis")
-    if evidence_basis not in EVIDENCE_BASES:
+    if not isinstance(evidence_basis, str) or evidence_basis not in EVIDENCE_BASES:
         raise ValueError("evidence_basis tidak didukung")
     evidence = data.get("evidence")
     if not isinstance(evidence, list) or len(evidence) > 3:
