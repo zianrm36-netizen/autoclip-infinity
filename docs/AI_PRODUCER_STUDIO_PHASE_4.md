@@ -1,6 +1,6 @@
 # AUTOCLIP AI Producer Studio — Phase 4: Adaptive Editing Director
 
-Status: implementation in review on `feat/phase-4-adaptive-editing-director`.
+Status: complete and merged through [PR #128](https://github.com/zianrm36-netizen/autoclip-infinity/pull/128) to `cloud-agent-integration-staging`.
 
 ## What changed
 
@@ -23,4 +23,4 @@ Status: implementation in review on `feat/phase-4-adaptive-editing-director`.
 
 ## Validation boundary
 
-Unit and synthetic renderer tests validate HARP stage mapping, moment handling, timestamp immutability, stage-window filters, subtitle presets, and temporary-file cleanup. CI does not use a real video or consume live provider quota. A user-approved real processing run is still required to evaluate actual visual placement and creative quality.
+Unit and synthetic renderer tests validate HARP stage mapping, moment handling, timestamp immutability, stage-window filters, subtitle presets, clip-selection alignment, and temporary-file cleanup. PR Pipeline Tests [#51979945176](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51979945176) and post-merge Pipeline Tests [#51980061443](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51980061443) passed. The synthetic FFmpeg smoke test exercises a real timed drawtext render. CI does not use a real user video or consume live provider quota. A separately approved real processing run is still required to evaluate actual visual placement and creative quality.
