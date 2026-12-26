@@ -129,10 +129,15 @@ class StructuredHarpTests(unittest.TestCase):
         )
         harp = [item for item in candidates if item["tipe"] == "harp"]
         self.assertTrue(harp)
+        candidates_with_reveal = [
+            item for item in harp if item["segmen"]["reveal"]["start"] is not None
+        ]
+        self.assertTrue(candidates_with_reveal)
         self.assertTrue(all(
             "reveal_outside_40_75_percent" in item["alasan_gugur"]
-            for item in harp
+            for item in candidates_with_reveal
         ))
+        self.assertTrue(all(not item["harp_eligible"] for item in harp))
         accepted, rejected = validate_candidates(harp, 31.0)
         self.assertEqual(accepted, [])
         self.assertTrue(any("reveal_outside_40_75_percent" in item["reason"] for item in rejected))
