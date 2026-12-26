@@ -29,6 +29,7 @@ from renderer import render_all  # noqa: E402
 from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
 from editing_director import direct_candidates  # noqa: E402
 from campaign_intelligence import analyze_campaign  # noqa: E402
+from adaptive_quality_control import assess_rendered_clips  # noqa: E402
 
 ANALYZER_VERSION = "4.0"
 DEFAULT_JOB_ID = "PIPELINE-001"
@@ -435,11 +436,51 @@ def run_pipeline(
     report["clips"] = render_results
     report["files"]["clips_dir"] = str(clips_dir)
 
+    # 9. Adaptive Quality Control: deterministic media validation plus
+    # bounded rendered-frame review and evidence-led AI assessment.
+    qc_started = time.perf_counter()
+    try:
+        quality_result = assess_rendered_clips(
+            render_results,
+            candidates_for_render,
+            campaign_result,
+            router,
+        )
+    except Exception as exc:
+        quality_result = {
+            "status": "review",
+            "reason": f"quality_control_exception:{type(exc).__name__}",
+            "clips_reviewed": len(render_results),
+            "clips_passed": 0,
+            "clips_review": len(render_results),
+            "clips_rejected": 0,
+            "clips": [],
+            "execution_authorized": False,
+            "drive_write_authorized": False,
+        }
+    quality_path = output_dir / "quality_control.json"
+    quality_path.write_text(
+        json.dumps(quality_result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    report["files"]["quality_control"] = str(quality_path)
+    report["quality_control_status"] = quality_result["status"]
+    report["quality_control_reason"] = quality_result.get("reason")
+    report["counts"]["quality_passed"] = quality_result.get("clips_passed", 0)
+    report["counts"]["quality_review"] = quality_result.get("clips_review", 0)
+    report["counts"]["quality_rejected"] = quality_result.get("clips_rejected", 0)
+    report["stage_timings_seconds"]["quality_control"] = round(
+        time.perf_counter() - qc_started, 3
+    )
+
     if failed and not successful:
         report["status"] = "failed_render"
         report["errors"].append(f"all {len(failed)} clips failed to render")
     elif failed:
         report["status"] = "completed_partial"
+    elif quality_result["status"] == "rejected":
+        report["status"] = "quality_rejected"
+    elif quality_result["status"] != "passed":
+        report["status"] = "completed_qc_review"
     else:
         report["status"] = "completed"
 
