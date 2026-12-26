@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 from pathlib import Path
@@ -29,7 +30,9 @@ def validate_remote_source(remote_path: str) -> dict:
         or "\\" in filename
     ):
         raise ValueError("Remote source must be one exact filename inside gdrive:INPUT")
-    free_bytes, source_size = ensure_local_space_for_source(remote_path)
+    # Keep Cloud Runner diagnostics off stdout so callers can parse the JSON report.
+    with contextlib.redirect_stdout(sys.stderr):
+        free_bytes, source_size = ensure_local_space_for_source(remote_path)
     if source_size <= 0:
         raise RuntimeError("Source file is empty; refusing download")
     return {
