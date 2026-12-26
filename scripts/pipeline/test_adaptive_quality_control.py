@@ -1,0 +1,213 @@
+"""Tests for adaptive post-render quality control."""
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+from scripts.pipeline.adaptive_quality_control import (
+    _parse_ai_review, assess_rendered_clips, inspect_rendered_clip,
+)
+
+
+def ffprobe_payload(duration=30.0, width=720, height=1280, codec="h264", audio=True):
+    streams = [{
+        "codec_type": "video", "codec_name": codec,
+        "width": width, "height": height, "avg_frame_rate": "30/1",
+    }]
+    if audio:
+        streams.append({"codec_type": "audio", "codec_name": "aac"})
+    return json.dumps({"format": {"duration": str(duration)}, "streams": streams})
+
+
+def fake_runner_factory(probe=None, decode_returncode=0):
+    def run(cmd, **kwargs):
+        if cmd[0] == "ffprobe":
+            return SimpleNamespace(returncode=0, stdout=probe or ffprobe_payload(), stderr="")
+        return SimpleNamespace(returncode=decode_returncode, stdout="", stderr="decode failed")
+    return run
+
+
+def clip_fixture(path):
+    path.write_bytes(b"fake mp4 bytes")
+    return {
+        "ok": True, "index": 1, "filename": "HOOK_01_0s.mp4",
+        "output_path": str(path), "category": "HOOK",
+        "start_seconds": 10.0, "end_seconds": 40.0,
+        "duration_seconds": 30.0, "rule_score": 55,
+        "evidence": "Lihat hasil restorasi motor ini",
+    }
+
+
+def candidate_fixture():
+    return {
+        "tipe": "harp", "start_seconds": 10.0, "end_seconds": 40.0,
+        "skor_harp": 8.5,
+        "segmen": {
+            "hook": {"start": 10.0, "end": 12.0, "teks": "Lihat hasil restorasi", "skor": 8},
+            "attention": {"start": 12.0, "end": 24.0, "teks": "Kondisi awal rusak", "skor": 8},
+            "reveal": {"start": 24.0, "end": 30.0, "teks": "Proses pengecatan", "skor": 8},
+            "payoff": {"start": 30.0, "end": 40.0, "teks": "Hasil akhirnya mengkilap", "skor": 9},
+        },
+        "overlay_events": [{
+            "stage": "hook", "on_screen_text": "HASIL RESTORASI",
+            "text_placement": "upper_third",
+        }],
+    }
+
+
+def ai_response(decision="pass", score=9):
+    return json.dumps({"results": [{
+        "index": 0, "score": score, "decision": decision,
+        "campaign_alignment": True, "story_coherence": True,
+        "text_evidence_alignment": True, "visual_alignment": True,
+        "issues": [], "recommendations": [],
+    }]})
+
+
+class FakeRouter:
+    def __init__(self, content=None, ok=True):
+        self.content = content or ai_response()
+        self.ok = ok
+        self.calls = []
+
+    def route_call(self, messages):
+        self.calls.append(messages)
+        return SimpleNamespace(ok=self.ok, content=self.content)
+
+
+class AdaptiveQualityControlTests(unittest.TestCase):
+    def test_technical_inspection_passes_h264_portrait_full_decode(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            result = inspect_rendered_clip(clip, runner=fake_runner_factory())
+        self.assertEqual(result["status"], "passed")
+        self.assertTrue(result["checks"]["full_decode"])
+        self.assertTrue(result["checks"]["portrait_720x1280"])
+
+    def test_rejects_resolution_codec_duration_and_decode_failures(self):
+        cases = [
+            (ffprobe_payload(width=1080, height=1920), 0, "resolution_not_720x1280"),
+            (ffprobe_payload(codec="hevc"), 0, "video_codec_not_h264"),
+            (ffprobe_payload(duration=20), 0, "duration_mismatch"),
+            (ffprobe_payload(), 1, "full_decode_failed"),
+        ]
+        for payload, decode_code, expected_reason in cases:
+            with self.subTest(reason=expected_reason), tempfile.TemporaryDirectory() as td:
+                clip = clip_fixture(Path(td) / "clip.mp4")
+                result = inspect_rendered_clip(
+                    clip, runner=fake_runner_factory(payload, decode_code)
+                )
+                self.assertIn(expected_reason, result["reasons"])
+                self.assertEqual(result["status"], "rejected")
+
+    def test_missing_audio_requires_human_review_not_automatic_pass(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            result = inspect_rendered_clip(
+                clip, runner=fake_runner_factory(ffprobe_payload(audio=False))
+            )
+        self.assertEqual(result["status"], "review")
+        self.assertIn("audio_stream_missing", result["reasons"])
+
+    def test_missing_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = {
+                "output_path": str(Path(td) / "missing.mp4"),
+                "duration_seconds": 30,
+            }
+            result = inspect_rendered_clip(clip)
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("rendered_file_missing", result["reasons"])
+
+    def test_ai_review_parser_requires_complete_boolean_checks(self):
+        parsed = _parse_ai_review(ai_response(), 1)
+        self.assertEqual(parsed[0]["score"], 9)
+        bad = json.loads(ai_response())
+        del bad["results"][0]["visual_alignment"]
+        with self.assertRaisesRegex(ValueError, "visual_alignment"):
+            _parse_ai_review(json.dumps(bad), 1)
+        with self.assertRaisesRegex(ValueError, "count mismatch"):
+            _parse_ai_review('{"results":[]}', 1)
+
+    def test_full_assessment_passes_only_with_technical_visual_and_ai_evidence(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            router = FakeRouter()
+            result = assess_rendered_clips(
+                [clip], [candidate_fixture()],
+                {"strategy": {"campaign_type": "restoration_transformation"}},
+                router, enable_visual_review=True,
+                vision_analyzer=lambda path, max_frames: {
+                    "status": "success", "provider": "gemini",
+                    "frames_analyzed": max_frames,
+                    "scenes": [
+                        {"timestamp_seconds": 7.5, "description": "motor sebelum dicat"},
+                        {"timestamp_seconds": 22.5, "description": "hasil motor setelah dicat"},
+                    ],
+                },
+                runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["clips_passed"], 1)
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+        self.assertEqual(len(router.calls), 1)
+        self.assertIn("visual_evidence", router.calls[0][0]["content"])
+
+    def test_vision_disabled_fails_closed_to_review_and_skips_ai_pass(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            router = FakeRouter()
+            result = assess_rendered_clips(
+                [clip], [candidate_fixture()], {}, router,
+                enable_visual_review=False, runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "review")
+        self.assertEqual(result["reason"], "rendered_visual_review_unavailable")
+        self.assertEqual(router.calls, [])
+
+    def test_ai_reject_blocks_quality_pass(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            result = assess_rendered_clips(
+                [clip], [candidate_fixture()], {}, FakeRouter(ai_response("reject", 3)),
+                enable_visual_review=True,
+                vision_analyzer=lambda path, max_frames: {
+                    "status": "success", "provider": "gemini",
+                    "frames_analyzed": 2, "scenes": [{"description": "visual"}],
+                },
+                runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["clips_rejected"], 1)
+
+    def test_ai_failure_is_review_not_pass(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            result = assess_rendered_clips(
+                [clip], [candidate_fixture()], {}, FakeRouter("not json"),
+                enable_visual_review=True,
+                vision_analyzer=lambda path, max_frames: {
+                    "status": "success", "provider": "gemini",
+                    "frames_analyzed": 2, "scenes": [{"description": "visual"}],
+                },
+                runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "review")
+        self.assertIn("ai_quality_review_unavailable", result["reason"])
+
+    def test_failed_render_never_reaches_ai_router(self):
+        router = FakeRouter()
+        result = assess_rendered_clips(
+            [{"ok": False, "filename": "broken.mp4"}], [], {}, router,
+        )
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(router.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
