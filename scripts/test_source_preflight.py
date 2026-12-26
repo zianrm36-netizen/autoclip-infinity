@@ -1,4 +1,6 @@
 """Tests for the shared full-pipeline source preflight."""
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +20,25 @@ class SourcePreflightTests(unittest.TestCase):
         self.assertEqual(result["status"], "capacity_ready")
         self.assertEqual(result["source_file"], "source video.mp4")
         self.assertEqual(result["size_bytes"], 12345)
+
+    def test_remote_capacity_diagnostics_do_not_pollute_json_stdout(self):
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        def capacity_check(remote_path):
+            print("+ (timeout=120s) rclone lsjson --stat", remote_path)
+            return (8 * 1024**3, 12345)
+
+        with patch(
+            "scripts.source_preflight.ensure_local_space_for_source",
+            side_effect=capacity_check,
+        ):
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                result = validate_remote_source("gdrive:INPUT/source.mp4")
+
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("rclone lsjson", stderr.getvalue())
+        self.assertEqual(result["status"], "capacity_ready")
 
     def test_remote_source_rejects_paths_outside_input_or_nested_paths(self):
         invalid = (
