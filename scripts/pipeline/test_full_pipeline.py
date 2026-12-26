@@ -369,8 +369,9 @@ class TestRunPipelineFlow(unittest.TestCase):
                 "execution_authorized": False, "drive_write_authorized": False,
             }
             with patch.object(FP, "analyze_video", return_value=visual_result) as vision, \
-                 patch.object(FP, "verify_candidates", return_value=verified) as verify, \
                  patch.object(FP, "analyze_campaign", return_value=campaign_result) as campaign, \
+                 patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=verified) as verify, \
                  patch.object(FP, "direct_candidates", return_value=director_result) as director, \
                  patch.object(FP, "render_all", return_value=_fake_render([True])) as render, \
                  patch.object(FP, "assess_rendered_clips", side_effect=lambda clips, *args, **kwargs: _fake_quality_control(clips)):

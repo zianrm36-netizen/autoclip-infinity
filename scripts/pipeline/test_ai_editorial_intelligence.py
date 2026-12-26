@@ -85,11 +85,10 @@ class EditorialDiscoveryTests(unittest.TestCase):
 
     def test_rejects_reveal_outside_required_window(self):
         data=payload()
-        data["candidates"][0]["stages"]["reveal"]["start_seconds"]=8.0
-        data["candidates"][0]["stages"]["reveal"]["end_seconds"]=12.0
-        result=parse_response(json.dumps(data),SEGMENTS,35.0)
+        data["candidates"][0]["end_seconds"]=40.0
+        result=parse_response(json.dumps(data),SEGMENTS,40.0)
         self.assertEqual(result["candidates"],[])
-        self.assertIn("stage order",result["rejected_candidates"][0]["reason"])
+        self.assertIn("reveal outside 40-75 percent",result["rejected_candidates"][0]["reason"])
 
     def test_rejects_payoff_cut_without_breath(self):
         data=payload()
