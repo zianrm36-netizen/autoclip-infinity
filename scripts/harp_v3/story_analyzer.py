@@ -385,14 +385,17 @@ def main():
             "status": "applied",
             "accepted": len(candidates),
             "rejected": len(rejected_candidates),
-            "min_candidate_duration_seconds": 25,\n            "max_candidate_duration_seconds": 60,\n            "max_attention_dead_gap_seconds": 2,\n            "payoff_breath_seconds": 0.5,
+            "min_candidate_duration_seconds": 25,
+            "max_candidate_duration_seconds": 60,
+            "max_attention_dead_gap_seconds": 2,
+            "payoff_breath_seconds": 0.5,
             "max_same_category_overlap_ratio": 0.30,
         },
         "rejected_candidates": rejected_candidates,
         "sequence_count": len(sequences),
         "method": (
-            "Indonesian contextual lexical heuristics, "
-            "bounded timestamp grouping and story sequencing"
+            "Structure-first HARP: independent stage scores, sentence boundaries, "
+            "40-75% reveal placement, protected payoff and bounded moment detection"
         ),
         "semantic_status": "heuristic_not_ai_verified",
         "limitations": [
