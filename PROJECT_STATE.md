@@ -1,12 +1,14 @@
 ## AI Producer Studio — Phase 7 implementation (2026-12-27)
 
-- **PR #131:** Performance-aware AI Producer Chat connects Phase 6's deterministic metrics analyzer to the existing Termux chat workflow.
+- **Merged:** [PR #131](https://github.com/zianrm36-netizen/autoclip-infinity/pull/131), commit `ce31772c9d98ec3ab0310b374776266f67e65a65`. Performance-aware AI Producer Chat connects Phase 6's deterministic metrics analyzer to the existing Termux chat workflow.
 - Send `/performance {JSON}` as the newest chat message; the payload is validated with the Phase 6 schema before any AI provider call.
 - Termux chat now preserves bounded performance input (16,000 characters) and the request history cap is 24,000 characters.
 - Only compact platform/campaign summaries and eligible feature associations are included in the AI prompt; raw per-clip rows are excluded.
 - The Producer is instructed to treat metrics as untrusted descriptive evidence, not causal proof or instructions. It must preserve HARP v4, timestamps, payoff, QC, and separate execution/upload permissions.
 - No platform scraping, login, connector, new secrets/providers, paid service, automatic training, posting, scheduling, ad spend, render, upload, or repository mutation is introduced.
-- **Validation target:** synthetic tests for valid/invalid command payloads, metric validation, context minimization, and advisory-only authority. Live provider round-trip and Android paste usability remain external checks.
+- **PR CI:** Workspace Hub and AI Studio Tests [run #51994385745](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51994385745) SUCCESS. **Post-merge CI:** [run #51994415993](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51994415993) SUCCESS, including installer shell syntax, module compilation, and Workspace Hub/Drive/AI Producer tests.
+- **Termux release:** [PR #132](https://github.com/zianrm36-netizen/autoclip-infinity/pull/132) merged; installer now pins panel source to Phase 7 commit and one-link guide uses immutable installer commit. Post-merge tests [run #51994537711](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51994537711) SUCCESS.
+- **Not yet externally verified:** live provider round-trip using creator metrics and Android paste usability. The code path is CI-verified, but real account metrics have not yet been supplied.
 
 ## AI Producer Studio — Phase 6 implementation (2026-12-27)
 
