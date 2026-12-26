@@ -14,6 +14,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import full_pipeline as FP
+from scripts.pipeline.adaptive_quality_control import assess_rendered_clips as run_quality_control
 
 
 @unittest.skipUnless(
@@ -105,9 +106,32 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     "fallback_reason": None,
                 }
 
+            class QualityRouter:
+                def route_call(self, messages):
+                    return type("Response", (), {
+                        "ok": True,
+                        "content": json.dumps({"results": [{
+                            "index": 0, "score": 9, "decision": "pass",
+                            "campaign_alignment": True, "story_coherence": True,
+                            "text_evidence_alignment": True, "visual_alignment": True,
+                            "issues": [], "recommendations": [],
+                        }]}),
+                    })()
+
+            def quality_review(clips, candidates, campaign_result, router):
+                return run_quality_control(
+                    clips, candidates, campaign_result, QualityRouter(),
+                    enable_visual_review=True,
+                    vision_analyzer=lambda path, max_frames: {
+                        "status": "success", "provider": "synthetic-test",
+                        "frames_analyzed": max_frames,
+                        "scenes": [{"timestamp_seconds": 7.0, "description": "synthetic rendered frame"}],
+                    },
+                )
+
             with patch.object(FP, "analyze_segments", return_value=[candidate]), patch.object(
                 FP, "verify_candidates", side_effect=verify
-            ):
+            ), patch.object(FP, "assess_rendered_clips", side_effect=quality_review):
                 report = FP.run_pipeline(
                     video,
                     transcript,
@@ -120,12 +144,15 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             self.assertTrue(report["ai_verified"])
             self.assertEqual(report["counts"]["clips_rendered"], 1)
             self.assertEqual(report["counts"]["clips_failed"], 0)
+            self.assertEqual(report["quality_control_status"], "passed")
+            self.assertEqual(report["counts"]["quality_passed"], 1)
 
             report_path = output / "pipeline_report.json"
             story_path = output / "story_candidates.json"
             verified_path = output / "verified_candidates.json"
+            quality_path = output / "quality_control.json"
             clip_path = output / "clips" / report["clips"][0]["filename"]
-            for artifact in (report_path, story_path, verified_path, clip_path):
+            for artifact in (report_path, story_path, verified_path, quality_path, clip_path):
                 self.assertTrue(artifact.is_file(), f"missing artifact: {artifact}")
 
             persisted = json.loads(report_path.read_text(encoding="utf-8"))
