@@ -26,6 +26,9 @@ jobs:
         with:
           python-version: "3.11"
 
+      - name: Install lightweight probe dependencies
+        run: python -m pip install --disable-pip-version-check -r requirements.txt
+
       - name: Run one direct Z.AI Standard API request
         env:
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
