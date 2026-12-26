@@ -130,7 +130,7 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
         self.assertIn("Pemeriksaan yang lolos: 2", summary)
         self.assertIn("Pemeriksaan yang gagal: 2", summary)
         self.assertIn("Status keamanan RENDER: BELUM SIAP", summary)
-        self.assertIn("PENGHAMBAT UTAMA:", summary)
+        self.assertIn("Langkah berikutnya:", summary)
         self.assertIn("Inventaris Drive belum tersedia.", summary)
         self.assertIn("Tidak ada render atau upload dijalankan.", summary)
 
@@ -175,11 +175,13 @@ jobs:
 
     def test_render_audit_blocks_when_workflow_guard_is_missing(self):
         from scripts.termux.projects.autoclip import main as panel
+        import base64
         import subprocess
         def fake_gh(args, timeout=30):
             if args[:2] == ["auth", "status"]:
                 return subprocess.CompletedProcess(args, 0, "", "")
-            return subprocess.CompletedProcess(args, 0, "workflow_dispatch:\n", "")
+            encoded = base64.b64encode("workflow_dispatch:\\n".encode("utf-8")).decode("ascii")
+            return subprocess.CompletedProcess(args, 0, encoded, "")
         with patch.object(panel, "_gh", side_effect=fake_gh), patch.object(
             panel, "DRIVE_INVENTORY", None
         ):
