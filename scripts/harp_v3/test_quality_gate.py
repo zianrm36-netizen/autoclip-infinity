@@ -16,7 +16,7 @@ def candidate(start=0, end=30, score=80, category="HARP", evidence="real transcr
         "tipe": "harp",
         "harp_eligible": True,
         "alasan_gugur": None,
-        "category": "HARP",
+        "category": "HOOK",
         "start_seconds": start,
         "end_seconds": end,
         "rule_score": score,
