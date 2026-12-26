@@ -52,14 +52,16 @@ class FaultDatabase {
   async batch(statements) {
     this.sqlite.exec("BEGIN IMMEDIATE");
     try {
+      const results = [];
       for (let index = 0; index < statements.length; index += 1) {
         if (this.failNextBatchAfter === index) {
           this.failNextBatchAfter = null;
           throw new Error("injected database batch failure");
         }
-        statements[index].run();
+        results.push(statements[index].run());
       }
       this.sqlite.exec("COMMIT");
+      return results;
     } catch (error) {
       this.sqlite.exec("ROLLBACK");
       throw error;
