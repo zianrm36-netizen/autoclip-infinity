@@ -21,14 +21,6 @@ MIN_PASS_SCORE = 7
 MAX_PROMPT_CHARS = 18_000
 
 
-def _finite_number(value: Any) -> bool:
-    return (
-        not isinstance(value, bool)
-        and isinstance(value, (int, float))
-        and math.isfinite(float(value))
-    )
-
-
 def inspect_rendered_clip(
     clip: dict[str, Any],
     runner: Callable[..., Any] = subprocess.run,
@@ -236,7 +228,7 @@ def _parse_ai_review(content: str, expected_count: int) -> dict[int, dict[str, A
 
 def _build_review_prompt(items: list[dict[str, Any]], campaign: dict[str, Any]) -> str:
     payload = {"campaign": campaign, "clips": items}
-    return (
+    prompt = (
         "You are a conservative post-render quality reviewer for short-form video clips. "
         "Review ONLY the supplied HARP v4 transcript evidence, campaign strategy, editing "
         "directions, and sampled rendered-frame descriptions. Do not invent unseen details. "
@@ -249,7 +241,10 @@ def _build_review_prompt(items: list[dict[str, Any]], campaign: dict[str, Any]) 
         "0-10; decision is pass/review/reject. Use review if evidence is insufficient. "
         "Pass only if all four flags are true and score >= 7. "
         + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
-    )[:MAX_PROMPT_CHARS]
+    )
+    if len(prompt) > MAX_PROMPT_CHARS:
+        raise ValueError("AI quality review prompt exceeds the bounded context budget")
+    return prompt
 
 
 def assess_rendered_clips(
@@ -323,9 +318,15 @@ def assess_rendered_clips(
     elif router is None:
         overall = "review"
         ai_reason = "ai_router_unavailable"
+        for item in inspected:
+            if item["status"] != "rejected":
+                item["status"] = "review"
     elif any(item["vision"]["status"] != "success" for item in inspected):
         overall = "review"
         ai_reason = "rendered_visual_review_unavailable"
+        for item in inspected:
+            if item["status"] != "rejected":
+                item["status"] = "review"
     else:
         try:
             response = router.route_call([{
@@ -360,6 +361,9 @@ def assess_rendered_clips(
         except Exception as exc:
             overall = "review"
             ai_reason = f"ai_quality_review_unavailable:{type(exc).__name__}"
+            for item in inspected:
+                if item["status"] != "rejected":
+                    item["status"] = "review"
 
     return {
         "status": overall,
