@@ -89,6 +89,32 @@ class TestScoring(unittest.TestCase):
 
 
 class TestAnalyzeSegments(unittest.TestCase):
+    def test_product_review_language_generates_complete_story_sequence(self):
+        segments = [
+            {"index": 1, "start": 0.0, "end": 4.0, "duration": 4.0,
+             "text": "Kali ini kita bandingkan tiga kamera Kodak."},
+            {"index": 2, "start": 8.0, "end": 12.0, "duration": 4.0,
+             "text": "Apa perbedaan kualitas foto dan video dari masing-masing kamera?"},
+            {"index": 3, "start": 35.0, "end": 39.0, "duration": 4.0,
+             "text": "Kita coba fitur zoom dan mode malam untuk melihat hasil fotonya."},
+            {"index": 4, "start": 75.0, "end": 79.0, "duration": 4.0,
+             "text": "Menurut saya, kamera ini paling worth it dan jadi rekomendasi."},
+        ]
+        candidates = sa.analyze_segments(segments)
+        candidates, rejected = sa.validate_candidates(candidates, 216.8)
+        sequences = sa.build_story_sequences(candidates)
+        categories = {item["category"] for item in candidates}
+        self.assertEqual(rejected, [])
+        self.assertTrue({"HOOK", "ATTENTION", "REVEAL", "PAYOFF"}.issubset(categories))
+        self.assertTrue(any(item["sequence_complete"] for item in sequences))
+
+    def test_product_review_keywords_are_not_confined_to_automotive_niche(self):
+        score, phrases, keywords = sa.score_segment(
+            "fitur kamera, kualitas lensa, dan resolusi video", "REVEAL"
+        )
+        self.assertGreaterEqual(score, sa.MIN_SCORE)
+        self.assertTrue({"kamera", "lensa", "resolusi", "video"}.intersection(keywords))
+
     def test_empty_input(self):
         self.assertEqual(sa.analyze_segments([]), [])
 
@@ -208,7 +234,7 @@ class TestMainIntegration(unittest.TestCase):
                 sys.argv = old_argv
             self.assertTrue(out.exists())
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.3")
+            self.assertEqual(data["analyzer_version"], "3.4")
             self.assertEqual(data["segment_count"], 4)
             self.assertGreater(data["candidate_count"], 0)
             self.assertIn("story_sequences", data)
@@ -232,7 +258,7 @@ class TestRealTranscript(unittest.TestCase):
             finally:
                 sys.argv = old_argv
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.3")
+            self.assertEqual(data["analyzer_version"], "3.4")
             self.assertGreaterEqual(data["candidate_count"], 15)
             for cat in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF", "CTA"):
                 self.assertGreaterEqual(
