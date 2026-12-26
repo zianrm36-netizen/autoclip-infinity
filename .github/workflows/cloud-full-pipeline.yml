@@ -217,6 +217,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           AUTOCLIP_ENABLE_VISION: "true"
+          AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
           GEMINI_VISION_MODEL: gemini-2.5-flash
         run: |
           set -euo pipefail
@@ -272,12 +273,20 @@ jobs:
           print("Counts:", report["counts"])
           print("AI verified:", report.get("ai_verified"))
           print("Fallback reason:", report.get("fallback_reason"))
+          print("Adaptive quality control:", report.get("quality_control_status"))
+          print("Quality counts:", {
+              "passed": report["counts"].get("quality_passed", 0),
+              "review": report["counts"].get("quality_review", 0),
+              "rejected": report["counts"].get("quality_rejected", 0),
+          })
 
           successful_states = {
               "completed",
               "completed_partial",
               "completed_no_candidates",
               "completed_no_verified_candidates",
+              "completed_qc_review",
+              "quality_rejected",
           }
           if report.get("status") not in successful_states:
               raise SystemExit(
