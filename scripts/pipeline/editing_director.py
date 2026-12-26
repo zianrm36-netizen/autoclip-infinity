@@ -50,7 +50,7 @@ def parse_directions(content: str, candidate_count: int) -> list[dict[str, str]]
     return sorted(result, key=lambda item: item["index"])
 
 
-def direct_candidates(candidates: list[dict[str, Any]], router: Any) -> dict[str, Any]:
+def direct_candidates(\n    candidates: list[dict[str, Any]], router: Any,\n    campaign_strategy: dict[str, Any] | None = None,\n) -> dict[str, Any]:
     """Return enriched candidate copies; never authorizes execution or uploads."""
     if not candidates:
         return {"status": "skipped", "candidates": []}
