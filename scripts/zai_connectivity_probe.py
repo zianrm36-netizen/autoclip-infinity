@@ -113,7 +113,7 @@ def probe() -> tuple[int, dict]:
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": "Reply with exactly: ZAI_OK"}],
-        "max_tokens": 12,
+        "max_tokens": 256,
         "temperature": 0,
         "stream": False,
     }
@@ -155,7 +155,22 @@ def probe() -> tuple[int, dict]:
     latency_ms = int((time.monotonic() - started) * 1000)
     try:
         data = json.loads(body.decode("utf-8"))
-        reply = data["choices"][0]["message"]["content"]
+        choices = data.get("choices", []) if isinstance(data, dict) else []
+        choice = choices[0] if choices and isinstance(choices[0], dict) else {}
+        message = choice.get("message", {}) if isinstance(choice, dict) else {}
+        raw_content = message.get("content") if isinstance(message, dict) else None
+        if isinstance(raw_content, str):
+            reply = raw_content
+        elif isinstance(raw_content, list):
+            reply = "".join(
+                part.get("text", "") for part in raw_content
+                if isinstance(part, dict) and isinstance(part.get("text"), str)
+            )
+        else:
+            reply = ""
+        finish_reason = choice.get("finish_reason") if isinstance(choice, dict) else None
+        usage = data.get("usage", {}) if isinstance(data, dict) else {}
+        usage = usage if isinstance(usage, dict) else {}
     except (UnicodeDecodeError, json.JSONDecodeError, KeyError, IndexError, TypeError):
         return 1, {
             "status": "failed", "provider": "zai", "model": model,
@@ -168,13 +183,17 @@ def probe() -> tuple[int, dict]:
         return 1, {
             "status": "failed", "provider": "zai", "model": model,
             "http_status": status_code, "category": "empty_or_unsuccessful_response",
-            "latency_ms": latency_ms,
-            "message": "Z.AI did not return a usable text response.",
+            "latency_ms": latency_ms, "finish_reason": finish_reason,
+            "completion_tokens": usage.get("completion_tokens"),
+            "message": "Z.AI returned HTTP success but no usable final answer text.",
         }
 
     return 0, {
         "status": "ok", "provider": "zai", "model": model,
         "http_status": status_code, "latency_ms": latency_ms,
+        "finish_reason": finish_reason,
+        "prompt_tokens": usage.get("prompt_tokens"),
+        "completion_tokens": usage.get("completion_tokens"),
         "reply_preview": reply.strip()[:80],
         "message": "Direct Z.AI Standard API connectivity verified.",
     }
