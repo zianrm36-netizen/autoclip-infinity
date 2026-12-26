@@ -5,6 +5,7 @@ from .groq import GroqAdapter
 from .mock import MockAdapter
 from .openrouter import OpenRouterAdapter
 from .registry import ADAPTER_CLASSES, build_adapters, build_router
+from .zai import ZAIAdapter
 
 __all__ = [
     "AdapterResponse",
@@ -13,6 +14,7 @@ __all__ = [
     "GroqAdapter",
     "OpenRouterAdapter",
     "GeminiAdapter",
+    "ZAIAdapter",
     "ADAPTER_CLASSES",
     "build_adapters",
     "build_router",
