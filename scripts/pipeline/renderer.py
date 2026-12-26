@@ -20,6 +20,7 @@ DEFAULT_VIDEO_FILTER = (
     "pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black"
 )
 FFMPEG_TIMEOUT_S = 300
+MAX_TIMED_OVERLAY_SECONDS = 2.5
 SUBTITLE_STYLES = {
     "default": "FontName=DejaVu Sans,FontSize=18,Outline=2,Shadow=1,Alignment=2,MarginV=100",
     "bold": "FontName=DejaVu Sans,FontSize=20,Bold=1,Outline=3,Shadow=1,Alignment=2,MarginV=100",
@@ -111,9 +112,14 @@ def build_video_filter(
             f"borderw=3:bordercolor=black:box=1:boxcolor=black@0.45:"
             f"boxborderw=14:x=(w-text_w)/2:y={y_positions[text_placement]}"
         )
-    for event in overlay_events or []:
+    events = overlay_events or []
+    if len(events) > 4:
+        raise ValueError("too many timed overlay events")
+    for event in events:
         if not isinstance(event, dict) or event.get("text_path") is None:
             raise ValueError("invalid timed overlay event")
+        if event.get("stage") not in {"hook", "attention", "reveal", "payoff", "moment", "clip"}:
+            raise ValueError("unsupported timed overlay stage")
         placement = event.get("text_placement")
         start, end = event.get("start_seconds"), event.get("end_seconds")
         if placement not in y_positions:
@@ -121,7 +127,8 @@ def build_video_filter(
         if (isinstance(start, bool) or not isinstance(start, (int, float))
                 or isinstance(end, bool) or not isinstance(end, (int, float))
                 or not math.isfinite(float(start)) or not math.isfinite(float(end))
-                or start < 0 or end <= start):
+                or start < 0 or end <= start
+                or end - start > MAX_TIMED_OVERLAY_SECONDS + 1e-6):
             raise ValueError("invalid timed overlay interval")
         escaped = _escape_filter_path(Path(event["text_path"]))
         filters.append(
@@ -329,6 +336,8 @@ def render_all(
         placement = c.get("text_placement", "lower_third")
         overlay_text = c.get("on_screen_text")
         subtitle_style = c.get("subtitle_style", "default")
+        if subtitle_style not in SUBTITLE_STYLES:
+            subtitle_style = "default"
         timed_events: list[dict[str, Any]] = []
         try:
             if subtitle_segments:
@@ -360,7 +369,8 @@ def render_all(
                     relative_end = min(end - start, float(event_end) - start)
                     if relative_end <= relative_start:
                         continue
-                    safe_text = " ".join(text.split())[:90]
+                    safe_text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+                    safe_text = " ".join(safe_text.split())[:90]
                     if not safe_text:
                         continue
                     with tempfile.NamedTemporaryFile(
@@ -377,7 +387,8 @@ def render_all(
                         "end_seconds": round(relative_end, 3),
                     })
             elif isinstance(overlay_text, str) and overlay_text.strip():
-                safe_text = " ".join(overlay_text.split())[:90]
+                safe_text = re.sub(r"[\x00-\x1f\x7f]", " ", overlay_text)
+                safe_text = " ".join(safe_text.split())[:90]
                 if safe_text and placement in {
                     "top", "upper_third", "center", "lower_third", "bottom", "dynamic_safe_area"
                 }:
