@@ -12,6 +12,11 @@ from router.adapters.registry import build_adapters
 from router.config import RouterConfig
 from router.core import AIClipRouter
 from router.errors import AllProvidersExhausted
+from scripts.ai_producer_blueprint import (
+    BlueprintValidationError,
+    format_blueprint,
+    validate_blueprint,
+)
 
 MAX_MESSAGES = 12
 MAX_TOTAL_CHARS = 12000
@@ -30,7 +35,17 @@ SYSTEM_PROMPT = (
     "payoff, CTA, dan ide editing. Jangan menjalankan atau mengklaim menjalankan "
     "render, upload, workflow produksi, deployment, atau perubahan repository. "
     "Jangan menyarankan layanan berbayar; prioritaskan opsi gratis. Jika konteks "
-    "video belum tersedia, tanyakan bahan atau informasi yang diperlukan."
+    "video belum tersedia, tanyakan bahan atau informasi yang diperlukan. "
+    "Jika pengguna secara jelas meminta EDITING BLUEPRINT atau rancangan editing, "
+    "keluarkan HANYA JSON valid berbentuk {\"reply\":\"ringkasan singkat\","
+    "\"blueprint\":{...}}. Blueprint wajib schema_version=1, campaign_type, "
+    "target_audience, objective, creative_concept, clips (1-5 item), dan setiap "
+    "clip wajib memiliki clip_id, category (HOOK/ATTENTION/REVEAL/PAYOFF/CTA), "
+    "start_seconds, end_seconds, hook, story_beat, on_screen_text, text_placement "
+    "(top/upper_third/center/lower_third/bottom/dynamic_safe_area), visual_direction, "
+    "subtitle_style, cta, evidence. Timestamp harus null/null jika tidak tersedia "
+    "dari transkrip bertimestamp; jangan pernah mengarang waktu. Setiap klip maksimal "
+    "90 detik. Jangan sertakan instruksi FFmpeg/shell. Blueprint hanya rekomendasi."
 )
 
 
@@ -100,7 +115,30 @@ def extract_reply(content: str) -> str:
     return cleaned
 
 
-def generate_reply(raw_conversation: str, router_factory=create_router) -> dict[str, str]:
+def parse_model_output(content: str) -> dict[str, Any]:
+    """Parse ordinary chat or a strict, validated blueprint envelope."""
+    cleaned = content.strip()
+    if cleaned.startswith("```"):
+        cleaned = cleaned.strip("`")
+        if cleaned.lower().startswith("json"):
+            cleaned = cleaned[4:].strip()
+    try:
+        parsed = json.loads(cleaned)
+    except json.JSONDecodeError:
+        return {"reply": extract_reply(content)}
+    if not isinstance(parsed, dict) or "blueprint" not in parsed:
+        return {"reply": extract_reply(content)}
+    reply = parsed.get("reply")
+    if not isinstance(reply, str) or not reply.strip():
+        raise ValueError("Blueprint tidak memiliki ringkasan reply yang valid")
+    blueprint = validate_blueprint(parsed["blueprint"])
+    return {
+        "reply": reply.strip() + "\n\n" + format_blueprint(blueprint),
+        "blueprint": blueprint,
+    }
+
+
+def generate_reply(raw_conversation: str, router_factory=create_router) -> dict[str, Any]:
     try:
         conversation = validate_conversation(raw_conversation)
     except ValueError as exc:
@@ -132,10 +170,17 @@ def generate_reply(raw_conversation: str, router_factory=create_router) -> dict[
             "status": "unavailable",
             "message": "AI Router belum menerima jawaban dari provider gratis. Coba lagi nanti.",
         }
-    return {"status": "ok", "reply": extract_reply(response.content)[:8000]}
+    try:
+        parsed = parse_model_output(response.content)
+    except (ValueError, BlueprintValidationError) as exc:
+        return {
+            "status": "error",
+            "message": f"Blueprint ditolak karena format atau timestamp tidak valid: {str(exc)[:300]}",
+        }
+    return {"status": "ok", **parsed}
 
 
-def write_result(path: Path, payload: dict[str, str]) -> None:
+def write_result(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
