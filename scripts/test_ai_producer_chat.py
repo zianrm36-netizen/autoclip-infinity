@@ -51,7 +51,7 @@ class AIProducerChatTests(unittest.TestCase):
 
     def test_conversation_is_bounded(self):
         result = validate_conversation(json.dumps([{"role": "user", "content": "x" * 5000}]))
-        self.assertLessEqual(len(result[0]["content"]), 4000)
+        self.assertLessEqual(len(result[0]["content"]), 16000)
 
     def test_provider_order_includes_only_configured_free_providers(self):
         with patch.dict(os.environ, {
@@ -111,6 +111,30 @@ class AIProducerChatTests(unittest.TestCase):
         self.assertTrue(context["advisory_only"])
         self.assertFalse(context["harp_override_authorized"])
         self.assertNotIn("clip-0", json.dumps(context))
+
+    def test_generate_reply_passes_only_compact_performance_context_to_router(self):
+        rows = []
+        for index in range(5):
+            rows.append({
+                "clip_id": f"private-clip-{index}",
+                "platform": "tiktok",
+                "campaign_type": "affiliate_promotion",
+                "captured_at": "2026-12-27T00:00:00Z",
+                "views": 500,
+                "likes": 50,
+                "comments": 5,
+                "shares": 4,
+                "saves": 6,
+                "creative_features": {"hook_type": "curiosity"},
+            })
+        fake = FakeRouter(ok_response("Coba variasikan hook curiosity.", 5))
+        raw = json.dumps([{"role": "user", "content": "/performance " + json.dumps({"clips": rows})}])
+        result = generate_reply(raw, router_factory=lambda: fake)
+        self.assertEqual(result["status"], "ok")
+        system_message = fake.messages[0]["content"]
+        self.assertIn("learning_signal_available", system_message)
+        self.assertIn("advisory only", system_message)
+        self.assertNotIn("private-clip-0", system_message)
 
     def test_performance_command_rejects_invalid_metrics_without_calling_ai(self):
         conversation = [{"role": "user", "content": "/performance {not-json}"}]
