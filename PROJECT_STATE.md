@@ -3,7 +3,7 @@
 - User approved replacing the standalone HARP candidate generator with AI-owned editorial discovery; HARP v4 Hook/Attention/Reveal/Payoff standards are retained as AI policy.
 - Implementation branch: feat/ai-editorial-engine; PR #138 is open against cloud-agent-integration-staging. Initial AUTOCLIP Pipeline Tests run #52005000585 failed on two regression expectations; follow-up fixes were pushed, and the updated CI run is pending. No CI pass is claimed yet.
 - New runtime order: Visual Intelligence → Campaign Intelligence → AI Editorial candidate discovery → AI verification → Editing Director → FFmpeg Renderer → Adaptive QC.
-- The previous zero-candidate HARP early return is removed. A no-candidate AI response is an explicit outcome; AI/provider failure does not fall back to lexical candidate generation.
+- The previous zero-candidate HARP early return is removed. AI may choose a complete story, a self-contained moment, or no candidate; AI/provider failure does not fall back to lexical candidate generation.
 - Technical FFprobe/FFmpeg validation, upload eligibility, separate processing/upload consents, and read-only/owner-only boundaries remain unchanged.
 - No live video processing, rendering, Drive write, deployment, or queue claim is part of this code migration.
 - Design and safety contract: [docs/AI_EDITORIAL_ENGINE.md](docs/AI_EDITORIAL_ENGINE.md).
