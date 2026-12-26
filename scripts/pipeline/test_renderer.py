@@ -169,6 +169,67 @@ class TestSubtitleHelpers(unittest.TestCase):
             self.assertIn("y=h-text_h-150", cmd[cmd.index("-vf") + 1])
 
 
+class TestAdaptiveStageOverlays(unittest.TestCase):
+    def test_timed_overlay_filter_is_limited_to_stage_window(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "reveal.txt"
+            path.write_text("HASILNYA TERLIHAT", encoding="utf-8")
+            result = R.build_video_filter(
+                "scale=720:1280",
+                overlay_events=[{
+                    "text_path": str(path), "text_placement": "upper_third",
+                    "start_seconds": 4.0, "end_seconds": 6.5,
+                }],
+                subtitle_style="bold",
+            )
+            self.assertIn("enable='between(t,4.000,6.500)'", result)
+            self.assertIn("y=h*0.22", result)
+            self.assertIn("Bold=1", result)
+
+    def test_rejects_invalid_timed_overlay_window_and_style(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "overlay.txt"
+            path.write_text("TEXT", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "interval"):
+                R.build_video_filter(
+                    "scale=720:1280",
+                    overlay_events=[{
+                        "text_path": str(path), "text_placement": "top",
+                        "start_seconds": 3, "end_seconds": 2,
+                    }],
+                )
+            with self.assertRaisesRegex(ValueError, "subtitle style"):
+                R.build_video_filter("scale=720:1280", subtitle_style="model_custom")
+
+    def test_render_all_converts_source_times_to_clip_relative_and_cleans_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            output = Path(td) / "clips"
+            candidate = mk_cand("HOOK", 10.0, 20.0)
+            candidate["overlay_events"] = [{
+                "stage": "reveal", "start_seconds": 12.0, "end_seconds": 14.5,
+                "on_screen_text": "HASIL AKHIR", "text_placement": "upper_third",
+            }]
+            captured = {}
+
+            def fake_render(*args):
+                events = args[8]
+                captured["events"] = events
+                captured["text"] = Path(events[0]["text_path"]).read_text(encoding="utf-8")
+                captured["exists_during_render"] = Path(events[0]["text_path"]).exists()
+                captured["style"] = args[9]
+                return True, ""
+
+            with patch.object(R, "render_clip", side_effect=fake_render):
+                results = R.render_all(Path("source.mp4"), [candidate], output)
+            self.assertTrue(results[0]["ok"])
+            self.assertEqual(captured["text"], "HASIL AKHIR")
+            self.assertTrue(captured["exists_during_render"])
+            self.assertEqual(captured["events"][0]["start_seconds"], 2.0)
+            self.assertEqual(captured["events"][0]["end_seconds"], 4.5)
+            self.assertFalse(Path(captured["events"][0]["text_path"]).exists())
+            self.assertEqual(captured["style"], "default")
+
+
 class TestBuildCommand(unittest.TestCase):
     def test_structure(self):
         cmd = R.build_ffmpeg_command(Path("video.mp4"), 10.5, 13.0, Path("out.mp4"))
