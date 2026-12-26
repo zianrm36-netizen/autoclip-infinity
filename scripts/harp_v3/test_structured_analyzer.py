@@ -123,11 +123,16 @@ class StructuredHarpTests(unittest.TestCase):
              "text": "Ini kejadian yang tidak pernah gue duga."},
             {"index": 3, "start": 10.0, "end": 20.0,
              "text": "Semua orang masih tertawa melihat kejadian itu."},
+            {"index": 4, "start": 26.0, "end": 29.0,
+             "text": "Kita masih tertawa sampai sekarang."},
         ]
         candidates = analyze_structured_candidates(segments, score_segment)
         moments = [item for item in candidates if item["tipe"] == "moment"]
         self.assertTrue(moments)
-        self.assertIn("hook_score_below_6", moments[0]["alasan_gugur"])
+        self.assertTrue(moments[0]["harp_eligible"])
+        accepted, rejected = validate_candidates(moments, 29.0)
+        self.assertEqual(accepted, moments)
+        self.assertEqual(rejected, [])
         self.assertIsNotNone(moments[0]["emosi"])
         self.assertEqual(moments[0]["segmen"]["reveal"]["teks"], "")
         self.assertEqual(moments[0]["segmen"]["payoff"]["teks"], "")
