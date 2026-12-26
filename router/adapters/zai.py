@@ -9,7 +9,6 @@ from .base import AdapterResponse, error_response
 from ..zai_models import (
     ZAI_ALLOWED_MODELS,
     ZAI_DEFAULT_TEXT_MODEL,
-    ZAI_TEXT_MODELS,
     ZAI_VISION_MODEL,
 )
 
