@@ -57,6 +57,37 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["status"], "unavailable")
         self.assertEqual(result["reason"], "missing_api_key")
 
+    def test_zai_key_uses_only_glm_4_6v_flash_for_vision(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"40.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {"choices": [{"message": {"content": json.dumps({
+            "scenes": [
+                {"description": f"Frame {i}", "action": "terlihat", "objects": ["motor"], "text_regions": []}
+                for i in range(2)
+            ]
+        })}}]}
+        post = Mock(return_value=response)
+        with __import__("unittest").mock.patch.dict("os.environ", {"ZAI_API_KEY": "zai-secret"}, clear=True):
+            result = analyze_video("video.mp4", runner=runner, post=post)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["provider"], "zai")
+        self.assertEqual(result["model"], "glm-4.6v-flash")
+        self.assertEqual(result["frames_analyzed"], 2)
+        self.assertNotIn("zai-secret", json.dumps(result))
+        self.assertEqual(post.call_args.args[0], "https://api.z.ai/api/paas/v4/chat/completions")
+        self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer zai-secret")
+        payload = post.call_args.kwargs["json"]
+        self.assertEqual(payload["model"], "glm-4.6v-flash")
+        image_parts = [part for part in payload["messages"][0]["content"] if part["type"] == "image_url"]
+        self.assertEqual(len(image_parts), 2)
+        self.assertTrue(image_parts[0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
+
     def test_live_request_uses_bounded_frames_and_redacts_api_key(self):
         def runner(args, **kwargs):
             if args[0] == "ffprobe":
