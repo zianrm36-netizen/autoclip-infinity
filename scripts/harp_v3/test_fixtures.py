@@ -82,4 +82,4 @@ class TestShortVlogFixture(unittest.TestCase):
 
     def test_short_source_is_not_forced_into_25_second_clip(self):
         self.assertEqual(self.data["candidate_count"], 0)
-        self.assertGreaterEqual(self.data["quality_gate"]["rejected"], 0)
+        self.assertGreaterEqual(self.data["quality_gate"]["rejected"], 1)
