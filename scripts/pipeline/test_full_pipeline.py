@@ -16,24 +16,28 @@ if str(THIS_DIR) not in sys.path:
 import full_pipeline as FP
 
 SAMPLE_SRT = """1
-00:00:00,000 --> 00:00:03,000
-Kalian gak salah denger, ini cerita gue.
+00:00:00,000 --> 00:00:02,000
+Kali ini kita bandingkan hasil restorasi ini.
 
 2
-00:00:04,000 --> 00:00:07,000
-Awalnya motor ini rusak parah.
+00:00:02,500 --> 00:00:05,000
+Tapi kondisinya masih rusak.
 
 3
-00:00:08,000 --> 00:00:11,000
-Tahapan pertama proses pengecatan.
+00:00:06,000 --> 00:00:09,000
+Apa yang sebenarnya terjadi?
 
 4
-00:00:12,000 --> 00:00:15,000
-Untuk hasil akhirnya, keren banget.
+00:00:09,000 --> 00:00:13,000
+Kita belum tahu bagaimana hasil akhirnya.
 
 5
-00:00:16,000 --> 00:00:19,000
-Jangan lupa subscribe ya
+00:00:14,000 --> 00:00:16,000
+Inilah hasil pengecatan motor.
+
+6
+00:00:29,000 --> 00:00:31,000
+Hasil akhirnya keren banget.
 """
 
 EMPTY_MATCH_SRT = """1
