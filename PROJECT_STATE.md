@@ -5,7 +5,7 @@
 - Analysis is isolated by platform and campaign type. A learning signal requires at least five clips with at least 100 views each; feature associations require at least three eligible clips per feature value.
 - Missing data is never imputed. Signals are explicitly descriptive, not causal; snapshots may represent different clip ages.
 - No scraping, platform login, API credentials, provider calls, automatic training, posting, scheduling, ad spend, Drive write, or HARP override is introduced.
-- **Validation:** synthetic tests cover metric normalization, platform isolation, minimum sample/view floors, missing values, duplicate snapshots, invalid metrics, and no-side-effect authorization flags. PR Pipeline Tests run status is being verified.
+- **Validation:** synthetic tests cover metric normalization, platform isolation, minimum sample/view floors, missing values, duplicate snapshots, invalid metrics, and no-side-effect authorization flags. PR Pipeline Tests [run #51993570688](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51993570688) SUCCESS.
 - **Not yet verified:** compatibility with a real TikTok/Shopee export and usefulness on actual creator metrics. The analyzer is a standalone import/CLI, not an automatic platform connector.
 
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
