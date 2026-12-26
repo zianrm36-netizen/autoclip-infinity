@@ -37,7 +37,7 @@ Adding the secret enables Z.AI as a fallback; it does not itself authorize video
 
 ## Validation
 
-Automated tests mock HTTP responses. They validate endpoint construction, the default free model (`glm-4.5-flash`), the allowed text override, automatic vision-model selection for image messages, rejection of paid/unapproved models before network access, response parsing, authentication failures, rate limits, timeouts, and network errors. The automated tests mock HTTP responses. A separate live probe (run #52016267928, matrix Run #7) observed `glm-4.5-flash` returning HTTP 200 with a valid non-empty response in ~3.2 seconds, while `glm-4.7-flash` timed out after ~45.5 seconds. This single live observation supports the current default choice but does not guarantee future latency or uptime.
+Automated tests mock HTTP responses. They validate endpoint construction, the default free model (`glm-4.5-flash`), the allowed text override, automatic vision-model selection for image messages, rejection of paid/unapproved models before network access, response parsing, authentication failures, rate limits, timeouts, and network errors. A separate live probe (run #52016267928, matrix Run #7) observed `glm-4.5-flash` returning HTTP 200 with a valid non-empty response in ~3.2 seconds, while `glm-4.7-flash` timed out after ~45.5 seconds. This single live observation supports the current default choice but does not guarantee future latency or uptime.
 
 ## Z.AI error diagnosis
 
