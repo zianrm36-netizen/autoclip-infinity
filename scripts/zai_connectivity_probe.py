@@ -13,8 +13,14 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from router.zai_models import ZAI_DEFAULT_TEXT_MODEL, ZAI_TEXT_MODELS  # noqa: E402
+
 ENDPOINT = "https://api.z.ai/api/paas/v4/chat/completions"
-DEFAULT_MODEL = "glm-5.3-flash"
+DEFAULT_MODEL = ZAI_DEFAULT_TEXT_MODEL
 
 # Z.AI documents an inner business code in addition to the HTTP status.
 # Keep messages locally-authored: never echo provider text into Actions logs.
@@ -97,6 +103,13 @@ def probe() -> tuple[int, dict]:
         }
 
     model = os.environ.get("ZAI_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
+    if model not in ZAI_TEXT_MODELS:
+        return 2, {
+            "status": "not_configured",
+            "provider": "zai",
+            "category": "model_not_in_free_allowlist",
+            "message": "Connectivity probe only permits the approved free Z.AI text models.",
+        }
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": "Reply with exactly: ZAI_OK"}],
