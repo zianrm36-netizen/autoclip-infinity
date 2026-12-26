@@ -76,9 +76,9 @@ def direct_candidates(
         "atau FFmpeg. Kembalikan JSON saja: {directions:[{index,on_screen_text,"
         "text_placement,visual_direction,subtitle_style}]}. Harus tepat satu item per "
         "kandidat dan index sesuai input. Data kandidat:\n"
-        + "Campaign strategy (gunakan hanya jika tersedia; jangan menambah klaim):\\n"
+        + "Campaign strategy (gunakan hanya jika tersedia; jangan menambah klaim):\n"
         + json.dumps(campaign_strategy or {}, ensure_ascii=False)
-        + "\\nCandidate evidence:\\n"
+        + "\nCandidate evidence:\n"
         + json.dumps(compact, ensure_ascii=False)
     )
     try:
