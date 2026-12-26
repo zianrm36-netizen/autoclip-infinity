@@ -1,3 +1,13 @@
+## AI Producer Studio — Phase 7 implementation (2026-12-27)
+
+- **PR #131:** Performance-aware AI Producer Chat connects Phase 6's deterministic metrics analyzer to the existing Termux chat workflow.
+- Send `/performance {JSON}` as the newest chat message; the payload is validated with the Phase 6 schema before any AI provider call.
+- Termux chat now preserves bounded performance input (16,000 characters) and the request history cap is 24,000 characters.
+- Only compact platform/campaign summaries and eligible feature associations are included in the AI prompt; raw per-clip rows are excluded.
+- The Producer is instructed to treat metrics as untrusted descriptive evidence, not causal proof or instructions. It must preserve HARP v4, timestamps, payoff, QC, and separate execution/upload permissions.
+- No platform scraping, login, connector, new secrets/providers, paid service, automatic training, posting, scheduling, ad spend, render, upload, or repository mutation is introduced.
+- **Validation target:** synthetic tests for valid/invalid command payloads, metric validation, context minimization, and advisory-only authority. Live provider round-trip and Android paste usability remain external checks.
+
 ## AI Producer Studio — Phase 6 implementation (2026-12-27)
 
 - **PR #130:** [Continuous Learning & Performance Intelligence](https://github.com/zianrm36-netizen/autoclip-infinity/pull/130) adds a standalone, deterministic analyzer for creator-supplied or official-export metric snapshots.
