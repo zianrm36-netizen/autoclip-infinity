@@ -101,6 +101,7 @@ def _stage_json(item: dict[str, Any]) -> dict[str, Any]:
         "end": round(item["end"], 3),
         "teks": item["text"],
         "skor": item["skor"],
+        "sentence_boundary": item["sentence_boundary"],
     }
 
 
@@ -153,6 +154,7 @@ def _candidate(
         "average_score": round(min(10.0, skor_harp) * 10, 1),
         "evidence": evidence,
         "reveal_position_ratio": round(reveal_position, 4) if reveal_position is not None else None,
+        "attention_max_gap_seconds": None,
     }
     if emotion is not None:
         result["emosi"] = emotion
@@ -161,7 +163,7 @@ def _candidate(
 
 def _attention_window(
     segments: list[dict[str, Any]], start: float, end: float
-) -> tuple[str, list[dict[str, Any]], bool]:
+) -> tuple[str, list[dict[str, Any]], bool, float | None]:
     selected = [
         item for item in segments
         if float(item["start"]) >= start - 0.001
@@ -172,17 +174,21 @@ def _attention_window(
     ]
     selected.sort(key=lambda item: (float(item["start"]), float(item["end"])))
     if not selected:
-        return "", [], False
+        return "", [], False, None
     previous_end = start
     continuous = True
+    max_gap = 0.0
     for item in selected:
-        gap = float(item["start"]) - previous_end
+        gap = max(0.0, float(item["start"]) - previous_end)
+        max_gap = max(max_gap, gap)
         if gap > MAX_ATTENTION_GAP_SECONDS + 0.001:
             continuous = False
         previous_end = max(previous_end, float(item["end"]))
-    if end - previous_end > MAX_ATTENTION_GAP_SECONDS + 0.001:
+    trailing_gap = max(0.0, end - previous_end)
+    max_gap = max(max_gap, trailing_gap)
+    if trailing_gap > MAX_ATTENTION_GAP_SECONDS + 0.001:
         continuous = False
-    return " ".join(str(item["text"]).strip() for item in selected), selected, continuous
+    return " ".join(str(item["text"]).strip() for item in selected), selected, continuous, round(max_gap, 3)
 
 
 def _moment_candidates(
@@ -214,6 +220,10 @@ def _moment_candidates(
         reasons = []
         if hook_score < MIN_STAGE_SCORE:
             reasons.append("hook_score_below_6")
+        if moment_end - start > MAX_HOOK_SECONDS:
+            reasons.append("moment_hook_exceeds_3_seconds")
+        if not _SENTENCE_END.search(text):
+            reasons.append("moment_not_at_sentence_boundary")
         if emotion_score < MIN_STAGE_SCORE:
             reasons.append("emotion_score_below_6")
         if not MIN_CLIP_SECONDS <= end - start <= MAX_CLIP_SECONDS:
@@ -225,6 +235,7 @@ def _moment_candidates(
             "hook": {
                 "start": round(start, 3), "end": round(moment_end, 3),
                 "teks": text, "skor": hook_score,
+                "sentence_boundary": bool(_SENTENCE_END.search(text)),
             },
             "attention": empty,
             "reveal": empty,
@@ -272,7 +283,7 @@ def analyze_structured_candidates(
         for reveal in reveals:
             if reveal["start"] <= hook["end"]:
                 continue
-            attention_text, attention_segments, continuous = _attention_window(
+            attention_text, attention_segments, continuous, max_attention_gap = _attention_window(
                 ordered, hook["end"], reveal["start"]
             )
             if not attention_text:
@@ -291,6 +302,8 @@ def analyze_structured_candidates(
                     reasons.append("hook_score_below_6")
                 if not hook["sentence_boundary"]:
                     reasons.append("hook_not_at_sentence_boundary")
+                if max_attention_gap is None or max_attention_gap > MAX_ATTENTION_GAP_SECONDS:
+                    reasons.append("attention_dead_gap_over_2_seconds")
                 if attention_score < MIN_STAGE_SCORE:
                     reasons.append("attention_score_below_6")
                 if not continuous:
@@ -331,10 +344,12 @@ def analyze_structured_candidates(
                 evidence = " ".join((
                     hook["text"], attention_text, reveal["text"], payoff["text"]
                 )).strip()
-                candidates.append(_candidate(
+                candidate = _candidate(
                     "harp", hook["start"], clip_end, segmen, score, loop,
                     reasons, evidence, reveal_position,
-                ))
+                )
+                candidate["attention_max_gap_seconds"] = max_attention_gap
+                candidates.append(candidate)
 
     # A standalone emotional/funny/reaction moment is not forced into a
     # Reveal/Payoff structure when no plausible reveal follows it.
