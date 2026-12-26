@@ -1,155 +1,55 @@
-# AUTOCLIP INFINITY — Panduan Termux Satu Link
+# WORKSPACE HUB — Panduan Instalasi Termux Satu Link
 
-Panduan ini untuk menyiapkan Termux dari awal, menghubungkan GitHub CLI, dan masuk ke Codespaces AUTOCLIP INFINITY. Simpan halaman ini sebagai satu-satunya panduan utama.
+Workspace Hub adalah satu pintu masuk untuk semua project di HP. Perintah hariannya hanya `workspace`. Setiap project memiliki interface/panel sendiri; AUTOCLIP INFINITY adalah project pertama.
 
-> **Arsitektur:** Termux hanya menjadi remote control/SSH. Pemrosesan video tetap berjalan di cloud. Jangan memasang Python, FFmpeg, rclone, Ubuntu, atau service latar di HP untuk alur ini.
+## Instalasi pertama
 
-## 1. Persiapan
-
-- Gunakan aplikasi Termux resmi: https://github.com/termux/termux-app
-- Buka Termux dan tunggu prompt terminal muncul.
-- Jika Termux baru dipasang atau datanya baru dihapus, lanjutkan ke langkah 2.
-
-## 2. Unduh installer resmi proyek
-
-Salin-tempel perintah berikut satu per satu:
+1. Pasang dan buka Termux resmi: https://github.com/termux/termux-app
+2. Pasang aplikasi Android Termux:GUI dari sumber resmi proyek/F-Droid dan buka setidaknya sekali. Jika plugin belum terpasang, launcher masih menyediakan fallback terminal.
+3. Jalankan satu blok berikut di Termux:
 
 ```bash
-pkg update -y
-pkg install curl -y
+pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/5f4b8a5609393d4090025af1f0a65a6639f93832/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
 ```
 
-Unduh installer dari commit yang sudah diverifikasi:
+Installer akan memasang GitHub CLI, Git, OpenSSH, Python, kebutuhan GUI, memeriksa login GitHub, dan memasang perintah `workspace`. Login browser hanya diminta jika sesi GitHub belum valid. AUTOCLIP panel dan Workspace Hub dipasang terpisah agar project lain nantinya tidak bercampur.
+
+Jangan pernah mengirim token, password, atau kode autentikasi kepada siapa pun.
+
+## Pemakaian sehari-hari
+
+Cukup jalankan:
 
 ```bash
-curl -fsSLo "$HOME/autoclip-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/46bba748f0c8d0f17dec0827e768eed6f3a75e74/scripts/termux/install.sh"
+workspace
 ```
 
-Periksa isi file sebelum menjalankannya:
+Pilih **AUTOCLIP INFINITY**. Halaman pertama project adalah **AI Producer Chat**. Lu bisa mengetik instruksi seperti ngobrol dengan asisten AI. Riwayat chat disimpan lokal di Termux dengan izin file owner-only.
 
-```bash
-sed -n '1,240p' "$HOME/autoclip-install.sh"
-```
+AI Producer Chat menggunakan AI Router melalui GitHub Actions. Provider yang digunakan dibatasi pada provider gratis yang sudah dikonfigurasi sebagai GitHub Secrets (Groq, Gemini, OpenRouter free route). Jika provider tidak tersedia atau kuota gratis habis, sistem berhenti dengan pesan aman; tidak ada fallback berbayar. Workflow chat harus sudah tersedia di default branch agar tombol chat dapat memanggilnya, tetapi job hanya dijalankan dari branch `cloud-agent-integration-staging`.
 
-Jika isi file sesuai dengan installer proyek, jalankan:
+**Jangan masukkan password, token, API key, atau informasi rahasia ke percakapan.** Prompt dan konteks chat dikirim ke GitHub Actions lalu ke provider AI yang dipilih.
 
-```bash
-bash "$HOME/autoclip-install.sh"
-```
+## Kontrol project yang tetap tersedia
 
-Installer memasang GitHub CLI, OpenSSH, dan Git; memeriksa login GitHub; lalu membuat perintah `autoclip`. Jika browser meminta autentikasi, ikuti instruksi GitHub. **Jangan pernah mengirim token, password, atau kode autentikasi ke siapa pun.**
+- **PROJECT** — membuka repository.
+- **DRIVE ↻** — menjalankan pemeriksaan inventaris Drive read-only untuk INPUT dan OUTPUT.
+- **STATUS** — ringkasan autentikasi GitHub, workflow terbaru, dan status inventaris Drive yang tersimpan.
+- **ACTIONS** — membuka riwayat GitHub Actions.
+- **AUDIT RENDER** — audit kontrak keamanan secara read-only.
+- **RENDER** — tetap terkunci sampai sumber dan persetujuan processing ditetapkan.
 
-## 3. Beri izin Codespaces (wajib untuk perintah autoclip)
+Persetujuan pemrosesan video dan upload Drive tetap terpisah. Chat tidak menjalankan render, upload, queue claim, deployment, atau perubahan repository.
 
-Setelah installer selesai, jalankan:
+## Batasan arsitektur
 
-```bash
-gh auth refresh -h github.com -s codespace
-```
-
-Selesaikan persetujuan izin di browser/halaman GitHub yang dibuka. Ini menambahkan scope Codespaces ke login GitHub CLI yang sudah ada; tidak membuat Codespace dan tidak menjalankan job video.
-
-Verifikasi login:
-
-```bash
-gh auth status
-```
-
-Pastikan status autentikasi berhasil. Jangan menampilkan atau membagikan token.
-
-## 4. Hubungkan ke Codespaces
-
-Jalankan:
-
-```bash
-autoclip
-```
-
-Perilakunya:
-- Jika ada satu Codespace untuk repo ini, perintah akan mencoba SSH ke sana.
-- Jika ada beberapa, GitHub CLI akan meminta lu memilih.
-- Jika belum ada, perintah memberi tahu bahwa Codespace perlu dibuat/dibuka manual dari halaman repo GitHub. Installer **tidak** membuat Codespace otomatis agar tidak memicu pemakaian kuota/biaya secara tidak sengaja.
+- Termux hanya menjadi remote control dan antarmuka chat; video tidak diproses di HP.
+- GitHub Actions tetap menjadi mesin eksekusi cloud.
+- Google Drive tetap menggunakan root `AUTOCLIP_INFINITY/INPUT` dan `OUTPUT`.
+- Tidak menggunakan Codespaces atau Cloudflare.
+- Installer tidak menjalankan render, upload, deployment, atau job cloud.
+- Jika plugin Termux:GUI tidak tersedia, `workspace` tetap bisa dibuka melalui menu terminal dan chat terminal.
+- Login GitHub dikelola oleh GitHub CLI. Jangan membagikan folder konfigurasi autentikasi.
+- Menghapus data Termux menghapus paket dan sesi login lokal; setelah reset, ulangi instalasi pertama.
 
 Repo: https://github.com/zianrm36-netizen/autoclip-infinity
-
-Untuk membuat Codespace bila memang diperlukan: buka repo → **Code** → **Codespaces** → buat atau buka Codespace secara manual. Perhatikan pilihan mesin dan kuota yang ditampilkan GitHub. Setelah Codespace siap, kembali ke Termux dan jalankan `autoclip` lagi.
-
-## 5. Saat sudah masuk Codespaces
-
-Termux akan menjadi terminal SSH ke Codespaces. Perintah `autoclip` saat ini hanya konektor SSH; belum menyediakan subperintah seperti `autoclip status`, `autoclip runs`, atau `autoclip job`.
-
-Untuk keluar dari sesi SSH:
-
-```bash
-exit
-```
-
-Untuk menyambung lagi dari Termux:
-
-```bash
-autoclip
-```
-
-## 6. Pemecahan masalah
-
-### Pesan: `This API operation needs the "codespace" scope`
-
-Jalankan:
-
-```bash
-gh auth refresh -h github.com -s codespace
-```
-
-Selesaikan persetujuan GitHub, lalu:
-
-```bash
-gh auth status
-autoclip
-```
-
-### Pesan: `HTTP 404` saat mengambil daftar Codespaces
-
-Periksa dulu apakah pesan juga menyebut scope `codespace`. Jika iya, ikuti solusi scope di atas. Jika tidak, pastikan akun GitHub yang login memiliki akses ke repo `zianrm36-netizen/autoclip-infinity`, koneksi internet aktif, dan repo dapat dibuka di browser.
-
-### Pesan: belum ada Codespace
-
-Itu bukan kegagalan installer. Buat atau buka Codespace secara manual dari halaman repo (langkah 4). Jangan menganggap installer akan membuatnya otomatis.
-
-### Perintah `autoclip` tidak ditemukan
-
-Jalankan ulang installer yang sudah tersimpan:
-
-```bash
-bash "$HOME/autoclip-install.sh"
-```
-
-Jika file installernya tidak ada, ulangi langkah 2 untuk mengunduhnya.
-
-### Login GitHub bermasalah
-
-Jalankan:
-
-```bash
-gh auth login --hostname github.com --git-protocol https --web
-gh auth refresh -h github.com -s codespace
-gh auth status
-```
-
-Ikuti alur browser resmi GitHub. Jangan menempelkan token ke terminal yang dibagikan, chat, atau screenshot publik.
-
-## 7. Reset atau pasang ulang Termux
-
-Menghapus data Termux menghapus file lokal, paket, konfigurasi, SSH key, dan sesi login di HP. Hal itu **tidak** menghapus repo GitHub atau file Google Drive.
-
-Setelah data Termux dihapus, ulangi panduan ini dari langkah 2. Jangan hapus data Termux jika masih ada file lokal atau SSH key yang belum dicadangkan.
-
-## 8. Batasan dan keamanan
-
-- Tidak ada pemrosesan video di HP.
-- Tidak ada sinkronisasi latar otomatis.
-- Tidak ada pembuatan Codespace otomatis.
-- Tidak ada deployment Worker, perubahan Cloudflare, migrasi database, atau perubahan Google Drive dari installer.
-- Jangan pernah membagikan password, token GitHub, private SSH key, atau kode autentikasi.
-- Codespaces menggunakan kuota/usage GitHub. Periksa estimasi dan batas akun sebelum membuat atau menyalakan Codespace.
-
-**Jika terjadi error yang tidak tercakup di sini:** salin teks error yang sudah disensor dari token, email pribadi, URL bertanda tangan, dan data sensitif. Jangan kirim kredensial.
