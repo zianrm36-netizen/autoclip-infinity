@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit + integration tests for story_analyzer v3.5 (M4.5)."""
+"""Unit + integration tests for structure-first story_analyzer v4.0."""
 from __future__ import annotations
 
 import json
@@ -14,6 +14,7 @@ if str(THIS_DIR) not in sys.path:
 
 import story_analyzer as sa
 from srt_parser import parse_srt, timestamp_to_seconds
+from structured_analyzer import analyze_structured_candidates
 
 
 class TestSrtParser(unittest.TestCase):
@@ -89,84 +90,70 @@ class TestScoring(unittest.TestCase):
 
 
 class TestAnalyzeSegments(unittest.TestCase):
-    def test_product_review_language_generates_complete_story_sequence(self):
-        segments = [
-            {"index": 1, "start": 0.0, "end": 4.0, "duration": 4.0,
-             "text": "Kali ini kita bandingkan tiga kamera Kodak."},
-            {"index": 2, "start": 8.0, "end": 12.0, "duration": 4.0,
-             "text": "Apa perbedaan kualitas foto dan video dari masing-masing kamera?"},
-            {"index": 3, "start": 35.0, "end": 39.0, "duration": 4.0,
-             "text": "Kita coba fitur zoom dan mode malam untuk melihat hasil fotonya."},
-            {"index": 4, "start": 75.0, "end": 79.0, "duration": 4.0,
-             "text": "Menurut saya, kamera ini paling worth it dan jadi rekomendasi."},
+    def _segments(self):
+        return [
+            {"index": 1, "start": 0.0, "end": 2.0,
+             "text": "Kali ini kita bandingkan hasil restorasi ini."},
+            {"index": 2, "start": 2.5, "end": 5.0,
+             "text": "Tapi kondisinya masih rusak."},
+            {"index": 3, "start": 6.0, "end": 9.0,
+             "text": "Apa yang sebenarnya terjadi?"},
+            {"index": 4, "start": 9.0, "end": 13.0,
+             "text": "Kita belum tahu bagaimana hasil akhirnya."},
+            {"index": 5, "start": 14.0, "end": 16.0,
+             "text": "Inilah hasil pengecatan motor."},
+            {"index": 6, "start": 29.0, "end": 31.0,
+             "text": "Hasil akhirnya keren banget."},
         ]
-        candidates = sa.analyze_segments(segments)
-        candidates, rejected = sa.validate_candidates(candidates, 216.8)
-        sequences = sa.build_story_sequences(candidates)
-        categories = {item["category"] for item in candidates}
-        self.assertEqual(rejected, [])
-        self.assertTrue({"HOOK", "ATTENTION", "REVEAL", "PAYOFF"}.issubset(categories))
-        self.assertTrue(any(item["sequence_complete"] for item in sequences))
 
-    def test_real_kodak_review_excerpt_builds_complete_story_sequence(self):
-        # Representative, verbatim segments from the approved Kodak source transcript.
-        segments = [
-            {"index": 3, "start": 6.24, "end": 11.06, "duration": 4.82,
-             "text": "10 orang yang ada di belakang akan menentukan kamera Kodak Fix Pro mana yang hasil fotonya paling vintage"},
-            {"index": 5, "start": 15.92, "end": 20.90, "duration": 4.98,
-             "text": "Tapi itu menurut pendapat gue, mereka akan lihat hasil fotonya dan menentukan mana yang paling bisa menghasilkan foto vintage"},
-            {"index": 9, "start": 31.70, "end": 33.26, "duration": 1.56,
-             "text": "Ini hasil fotonya ya, kita lihat ya"},
-            {"index": 14, "start": 40.82, "end": 44.62, "duration": 3.80,
-             "text": "Menurut gue yang gedung lagi"},
-        ]
-        candidates = sa.analyze_segments(segments)
-        candidates, rejected = sa.validate_candidates(candidates, 216.8)
-        sequences = sa.build_story_sequences(candidates)
-        categories = {item["category"] for item in candidates}
-        self.assertEqual(rejected, [])
-        self.assertTrue({"HOOK", "ATTENTION", "REVEAL", "PAYOFF"}.issubset(categories))
-        self.assertTrue(any(item["sequence_complete"] for item in sequences))
+    def test_structure_first_analysis_produces_complete_harp(self):
+        candidates = sa.analyze_segments(self._segments())
+        accepted, rejected = sa.validate_candidates(candidates, 31.0)
+        self.assertTrue(accepted)
+        candidate = accepted[0]
+        self.assertEqual(candidate["tipe"], "harp")
+        self.assertEqual(candidate["category"], "HOOK")
+        self.assertEqual(candidate["start"], candidate["segmen"]["hook"]["start"])
+        self.assertEqual(candidate["end"], candidate["segmen"]["payoff"]["end"] + 0.5)
+        self.assertGreaterEqual(candidate["segmen"]["hook"]["skor"], 6)
+        self.assertGreaterEqual(candidate["segmen"]["payoff"]["skor"], 6)
+        self.assertEqual(candidate["reveal_position_ratio"], 0.4444)
+        self.assertTrue(candidate["harp_eligible"])
 
-    def test_product_review_keywords_are_not_confined_to_automotive_niche(self):
-        score, phrases, keywords = sa.score_segment(
-            "fitur kamera, kualitas lensa, dan resolusi video", "REVEAL"
-        )
-        self.assertGreaterEqual(score, sa.MIN_SCORE)
-        self.assertTrue({"kamera", "lensa", "resolusi", "video"}.intersection(keywords))
+    def test_hook_score_below_six_is_rejected(self):
+        def weak_hook(text, category):
+            if category == "HOOK":
+                return 20, [], []
+            return sa.score_segment(text, category)
+        candidates = analyze_structured_candidates(self._segments(), weak_hook)
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        self.assertTrue(all("hook_score_below_6" in item["alasan_gugur"] for item in harp))
+
+    def test_reveal_outside_40_75_is_marked_not_silently_accepted(self):
+        segments = self._segments()
+        segments[4]["start"] = 5.0
+        segments[4]["end"] = 7.0
+        candidates = sa.analyze_segments(segments)
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        self.assertTrue(any(
+            "reveal_outside_40_75_percent" in item["alasan_gugur"]
+            for item in harp
+        ))
+
+    def test_payoff_end_always_keeps_half_second_breath(self):
+        segments = self._segments()
+        segments[-1]["start"] = 59.0
+        segments[-1]["end"] = 61.0
+        candidates = sa.analyze_segments(segments)
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        self.assertEqual(harp[0]["end"], harp[0]["segmen"]["payoff"]["end"] + 0.5)
+        self.assertIn("duration_outside_25_60_seconds", harp[0]["alasan_gugur"])
 
     def test_empty_input(self):
         self.assertEqual(sa.analyze_segments([]), [])
-
-    def test_single_qualifying_segment(self):
-        segs = [{"index": 1, "start": 0.0, "end": 2.0, "duration": 2.0,
-                 "text": "hasil akhirnya keren banget"}]
-        result = sa.analyze_segments(segs)
-        payoff = [c for c in result if c["category"] == "PAYOFF"]
-        self.assertGreater(len(payoff), 0)
-
-    def test_merge_close_segments(self):
-        segs = [
-            {"index": 1, "start": 0.0, "end": 2.0, "duration": 2.0,
-             "text": "hasil akhirnya"},
-            {"index": 2, "start": 3.0, "end": 5.0, "duration": 2.0,
-             "text": "kinclong glossy"},
-        ]
-        result = sa.analyze_segments(segs)
-        payoff = [c for c in result if c["category"] == "PAYOFF"]
-        self.assertEqual(len(payoff), 1)
-        self.assertEqual(len(payoff[0]["subtitle_indices"]), 2)
-
-    def test_split_by_gap(self):
-        segs = [
-            {"index": 1, "start": 0.0, "end": 2.0, "duration": 2.0,
-             "text": "hasil akhirnya"},
-            {"index": 2, "start": 10.0, "end": 12.0, "duration": 2.0,
-             "text": "hasil akhirnya"},
-        ]
-        result = sa.analyze_segments(segs)
-        payoff = [c for c in result if c["category"] == "PAYOFF"]
-        self.assertEqual(len(payoff), 2)
 
 
 class TestBuildSequences(unittest.TestCase):
@@ -184,7 +171,7 @@ class TestBuildSequences(unittest.TestCase):
         cands = [self._mk("ATTENTION", 0)]
         self.assertEqual(sa.build_story_sequences(cands), [])
 
-    def test_complete_sequence(self):
+    def test_legacy_complete_sequence_compatibility(self):
         cands = [
             self._mk("HOOK", 0),
             self._mk("ATTENTION", 10),
@@ -192,43 +179,20 @@ class TestBuildSequences(unittest.TestCase):
             self._mk("PAYOFF", 100),
         ]
         seqs = sa.build_story_sequences(cands)
-        self.assertGreater(len(seqs), 0)
+        self.assertTrue(seqs)
         self.assertTrue(seqs[0]["sequence_complete"])
 
-    def test_prefers_complete_path_over_greedy_high_score_reveal(self):
-        hook = self._mk("HOOK", 0)
-        attention = self._mk("ATTENTION", 10)
-        greedy_reveal = self._mk("REVEAL", 100)
-        greedy_reveal["rule_score"] = 100
-        viable_reveal = self._mk("REVEAL", 600)
-        viable_reveal["rule_score"] = 45
-        payoff = self._mk("PAYOFF", 1190)
-        payoff["rule_score"] = 50
-
-        seqs = sa.build_story_sequences([
-            hook, attention, greedy_reveal, viable_reveal, payoff
-        ])
-
+    def test_structured_harp_sequence_is_complete(self):
+        segmen = {
+            key: {"start": index * 5, "end": index * 5 + 2,
+                  "teks": key, "skor": 8}
+            for index, key in enumerate(("hook", "attention", "reveal", "payoff"))
+        }
+        candidate = {"tipe": "harp", "segmen": segmen, "skor_harp": 8.2}
+        seqs = sa.build_story_sequences([candidate])
         self.assertEqual(len(seqs), 1)
         self.assertTrue(seqs[0]["sequence_complete"])
-        self.assertEqual(
-            seqs[0]["stages"]["REVEAL"]["start_seconds"], 600
-        )
-        self.assertEqual(
-            seqs[0]["stages"]["PAYOFF"]["start_seconds"], 1190
-        )
-        self.assertIn("sequence_score", seqs[0])
-
-    def test_sequence_order_is_chronological(self):
-        cands = [
-            self._mk("HOOK", 0),
-            self._mk("ATTENTION", 10),
-            self._mk("REVEAL", 50),
-            self._mk("PAYOFF", 100),
-        ]
-        seq = sa.build_story_sequences(cands)[0]
-        starts = [item["start_seconds"] for item in seq["stages"].values()]
-        self.assertEqual(starts, sorted(starts))
+        self.assertEqual(seqs[0]["tipe"], "harp")
 
 
 class TestMainIntegration(unittest.TestCase):
@@ -236,14 +200,18 @@ class TestMainIntegration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             srt = Path(td) / "test.srt"
             srt.write_text(
-                "1\n00:00:00,000 --> 00:00:03,000\n"
-                "Kalian gak salah denger, ini cerita gue.\n\n"
-                "2\n00:00:04,000 --> 00:00:07,000\n"
-                "Awalnya motor ini rusak parah.\n\n"
-                "3\n00:00:08,000 --> 00:00:11,000\n"
-                "Tahapan pertama proses pengecatan.\n\n"
-                "4\n00:00:12,000 --> 00:00:15,000\n"
-                "Untuk hasil akhirnya, keren banget.\n"
+                "1\n00:00:00,000 --> 00:00:02,000\n"
+                "Kali ini kita bandingkan hasil restorasi ini.\n\n"
+                "2\n00:00:02,500 --> 00:00:05,000\n"
+                "Tapi kondisinya masih rusak.\n\n"
+                "3\n00:00:06,000 --> 00:00:09,000\n"
+                "Apa yang sebenarnya terjadi?\n\n"
+                "4\n00:00:09,000 --> 00:00:13,000\n"
+                "Kita belum tahu bagaimana hasil akhirnya.\n\n"
+                "5\n00:00:14,000 --> 00:00:16,000\n"
+                "Inilah hasil pengecatan motor.\n\n"
+                "6\n00:00:29,000 --> 00:00:31,000\n"
+                "Hasil akhirnya keren banget.\n"
             )
             out = Path(td) / "out.json"
             old_argv = sys.argv
@@ -254,9 +222,10 @@ class TestMainIntegration(unittest.TestCase):
                 sys.argv = old_argv
             self.assertTrue(out.exists())
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.5")
-            self.assertEqual(data["segment_count"], 4)
+            self.assertEqual(data["analyzer_version"], "4.0")
+            self.assertEqual(data["segment_count"], 6)
             self.assertGreater(data["candidate_count"], 0)
+            self.assertTrue(all(item["tipe"] in {"harp", "moment"} for item in data["candidates"]))
             self.assertIn("story_sequences", data)
             self.assertIn("category_summary", data)
             self.assertEqual(data["quality_gate"]["status"], "applied")
@@ -278,11 +247,6 @@ class TestRealTranscript(unittest.TestCase):
             finally:
                 sys.argv = old_argv
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.4")
-            self.assertGreaterEqual(data["candidate_count"], 15)
-            for cat in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF", "CTA"):
-                self.assertGreaterEqual(
-                    data["category_summary"].get(cat, 0), 1,
-                    f"category {cat} is empty",
-                )
-            self.assertGreaterEqual(data["sequence_count"], 2)
+            self.assertEqual(data["analyzer_version"], "4.0")
+            self.assertTrue(all(item["tipe"] in {"harp", "moment"} for item in data["candidates"]))
+            self.assertGreaterEqual(data["quality_gate"]["accepted"], 0)

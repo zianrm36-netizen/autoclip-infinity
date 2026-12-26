@@ -29,7 +29,7 @@ from renderer import render_all  # noqa: E402
 from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
 from editing_director import direct_candidates  # noqa: E402
 
-ANALYZER_VERSION = "3.5"
+ANALYZER_VERSION = "4.0"
 DEFAULT_JOB_ID = "PIPELINE-001"
 
 

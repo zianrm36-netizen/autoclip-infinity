@@ -1,6 +1,6 @@
 1
 00:00:00,000 --> 00:00:03,000
-Kalian gak salah denger, ternyata masakan ini gampang banget
+Kalian gak salah denger, ternyata masakan ini gampang banget.
 
 2
 00:00:03,500 --> 00:00:06,500
@@ -20,7 +20,7 @@ Langkah pertama siapkan wajan dengan api sedang
 
 6
 00:00:17,500 --> 00:00:20,500
-Prosesnya cuma lima menit, gak ribet
+Prosesnya cuma lima menit, gak ribet.
 
 7
 00:00:21,000 --> 00:00:24,000
@@ -28,7 +28,7 @@ Untuk hasil akhirnya, siap disajikan hangat
 
 8
 00:00:24,500 --> 00:00:27,500
-Sudah jadi, tinggal plating biar lebih cantik
+Sudah jadi, tinggal plating biar lebih cantik.
 
 9
 00:00:28,000 --> 00:00:31,000
