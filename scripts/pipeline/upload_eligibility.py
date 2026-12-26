@@ -47,8 +47,11 @@ def validate_upload_report(report: Any) -> dict[str, Any]:
     quality_clips = quality.get("clips")
     if not isinstance(quality_clips, list) or len(quality_clips) != rendered:
         raise UploadEligibilityError("quality-control clip inventory does not match rendered clip count")
-    if any(not isinstance(item, dict) or item.get("status") != "passed" for item in quality_clips):
-        raise UploadEligibilityError("every rendered clip must pass adaptive quality control")
+    for clip, quality_clip in zip(clips, quality_clips):
+        if not isinstance(quality_clip, dict) or quality_clip.get("status") != "passed":
+            raise UploadEligibilityError("every rendered clip must pass adaptive quality control")
+        if quality_clip.get("filename") != clip.get("filename"):
+            raise UploadEligibilityError("quality-control clip identity does not match rendered output")
 
     return {
         "eligible": True,
