@@ -828,6 +828,29 @@ class LocalClipQualityTests(unittest.TestCase):
 
 
 class LocalSourceSpacePreflightTests(unittest.TestCase):
+    def test_creates_missing_runner_workspace_before_checking_disk(self):
+        from scripts.cloud_runner import ensure_local_space_for_source
+
+        with tempfile.TemporaryDirectory() as temporary:
+            workspace = Path(temporary) / "cloud-runner-work"
+            result = type("Result", (), {"stdout": json.dumps({"Size": 1234})})()
+            disk = type("Disk", (), {"free": 4096})()
+
+            def disk_usage(path):
+                self.assertEqual(path, workspace)
+                self.assertTrue(workspace.is_dir())
+                return disk
+
+            with patch("scripts.cloud_runner.WORK", workspace):
+                with patch("scripts.cloud_runner.run_capture", return_value=result):
+                    with patch("scripts.cloud_runner.shutil.disk_usage", side_effect=disk_usage):
+                        self.assertEqual(
+                            ensure_local_space_for_source(
+                                "gdrive:INPUT/source.mp4", min_free_bytes=1000
+                            ),
+                            (4096, 1234),
+                        )
+
     def test_checks_source_size_and_disk_reserve_before_download(self):
         from scripts.cloud_runner import ensure_local_space_for_source
 
