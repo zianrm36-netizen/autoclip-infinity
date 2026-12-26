@@ -12,9 +12,10 @@ PROVIDER_ENV = {
     "groq": "GROQ_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
+    "zai": "ZAI_API_KEY",
 }
-DEFAULT_ORDER = ("groq", "gemini", "openrouter")
-MAX_PROVIDER_ATTEMPTS = 3
+DEFAULT_ORDER = ("groq", "gemini", "openrouter", "zai")
+MAX_PROVIDER_ATTEMPTS = 4
 
 
 def configured_providers(env: dict[str, str] | None = None) -> list[str]:
