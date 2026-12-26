@@ -1,3 +1,7 @@
+# AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
+
+> **Active operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` remain the media store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare Worker/D1/Access are not required or part of the active operating path. Do not run video processing on the phone. Staging and production are strictly separated.
+
 ## AI Producer Studio — Phase 2 complete (2026-12-26)
 
 - **PR #119 merged:** Editing Blueprint v1 schema and structured chat response.
