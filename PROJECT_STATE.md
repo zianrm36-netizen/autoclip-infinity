@@ -1,16 +1,14 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
-## AI Producer Studio — Phase 4 complete (2026-12-26)
+## AI Producer Studio — Phase 5 implementation in review (2026-12-27)
 
-- **Phase 3 Campaign Intelligence merged:** [PR #127](https://github.com/zianrm36-netizen/autoclip-infinity/pull/127), merge commit `8e68ba17de6c0e571181407517fb98b97d7842ec`. It classifies campaign intent using bounded source evidence and passes strategy to the Editing Director only when confidence is at least 6/10.
-- **HARP v4 remains the eligibility and timing authority:** Campaign Intelligence and the Editing Director cannot create candidates, bypass rejected structures, alter timestamps, or truncate the payoff.
-- **Phase 4 Adaptive Editing Director merged:** [PR #128](https://github.com/zianrm36-netizen/autoclip-infinity/pull/128), merge commit `837c11482ee1ac78b74bb0932135b94e9296edfc`.
-- It creates separate directions for Hook, Attention, Reveal, and Payoff; standalone moments get one moment direction. It selects the same score-ranked clips as the renderer.
-- Overlay times are derived from HARP stage boundaries, capped at 2.5 seconds, and converted to clip-relative FFmpeg intervals. The model cannot supply timestamps. Subtitle style uses renderer-owned presets; placement is allowlisted.
-- Uses existing free-provider AI Router only; no new secrets, paid services, billing, or deployments.
-- **CI:** PR Pipeline Tests [#51979945176](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51979945176) SUCCESS; post-merge Pipeline Tests [#51980061443](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51980061443) SUCCESS; post-merge Cloud Runner validation [#51980061449](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51980061449) SUCCESS. Cloud Runner queue polling, Drive setup, and task processing were skipped.
-- **Not yet validated live:** actual campaign/direction quality from the free provider on a real video and Android Termux UI behavior. CI includes synthetic FFmpeg timed-overlay rendering, not user-source rendering.
-- No real source processing, render, Drive upload, queue claim, or deployment was performed by Phase 4 implementation/CI.
+- **Phase 5 Adaptive Quality Control:** implementation is under review in [PR #129](https://github.com/zianrm36-netizen/autoclip-infinity/pull/129).
+- Each rendered clip receives deterministic FFprobe checks (H.264, 720x1280, expected duration, audio presence) and a full FFmpeg decode check.
+- The cloud workflow enables bounded Gemini Vision review of two sampled frames per rendered clip (maximum five clips), followed by one evidence-led AI Router assessment against HARP v4, campaign strategy, and editing directions.
+- A clip passes only with valid technical media, available visual evidence, a complete valid AI assessment, all four quality flags true, and score >=7/10. Ambiguous/unavailable AI evidence becomes human review; technical corruption or explicit rejection fails.
+- Drive upload eligibility now requires overall QC `passed` and every clip individually passed. Existing separate processing and upload consents remain unchanged.
+- QC is read-only; it cannot change clip boundaries, re-render, retry, claim queue work, or authorize Drive writes. No new provider, key, paid service, billing, or secret.
+- CI is synthetic/mocked only. Live visual quality, provider quota, and Android Termux behavior are not validated; no real source processing, rendering, Drive upload, queue claim, or deployment was performed.
 
 > **Active operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` remain the media store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare Worker/D1/Access are not required or part of the active operating path. Do not run video processing on the phone. Staging and production are strictly separated.
 
