@@ -77,6 +77,18 @@ class UploadEligibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(UploadEligibilityError, "every rendered clip"):
             validate_upload_report(report)
 
+    def test_rejects_boolean_clip_count(self):
+        report = valid_report()
+        report["counts"]["clips_rendered"] = True
+        with self.assertRaisesRegex(UploadEligibilityError, "at least one"):
+            validate_upload_report(report)
+
+    def test_blocks_missing_clip_inventory(self):
+        report = valid_report()
+        del report["clips"]
+        with self.assertRaisesRegex(UploadEligibilityError, "inventory"):
+            validate_upload_report(report)
+
     def test_rejects_malformed_report_shape(self):
         with self.assertRaisesRegex(UploadEligibilityError, "JSON object"):
             validate_upload_report([])
