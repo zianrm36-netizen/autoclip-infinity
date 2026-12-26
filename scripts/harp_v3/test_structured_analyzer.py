@@ -122,7 +122,7 @@ class StructuredHarpTests(unittest.TestCase):
             {"index": 2, "start": 2.5, "end": 9.0,
              "text": "Ini kejadian yang tidak pernah gue duga."},
             {"index": 3, "start": 10.0, "end": 20.0,
-             "text": "Semua orang masih tertawa melihat kejadian itu."},
+             "text": "Semua orang masih melihat kejadian itu."},
             {"index": 4, "start": 26.0, "end": 29.0,
              "text": "Kita masih tertawa sampai sekarang."},
         ]
