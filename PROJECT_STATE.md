@@ -1,12 +1,10 @@
-## AI Editorial Engine migration — implementation in review
+## Current staging integration — AI Editorial Engine + Z.AI
 
-- User approved replacing the standalone HARP candidate generator with AI-owned editorial discovery; HARP v4 Hook/Attention/Reveal/Payoff standards are retained as AI policy.
-- Implementation branch: feat/ai-editorial-engine; PR #138 is open against cloud-agent-integration-staging. Latest PR CI on head e0a4bbe60ea564ed0129b0055e43c923bf555131 passed: AUTOCLIP Pipeline Tests [run #52005653543](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52005653543) SUCCESS and AUTOCLIP Bridge Tests [run #52005653525](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52005653525) SUCCESS. PR #138 remains open and unmerged; these are PR checks, not post-merge validation.
-- New runtime order: Visual Intelligence → Campaign Intelligence → AI Editorial candidate discovery → AI verification → Editing Director → FFmpeg Renderer → Adaptive QC.
-- The previous zero-candidate HARP early return is removed. AI may choose a complete story, a self-contained moment, or no candidate; AI/provider failure does not fall back to lexical candidate generation.
-- Technical FFprobe/FFmpeg validation, upload eligibility, separate processing/upload consents, and read-only/owner-only boundaries remain unchanged.
-- No live video processing, rendering, Drive write, deployment, or queue claim is part of this code migration.
-- Design and safety contract: [docs/AI_EDITORIAL_ENGINE.md](docs/AI_EDITORIAL_ENGINE.md).
+- **AI Editorial Engine merged:** PR #138, merge commit `ee7216a5444fcd9318dd50e31b2e5995038c0522`. The standalone lexical HARP candidate generator is replaced by AI-first editorial discovery; HARP v4 standards remain embedded as editorial policy. Visual Intelligence and Campaign Intelligence run before AI candidate discovery; verifier, Editing Director, FFmpeg renderer, and Adaptive QC remain.
+- **Z.AI Standard API merged:** PR #140, merge commit `b8cf6623bb03fa126e7ba6e89f4b125ebcd80961`. Optional fourth provider after Groq, Gemini, and OpenRouter; secret name `ZAI_API_KEY`, optional model override `ZAI_MODEL`, default `glm-4.7`.
+- **Validation:** PR #140 AUTOCLIP Pipeline Tests [run #52008035836](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52008035836), Workspace Hub and AI Studio Tests [run #52008035885](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52008035885), and Workflow Quality/Security Audit [run #52008035862](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52008035862) all SUCCESS. Regression test confirms the fourth provider is reachable; provider HTTP tests use mocks.
+- **Secret pending:** `ZAI_API_KEY` has not been added to GitHub Actions Secrets. No live Z.AI request has been made. Z.AI Standard API may be billable; verify account balance, usage bundle, and pay-as-you-go settings before enabling it.
+- AI Editorial and provider configuration do not authorize video processing, rendering, queue claims, deployment, or Drive writes. Existing `confirm_processing` and separate `confirm_drive_upload` gates remain.
 
 ## AI Producer Studio — Phase 9 final integration hardening (engineering complete)
 
