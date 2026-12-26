@@ -1,5 +1,22 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
+> **Active operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive INPUT/OUTPUT remain the media store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare are not required. No phone-side video processing. Staging and production remain separated.
+
+## AI Producer Studio — Phase 2 checkpoint (2026-12-26)
+
+- **PR #119 merged:** [Phase 2 Editing Blueprint intelligence](https://github.com/zianrm36-netizen/autoclip-infinity/pull/119).
+- **Staging merge commit:** `773b3ad42f75b5837cc22af1b4b2eed0e2be9e31`.
+- Added `scripts/ai_producer_blueprint.py`: bounded Editing Blueprint v1 contract, 1–5 clips, HARP categories, hook/story beat, on-screen copy, text placement, visual direction, subtitle style, CTA, and supporting evidence.
+- AI Producer Chat now parses a structured JSON envelope when a blueprint is requested, validates it, and returns both a chat-readable summary and a structured `blueprint` field in the response artifact.
+- Timestamp values remain null unless supported by provided timestamped context. Invalid, reversed, non-finite, or over-90-second ranges are rejected.
+- Every blueprint is advisory only and hard-sets `execution_authorized=false` and `drive_write_authorized=false`.
+- Uses existing free-provider AI Router only. No paid provider, new secret, API key on Termux, rendering, Drive upload, queue claim, deployment, or Drive mutation was introduced.
+- **PR validation:** Workspace Hub/AI Studio Tests [run #51969054582](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51969054582) SUCCESS; Workflow Quality/Security Audit [run #51969054605](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51969054605) SUCCESS.
+- **Still not verified:** live provider response through the new blueprint path and Android Termux UI display. Current chat does not ingest raw video or visual frames, so Phase 2 does not claim visual campaign recognition. Visual analysis and FFmpeg application of blueprint directions remain later phases.
+- **Next validation:** perform one user-visible AI Producer chat request asking for an Editing Blueprint with supplied campaign/transcript context, then inspect the workflow artifact for a valid structured blueprint. This does not authorize rendering or uploading.
+
+# AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
+
 > **Active operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` remain the media store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare Worker/D1/Access are not required or part of the active operating path. Do not run video processing on the phone. Staging and production are strictly separated.
 
 ## Phase 19 current verified snapshot — 2026-12-26
