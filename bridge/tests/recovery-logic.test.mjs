@@ -564,7 +564,7 @@ test("stress: bounded recovery batches restore 48 expired leases and all tasks a
     const remaining = sqlite.prepare(
       "SELECT COUNT(*) AS total FROM tasks WHERE status = 'running' AND lease_until <= ?"
     ).get(new Date().toISOString()).total;
-    assert.equal(remaining, totalTasks - ((batch + 1) * 25));
+    assert.equal(remaining, Math.max(0, totalTasks - ((batch + 1) * 25)));
   }
 
   const finalRecoveryPoll = await call("/v1/agent/poll", {
