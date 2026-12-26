@@ -80,7 +80,9 @@ def _validate_row(row: Any) -> dict[str, Any]:
         raise ValueError("completion_rate must be a fraction between 0 and 1")
     if clicks is not None and clicks > views:
         raise ValueError("link_clicks cannot exceed views")
-    if conversions is not None and clicks is not None and conversions > clicks:
+    if conversions is not None and clicks is None:
+        raise ValueError("link_clicks is required when conversions are supplied")
+    if conversions is not None and conversions > clicks:
         raise ValueError("conversions cannot exceed link_clicks")
     features = row.get("creative_features", {})
     if not isinstance(features, dict) or set(features) - ALLOWED_FEATURES:
@@ -168,13 +170,6 @@ def analyze_performance_data(payload: Any) -> dict[str, Any]:
                 rates = [item["engagement_rate"] for item in bucket if item["engagement_rate"] is not None]
                 if not rates:
                     continue
-                feature_signals.append({
-                    "feature": feature,
-                    "value": value,
-                    "clips": len(bucket),
-                    "median_engagement_rate": median(rates),
-                    "interpretation": "observed_association_not_causation",
-                }) if False else None
                 summary["feature_signals"].append({
                     "feature": feature,
                     "value": value,
