@@ -85,8 +85,18 @@ def validate_candidates(
 
             if not _number(start) or not _number(end):
                 reason = "invalid_timestamps"
-            elif start < 0 or end <= start or end > source_duration:
+            elif start < 0 or end <= start:
                 reason = "outside_source_bounds"
+            elif end > source_duration:
+                payoff = candidate.get("segmen", {}).get("payoff", {}) if candidate.get("tipe") == "harp" else {}
+                has_protected_breath = (
+                    isinstance(payoff, dict)
+                    and _number(payoff.get("end"))
+                    and payoff["end"] <= source_duration
+                    and end <= source_duration + 0.5 + 1e-6
+                )
+                if not has_protected_breath:
+                    reason = "outside_source_bounds"
             elif end - start > max_duration:
                 reason = "duration_exceeds_limit"
             elif not _number(score) or not 0 <= score <= 100:
