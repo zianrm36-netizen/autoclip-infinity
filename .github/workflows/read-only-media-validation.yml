@@ -1,0 +1,121 @@
+name: AUTOCLIP Read-only Media Validation
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_file:
+        description: "Exact approved source file in AUTOCLIP_INFINITY/INPUT"
+        required: true
+        type: choice
+        options:
+          - tikmate.app_7713142697971797268.mp4
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-read-only-media-validation
+  cancel-in-progress: false
+
+jobs:
+  validate-media:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout staging code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: cloud-agent-integration-staging
+          persist-credentials: false
+
+      - name: Install rclone and FFmpeg tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          curl -fsS https://rclone.org/install.sh | sudo bash
+          rclone version
+          ffprobe -version
+
+      - name: Configure Google Drive (read-only source access)
+        env:
+          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
+        run: |
+          set -euo pipefail
+          python scripts/configure_rclone_from_secrets.py
+          python scripts/verify_drive_root.py
+
+      - name: Download the exact approved source to ephemeral runner
+        env:
+          VIDEO_FILE: ${{ inputs.video_file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          EXPECTED='tikmate.app_7713142697971797268.mp4'
+          if [[ "$VIDEO_FILE" != "$EXPECTED" ]]; then
+            echo "Source is not on the explicit allowlist; refusing download."
+            exit 2
+          fi
+          mkdir -p media-validation
+          REMOTE_JSON="$(rclone lsjson "gdrive:INPUT/$VIDEO_FILE" --stat)"
+          python -c 'import json,sys; d=json.load(sys.stdin); assert d.get("IsDir") is False and int(d.get("Size",0)) > 0, "Remote source missing, not a file, or empty"' <<< "$REMOTE_JSON"
+          rclone copyto "gdrive:INPUT/$VIDEO_FILE" "media-validation/$VIDEO_FILE" --immutable
+          test -s "media-validation/$VIDEO_FILE"
+          sha256sum "media-validation/$VIDEO_FILE" | tee media-validation/source.sha256
+          echo "SOURCE_DOWNLOADED_TO_EPHEMERAL_RUNNER=true"
+
+      - name: Probe media streams and fully decode without rendering
+        shell: bash
+        run: |
+          set -euo pipefail
+          VIDEO='media-validation/tikmate.app_7713142697971797268.mp4'
+          ffprobe -v error -show_entries format=filename,format_name,duration,size,bit_rate:stream=index,codec_type,codec_name,width,height,pix_fmt,r_frame_rate,sample_rate,channels,channel_layout,duration -of json "$VIDEO" > media-validation/ffprobe.json
+          ffmpeg -v error -xerror -i "$VIDEO" -map 0:v? -map 0:a? -f null -
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          probe = json.loads(Path("media-validation/ffprobe.json").read_text(encoding="utf-8"))
+          streams = probe.get("streams", [])
+          videos = [s for s in streams if s.get("codec_type") == "video"]
+          audios = [s for s in streams if s.get("codec_type") == "audio"]
+          duration = float(probe.get("format", {}).get("duration") or 0)
+          if not videos:
+              raise SystemExit("No video stream found")
+          if duration <= 0:
+              raise SystemExit("Invalid or missing media duration")
+          report = {
+              "schema_version": 1,
+              "status": "media_valid",
+              "source_file": Path("media-validation/tikmate.app_7713142697971797268.mp4").name,
+              "format": probe.get("format", {}),
+              "video_streams": videos,
+              "audio_streams": audios,
+              "has_video": bool(videos),
+              "has_audio": bool(audios),
+              "duration_seconds": duration,
+              "full_decode": "passed",
+              "download_performed": True,
+              "render_performed": False,
+              "queue_claimed": False,
+              "drive_modified": False,
+              "drive_upload_performed": False,
+              "temporary_runner_storage_only": True,
+          }
+          Path("media-validation/media-validation-report.json").write_text(
+              json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+          )
+          print(json.dumps(report, indent=2, ensure_ascii=False))
+          PY
+
+      - name: Publish read-only media validation report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoclip-read-only-media-validation
+          path: media-validation/
+          if-no-files-found: warn
+          retention-days: 1
