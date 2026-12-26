@@ -49,6 +49,7 @@ class ZAIConnectivityProbeTests(unittest.TestCase):
         self.assertEqual(result["model"], "glm-4.5-flash")
         self.assertEqual(result["reply_preview"], "ZAI_OK")
         urlopen.assert_called_once()
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 45)
         request = urlopen.call_args.args[0]
         self.assertEqual(request.full_url, "https://api.z.ai/api/paas/v4/chat/completions")
         self.assertEqual(request.get_header("Authorization"), f"Bearer {secret}")
