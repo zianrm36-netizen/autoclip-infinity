@@ -4,7 +4,7 @@ Automated video clipping pipeline — cloud-operated, free-AI only. Termux is an
 
 **Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
 **Operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive remains the INPUT/OUTPUT store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare are not required or part of the active operating path. Video processing runs only on cloud runners.
-**Latest verified staging checkpoint:** PR #103 merge `436e39eb5cedb0bff435b954e9abcf8178736b36`; read-only media validation [run #51920024891](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51920024891) passed, including unconditional temporary-source cleanup and metadata-only artifact publication. See the [Phase 19 readiness audit](docs/PHASE_19_FINAL_READINESS_AUDIT.md) for remaining operational gates.
+**Latest AI Studio staging checkpoint:** AI Producer Chat and Workspace Hub merged through PR #117; staging AI Studio tests [run #51968309581](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51968309581) are validating the final chat-run correlation test. Workflow Quality/Security [run #51968179102](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51968179102) passed. The default-branch chat workflow entrypoint was published through PR #118.
 **Drive readiness:** Read-only access to the exact approved INPUT source is verified by the successful source-capacity and media-validation runs. No Drive output write has been tested; end-to-end processing and upload remain unverified.
 **Deferred architecture:** the web dashboard and Cloudflare Worker/D1/Access path are not part of the active operating model. Existing draft PRs remain parked unless separately re-scoped and approved.
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
@@ -39,7 +39,7 @@ The separate approvals are intentional: processing and writing to Drive are dist
 
 ### Optional Termux workspace launcher
 
-See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). Termux provides an optional mobile control surface through one `workspace` launcher, with a project selector and separate workspaces. It does not process video locally or require a Codespace. GitHub Actions remains the cloud execution engine; no local Python/FFmpeg/rclone processing stack or phone-side background worker is required.
+See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). Termux provides one `workspace` launcher with a project selector and isolated project panels. Selecting AUTOCLIP opens **AI Producer Chat** as the home screen; the chat relays to the existing free-provider AI Router through a staging-guarded GitHub Actions workflow. PROJECT, DRIVE ↻, STATUS, ACTIONS, AUDIT RENDER, and RENDER remain available. Chat does not trigger rendering or Drive writes. Termux does not process video locally or require Codespaces/Cloudflare; GitHub Actions remains the cloud execution engine.
 
 ### Optional local CLI (not required)
 
