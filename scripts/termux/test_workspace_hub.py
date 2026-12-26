@@ -129,7 +129,7 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
         summary = format_render_audit_summary(report)
         self.assertIn("Pemeriksaan yang lolos: 2", summary)
         self.assertIn("Pemeriksaan yang gagal: 2", summary)
-        self.assertIn("STATUS: BELUM SIAP", summary)
+        self.assertIn("Status keamanan RENDER: BELUM SIAP", summary)
         self.assertIn("PENGHAMBAT UTAMA:", summary)
         self.assertIn("Inventaris Drive belum tersedia.", summary)
         self.assertIn("Tidak ada render atau upload dijalankan.", summary)
@@ -156,8 +156,10 @@ jobs:
             calls.append(args)
             if args[:2] == ["auth", "status"]:
                 return subprocess.CompletedProcess(args, 0, "", "")
-            if args[:2] == ["workflow", "view"]:
-                return subprocess.CompletedProcess(args, 0, workflow, "")
+            if args and args[0] == "api":
+                import base64
+                encoded = base64.b64encode(workflow.encode("utf-8")).decode("ascii")
+                return subprocess.CompletedProcess(args, 0, encoded, "")
             raise AssertionError(f"Unexpected command: {args}")
         with patch.object(panel, "_gh", side_effect=fake_gh), patch.object(
             panel, "DRIVE_INVENTORY", None
@@ -201,7 +203,7 @@ jobs:
         self.assertIn("action_lock = threading.Lock()", panel)
         self.assertIn("threading.Thread(target=worker, daemon=True).start()", panel)
         self.assertIn("lambda: refresh_drive_inventory()[:12000]", panel)
-        self.assertIn("Menjalankan pemeriksaan Drive dan menunggu hasil...", panel)
+        self.assertIn("Memeriksa Drive (read-only)...", panel)
     def test_autoclip_gui_uses_six_nonredundant_controls(self):
         panel = (Path(__file__).parent / 'projects' / 'autoclip' / 'main.py').read_text(encoding='utf-8')
         self.assertIn('("PROJECT", "DRIVE ↻", "STATUS")', panel)
