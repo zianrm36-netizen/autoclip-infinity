@@ -6,8 +6,8 @@ AUTOCLIP INFINITY restricts Z.AI calls to the three approved free Flash model ID
 
 | Model ID | Allowed use | Selection |
 |---|---|---|
-| `glm-4.7-flash` | Text, reasoning, AI decisions | Default Z.AI text model |
-| `glm-4.5-flash` | Fast text tasks | Optional text override |
+| `glm-4.5-flash` | Text, reasoning, AI decisions | Default Z.AI text model (live probe: HTTP 200, valid response, ~3.2 s) |
+| `glm-4.7-flash` | Text, reasoning, alternate tasks | One-step fallback / optional text override (live probe timed out at ~45.5 s) |
 | `glm-4.6v-flash` | Vision / image input | Selected automatically for multimodal image messages |
 
 No other Z.AI model ID is permitted. In particular, paid models such as `glm-5.3-flash` are rejected locally.
@@ -15,13 +15,13 @@ No other Z.AI model ID is permitted. In particular, paid models such as `glm-5.3
 ## Configuration
 
 - GitHub Actions secret: `ZAI_API_KEY`
-- Optional text model override: `ZAI_MODEL` (only `glm-4.7-flash` or `glm-4.5-flash`)
+- Optional text model override: `ZAI_MODEL` (only `glm-4.5-flash` or `glm-4.7-flash`; default is `glm-4.5-flash`)
 - Optional vision model override: `ZAI_VISION_MODEL` (must be `glm-4.6v-flash`)
 - Standard API base URL: `https://api.z.ai/api/paas/v4`
 - Chat completions endpoint: `/chat/completions`
 - Authentication: HTTP Bearer token
 
-The adapter automatically selects `glm-4.6v-flash` when a multimodal message contains an image. It rejects image requests using text-only models and rejects vision-model calls for text-only messages. The direct connectivity workflow is a text-only check and is pinned to `glm-4.7-flash`. The video Visual Intelligence stage also prefers `glm-4.6v-flash` through Z.AI when `ZAI_API_KEY` is available; if no Z.AI key is configured, its existing Gemini path remains available.
+The adapter automatically selects `glm-4.6v-flash` when a multimodal message contains an image. It rejects image requests using text-only models and rejects vision-model calls for text-only messages. The direct connectivity workflow is a text-only check and is pinned to the two-model probe matrix (`glm-4.5-flash` and `glm-4.7-flash`). The video Visual Intelligence stage also prefers `glm-4.6v-flash` through Z.AI when `ZAI_API_KEY` is available; if no Z.AI key is configured, its existing Gemini path remains available.
 
 The API key is read only from the process environment and is never written to source files or logs.
 
@@ -37,7 +37,7 @@ Adding the secret enables Z.AI as a fallback; it does not itself authorize video
 
 ## Validation
 
-Automated tests mock HTTP responses. They validate endpoint construction, the default free model, the allowed text override, automatic vision-model selection for image messages, rejection of paid/unapproved models before network access, response parsing, authentication failures, rate limits, timeouts, and network errors. The tests do not send live requests to Z.AI.
+Automated tests mock HTTP responses. They validate endpoint construction, the default free model (`glm-4.5-flash`), the allowed text override, automatic vision-model selection for image messages, rejection of paid/unapproved models before network access, response parsing, authentication failures, rate limits, timeouts, and network errors. The automated tests mock HTTP responses. A separate live probe (run #52016267928, matrix Run #7) observed `glm-4.5-flash` returning HTTP 200 with a valid non-empty response in ~3.2 seconds, while `glm-4.7-flash` timed out after ~45.5 seconds. This single live observation supports the current default choice but does not guarantee future latency or uptime.
 
 ## Z.AI error diagnosis
 
