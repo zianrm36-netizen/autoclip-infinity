@@ -1,11 +1,11 @@
 # AUTOCLIP INFINITY
 
-Automated video clipping pipeline — cloud-operated, free-AI only. Termux is optional remote-terminal tooling, not a video-processing runtime.
+Automated video clipping pipeline — cloud-operated, free-AI only. Termux is an optional project-control surface through the `workspace` launcher, not a video-processing runtime.
 
 **Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
-**Operating architecture (2026-12-26):** GitHub Codespaces is the project control/development gateway; GitHub Actions is the cloud execution engine for video processing; Google Drive remains the INPUT/OUTPUT store. Termux is optional SSH remote control only. Video processing does not run on the phone or inside Codespaces.
-**Latest staging commit:** `d18f94d83cadec64ab1b72f601e787e1c214f9f9` (PR [#77](https://github.com/zianrm36-netizen/autoclip-infinity/pull/77), merged by squash). Post-merge Pipeline Tests [run #51823269373](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51823269373) and Workflow Quality/Security [run #51823269367](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51823269367) passed on the exact merge commit. PR #77 adds HARP false-positive regression coverage, clearer AI-verification semantics, and source provenance metadata.
-**Drive readiness:** OAuth configuration is generated and the dedicated Drive root is verified, but the latest read-only inventory failed because rclone could not find a usable refresh token. Drive inventory and end-to-end processing remain unverified; no upload or production deployment was performed.
+**Operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive remains the INPUT/OUTPUT store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare are not required or part of the active operating path. Video processing runs only on cloud runners.
+**Latest verified staging checkpoint:** PR #103 merge `436e39eb5cedb0bff435b954e9abcf8178736b36`; read-only media validation [run #51920024891](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51920024891) passed, including unconditional temporary-source cleanup and metadata-only artifact publication. See the [Phase 19 readiness audit](docs/PHASE_19_FINAL_READINESS_AUDIT.md) for remaining operational gates.
+**Drive readiness:** Read-only access to the exact approved INPUT source is verified by the successful source-capacity and media-validation runs. No Drive output write has been tested; end-to-end processing and upload remain unverified.
 **Deferred architecture:** the web dashboard and Cloudflare Worker/D1/Access path are not part of the active operating model. Existing draft PRs remain parked unless separately re-scoped and approved.
 **Current state and validation log:** [PROJECT_STATE.md](PROJECT_STATE.md)
 **Full plan:** [MASTER_PLAN.md](MASTER_PLAN.md)
@@ -13,11 +13,11 @@ Automated video clipping pipeline — cloud-operated, free-AI only. Termux is op
 **Runbook:** [RUNBOOK.md](RUNBOOK.md)
 **One-link Termux guide:** [docs/TERMUX_ONE_LINK_GUIDE.md](docs/TERMUX_ONE_LINK_GUIDE.md)
 
-Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on the current staging branch and its associated pull requests as the integration gate. CodeRabbit review is skipped for this non-default base branch, so independent automated review remains unavailable. Staging Worker deployment, D1 migration, Cloudflare Access routing, and health verification remain unverified. **Production readiness is not claimed.**
+Historical test counts and earlier staging-only CI results are not proof of readiness. Use the latest checks on the current staging branch and its associated pull requests as the integration gate. The staging Bridge/queue runner has not been verified as a live production service. Real full-pipeline execution and Drive output publication remain separate approval gates. **Production readiness is not claimed.**
 
 ## What It Does
 
-Use GitHub Codespaces as the control/development gateway for repository work. GitHub Actions runs the actual video pipeline on cloud runners; Codespaces is not the video-processing runtime. Source media stays in the dedicated Google Drive `INPUT` folder, and approved outputs go to `OUTPUT`. Termux is an optional SSH remote into an existing Codespace, not a processing engine.
+Use the Termux `workspace` launcher as an optional mobile control surface, or open GitHub directly. GitHub Actions runs the actual video pipeline on cloud runners; Termux is not the video-processing runtime. Source media stays in the dedicated Google Drive `INPUT` folder, and separately approved outputs go to `OUTPUT`. Codespaces and Cloudflare are not required.
 
 Pipeline stages (all in cloud):
 1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
@@ -35,11 +35,11 @@ Pipeline stages (all in cloud):
 5. Enable `confirm_drive_upload` only if you also approve writing the generated output to `AUTOCLIP_INFINITY/OUTPUT/{job_id}/`.
 6. Start the workflow and follow its run logs. Results are also preserved as a GitHub Actions artifact.
 
-The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the exact source exists, refuses an existing output job directory, and checks available Drive space before upload. A Codespace may be used to manage/develop the repository, but the workflow itself executes on GitHub Actions runners.
+The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the exact source exists, refuses an existing output job directory, and checks available Drive space before upload. The workflow itself executes on GitHub Actions runners.
 
-### Optional Termux remote terminal
+### Optional Termux workspace launcher
 
-See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). The pinned installer installs/checks GitHub CLI, OpenSSH, and Git, then creates an `autoclip` command that SSH-connects to an existing Codespace. It does not create or start Codespaces, install local Python/FFmpeg/rclone, process videos, run background sync, or deploy Cloudflare resources. The GitHub account on the phone must have access to this repository and authorize the `codespace` scope. Codespaces usage may consume GitHub quota.
+See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). Termux provides an optional mobile control surface through one `workspace` launcher, with a project selector and separate workspaces. It does not process video locally or require a Codespace. GitHub Actions remains the cloud execution engine; no local Python/FFmpeg/rclone processing stack or phone-side background worker is required.
 
 ### Optional local CLI (not required)
 
@@ -62,8 +62,8 @@ See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). The pinned insta
 ## Architecture
 
     +----------------------+      +----------------------+      +-----------------------+
-    |  Termux (optional)  | ---> |  GitHub Codespaces  | ---> |  GitHub repository    |
-    |  SSH remote only    |      |  control/dev gateway|      |  code + configuration |
+    | Termux workspace    | ---> | GitHub repository     | ---> | GitHub Actions runner |
+    |  mobile project UI  |      |  repository + config  |      |  ephemeral compute     |
     +----------------------+      +----------------------+      +-----------------------+
                                                                          |
                                                                          | manual workflow
@@ -98,7 +98,7 @@ See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). The pinned insta
     |   `-- tests/               43 tests
     |-- scripts/
     |   |-- autoclip_cli.py      Optional local CLI (not needed for cloud operation)
-    |   |-- termux/install.sh    Optional phone bootstrap for remote Codespaces SSH
+    |   |-- termux/install.sh    Optional phone workspace launcher setup
     |   |-- router_smoke.py      3-provider live smoke test
     |   |-- router_live_failover_test.py  Live failover verification
     |   |-- autoclip_sync.sh     Optional local rclone sync helper (not required)

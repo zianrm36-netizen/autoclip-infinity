@@ -46,9 +46,9 @@ Processing and Drive upload are separate approvals. If processing is not explici
 
 `scripts/autoclip_cli.py` and local test commands remain optional for use on a supported computer. They are not required to upload a source, run the cloud pipeline, or retrieve cloud results.
 
-### Optional Termux remote terminal
+### Optional Termux workspace launcher
 
-See [docs/TERMUX_BOOTSTRAP.md](docs/TERMUX_BOOTSTRAP.md) for the proposed installer and setup. Termux is only a remote SSH control terminal for the existing GitHub Codespace; the clipping engine, Python, FFmpeg, and video processing remain in the cloud. The installer does not create or delete Codespaces and does not configure Cloudflare, D1, or payment services. The current `autoclip` command only connects to the remote shell; status/job subcommands are a separate future task.
+See [docs/TERMUX_ONE_LINK_GUIDE.md](docs/TERMUX_ONE_LINK_GUIDE.md). Termux is an optional mobile control surface with one `workspace` launcher that opens the project selector and keeps each project workspace separate. It does not run local video processing; GitHub Actions remains the cloud engine. The active operating path does not require Codespaces, Cloudflare, local Python/FFmpeg/rclone, or a phone-side background process.
 
 ## Automated validation
 
