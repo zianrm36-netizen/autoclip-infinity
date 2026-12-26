@@ -76,6 +76,15 @@ class CampaignIntelligenceTests(unittest.TestCase):
         self.assertIn("restoration_transformation", prompt)
         self.assertIn("motor sedang dicat", prompt)
 
+    def test_transcript_sampling_covers_full_source(self):
+        router = Router()
+        segments = [{"text": f"segmen-{index}"} for index in range(80)]
+        result = analyze_campaign(segments, [], [], router)
+        self.assertEqual(result["status"], "success")
+        prompt = router.calls[0][0]["content"]
+        self.assertIn("segmen-0", prompt)
+        self.assertIn("segmen-79", prompt)
+
     def test_provider_failure_returns_unavailable(self):
         class Failed:
             ok = False
