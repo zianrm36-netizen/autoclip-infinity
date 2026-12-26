@@ -56,6 +56,9 @@ class CampaignIntelligenceTests(unittest.TestCase):
         invalid["evidence"] = ["x" * 141]
         with self.assertRaises(ValueError):
             parse_campaign_strategy(json.dumps(invalid))
+        invalid["evidence"] = []
+        with self.assertRaises(ValueError):
+            parse_campaign_strategy(json.dumps(invalid))
 
     def test_analysis_uses_bounded_evidence_and_is_advisory(self):
         router = Router()
