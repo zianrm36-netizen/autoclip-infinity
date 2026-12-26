@@ -41,7 +41,7 @@ jobs:
       - name: Verify repository Router imports
         run: python -c "from router.adapters.registry import build_adapters; from router.config import RouterConfig; print('AI Router imports OK')"
 
-      - name: Generate AI Producer response through free-provider Router
+      - name: Generate AI Producer response through configured AI Router
         env:
           AI_PRODUCER_CONVERSATION_JSON: ${{ inputs.conversation_json }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
