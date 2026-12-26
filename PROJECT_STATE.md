@@ -7,7 +7,7 @@
 - **Staging base:** `cloud-agent-integration-staging` at PR #103 merge `436e39eb5cedb0bff435b954e9abcf8178736b36`.
 - **Latest media validation:** GitHub Actions run [#51920024891](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51920024891) succeeded. FFprobe, full FFmpeg decode, and the `if: always()` temporary MP4 cleanup step all passed. The metadata-only artifact was 1,299 bytes.
 - **Source access:** source-capacity preflight and read-only media validation successfully read the exact approved file from Drive INPUT. No Drive write/upload has been tested.
-- **Phase 19 PR:** [#104](https://github.com/zianrm36-netizen/autoclip-infinity/pull/104) is open. It adds a strict output publication eligibility gate and regression tests; merge remains pending CI and explicit approval.
+- **Phase 19 PR:** [#104](https://github.com/zianrm36-netizen/autoclip-infinity/pull/104) is open. It adds a strict output publication eligibility gate and regression tests; pipeline and workflow-security checks passed on code commit `600cc98b9722e566cf567d77a8ce5439cf0d9c75`; merge remains pending explicit approval.
 - **Upload eligibility contract:** Drive publication must require pipeline status `completed`, explicit AI verification, at least one rendered clip, zero failed clips, matching inventory count, and `ok=true` for every clip.
 - **Not yet proven live:** real Whisper/HARP/AI Router/FFmpeg processing of the selected source in one cloud run, Drive OUTPUT write, Bridge queue processing, and production deployment.
 - **Safety:** no real processing, `confirm_processing=true` dispatch, `confirm_drive_upload=true` dispatch, queue claim, Bridge task, Drive mutation, secret/permission change, or deployment was performed during Phase 19.
