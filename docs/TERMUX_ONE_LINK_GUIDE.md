@@ -9,7 +9,7 @@ Workspace Hub adalah satu pintu masuk untuk semua project di HP. Perintah harian
 3. Jalankan satu blok berikut di Termux:
 
 ```bash
-pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/9637d69ce05fc462c5a04b14ffc527f508c6e825/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
+pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/fa181e3dfec5e5121b116acf182d52c80606bfcd/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
 ```
 
 Installer akan memasang GitHub CLI, Git, OpenSSH, Python, kebutuhan GUI, memeriksa login GitHub, dan memasang perintah `workspace`. Login browser hanya diminta jika sesi GitHub belum valid. AUTOCLIP panel dan Workspace Hub dipasang terpisah agar project lain nantinya tidak bercampur.
@@ -27,6 +27,8 @@ workspace
 Pilih **AUTOCLIP INFINITY**. Halaman pertama project adalah **AI Producer Chat**. Lu bisa mengetik instruksi seperti ngobrol dengan asisten AI. Riwayat chat disimpan lokal di Termux dengan izin file owner-only.
 
 AI Producer Chat menggunakan AI Router melalui GitHub Actions. Provider yang digunakan dibatasi pada provider gratis yang sudah dikonfigurasi sebagai GitHub Secrets (Groq, Gemini, OpenRouter free route). Jika provider tidak tersedia atau kuota gratis habis, sistem berhenti dengan pesan aman; tidak ada fallback berbayar. Workflow chat harus sudah tersedia di default branch agar tombol chat dapat memanggilnya, tetapi job hanya dijalankan dari branch `cloud-agent-integration-staging`.
+
+Untuk memberi AI Producer data performa kreator, kirim pesan terbaru dengan format `/performance {JSON}`. JSON harus berisi array `clips` sesuai skema [Phase 6](AI_PRODUCER_STUDIO_PHASE_6.md); analyzer akan menolak data tidak valid dan hanya mengirim ringkasan agregat ke AI. Contoh lengkap dan batasan tersedia di [Phase 7](AI_PRODUCER_STUDIO_PHASE_7.md).
 
 **Jangan masukkan password, token, API key, atau informasi rahasia ke percakapan.** Prompt dan konteks chat dikirim ke GitHub Actions lalu ke provider AI yang dipilih.
 
