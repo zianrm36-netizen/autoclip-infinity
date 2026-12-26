@@ -1,0 +1,345 @@
+"""Structure-first HARP candidate construction.
+
+This module treats HOOK, ATTENTION, REVEAL and PAYOFF as separate evidence
+segments. Lexical rules are only anchors; eligibility is decided by structure,
+timing, sentence boundaries and independent stage scores.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Callable
+
+StageScorer = Callable[[str, str], tuple[int, list[str], list[str]]]
+
+MIN_CLIP_SECONDS = 25.0
+MAX_CLIP_SECONDS = 60.0
+MAX_HOOK_SECONDS = 3.0
+MAX_ATTENTION_GAP_SECONDS = 2.0
+PAYOFF_BREATH_SECONDS = 0.5
+MIN_STAGE_SCORE = 6.0
+
+_WORDS = re.compile(r"[a-zA-ZÀ-ÿ0-9]+")
+_SENTENCE_END = re.compile(r"""[.!?…][\"'”’)]*$""")
+_QUESTION = re.compile(r"\\?")
+_CONTRAST = re.compile(
+    r"\\b(tapi|namun|tetapi|sedangkan|padahal|ternyata|meskipun|belum|"
+    r"masih|justru|kenapa|mengapa|bagaimana|apakah|ternyata)\\b",
+    re.IGNORECASE,
+)
+_HOOK_BOOST = re.compile(
+    r"\\b(gak nyangka|tidak menyangka|kok bisa|kenapa|ternyata|"
+    r"lihat hasilnya|kali ini kita bandingkan|akan menentukan|"
+    r"mustahil|rahasia|cuma dalam|hanya dalam)\\b",
+    re.IGNORECASE,
+)
+_REVEAL_BOOST = re.compile(
+    r"\\b(inilah hasil|hasil pengujian|hasil fotonya|hasil videonya|"
+    r"hasil akhirnya|proses pengecatan|caranya adalah|begini caranya|"
+    r"ternyata hasilnya|akhirnya jadi)\\b",
+    re.IGNORECASE,
+)
+_PAYOFF_BOOST = re.compile(
+    r"\\b(kesimpulannya|menurut gue|menurut saya|hasil akhirnya|"
+    r"akhirnya selesai|sudah selesai|sudah jadi|saya rekomendasikan|"
+    r"gue rekomendasikan|paling worth it|hasilnya keren|"
+    r"hasilnya gokil|di luar ekspektasi)\\b",
+    re.IGNORECASE,
+)
+_EMOTION = re.compile(
+    r"\\b(wkwk|haha+|hahaha|ngakak|astaga|gila|anjir|buset|waduh|"
+    r"wow|kaget|terkejut|nangis|menangis|ketawa|tertawa|marah|sedih|"
+    r"terharu|takut|senang|bahagia|parah|serius)\\b",
+    re.IGNORECASE,
+)
+_STOPWORDS = {
+    "yang", "dan", "di", "ke", "dari", "ini", "itu", "gue", "gua",
+    "saya", "kita", "kami", "untuk", "dengan", "atau", "karena",
+    "jadi", "ada", "akan", "the", "a", "an", "is", "it", "to",
+}
+
+
+def _score_10(raw_score: int, text: str, stage: str) -> float:
+    """Map rule evidence to an independent 0-10 score, with stage-specific cues."""
+    import math
+
+    score = min(10.0, math.sqrt(max(0, raw_score)) * 1.1)
+    if stage == "HOOK" and _HOOK_BOOST.search(text):
+        score += 1.0
+    elif stage == "ATTENTION":
+        if _QUESTION.search(text):
+            score += 1.5
+        if _CONTRAST.search(text):
+            score += 1.0
+    elif stage == "REVEAL" and _REVEAL_BOOST.search(text):
+        score += 1.0
+    elif stage == "PAYOFF" and _PAYOFF_BOOST.search(text):
+        score += 1.0
+    return round(min(10.0, score), 1)
+
+
+def _stage(segment: dict[str, Any], category: str, scorer: StageScorer) -> dict[str, Any] | None:
+    text = str(segment.get("text", "")).strip()
+    raw, phrases, keywords = scorer(text, category)
+    if raw < 20:
+        return None
+    return {
+        "start": float(segment["start"]),
+        "end": float(segment["end"]),
+        "text": text,
+        "raw_score": raw,
+        "phrases": phrases,
+        "keywords": keywords,
+        "subtitle_index": segment.get("index"),
+        "skor": _score_10(raw, text, category),
+        "sentence_boundary": bool(_SENTENCE_END.search(text)),
+    }
+
+
+def _stage_json(item: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "start": round(item["start"], 3),
+        "end": round(item["end"], 3),
+        "teks": item["text"],
+        "skor": item["skor"],
+    }
+
+
+def _loop_connected(hook_text: str, payoff_text: str) -> bool:
+    hook = {
+        word for word in _WORDS.findall(hook_text.lower())
+        if len(word) > 3 and word not in _STOPWORDS
+    }
+    payoff = {
+        word for word in _WORDS.findall(payoff_text.lower())
+        if len(word) > 3 and word not in _STOPWORDS
+    }
+    if not hook or not payoff:
+        return False
+    return len(hook & payoff) / len(hook | payoff) >= 0.20
+
+
+def _candidate(
+    tipe: str,
+    start: float,
+    end: float,
+    segmen: dict[str, Any],
+    skor_harp: float,
+    loop: bool,
+    reasons: list[str],
+    evidence: str,
+    reveal_position: float | None = None,
+    emotion: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    duration = round(end - start, 3)
+    eligible = not reasons
+    result = {
+        "tipe": tipe,
+        "start": round(start, 3),
+        "end": round(end, 3),
+        "segmen": segmen,
+        "skor_harp": round(min(10.0, skor_harp), 1),
+        "loop": loop,
+        "alasan_gugur": " | ".join(dict.fromkeys(reasons)) if reasons else None,
+        "harp_eligible": eligible,
+        # Backwards-compatible fields consumed by the existing quality gate,
+        # verifier, renderer and reporting pipeline.
+        "category": "HARP",
+        "start_seconds": round(start, 3),
+        "end_seconds": round(end, 3),
+        "duration_seconds": duration,
+        "rule_score": round(min(10.0, skor_harp) * 10, 1),
+        "average_score": round(min(10.0, skor_harp) * 10, 1),
+        "evidence": evidence,
+        "reveal_position_ratio": round(reveal_position, 4) if reveal_position is not None else None,
+    }
+    if emotion is not None:
+        result["emosi"] = emotion
+    return result
+
+
+def _attention_window(
+    segments: list[dict[str, Any]], start: float, end: float
+) -> tuple[str, list[dict[str, Any]], bool]:
+    selected = [
+        item for item in segments
+        if float(item["start"]) >= start - 0.001
+        and float(item["end"]) <= end + 0.001
+        and str(item.get("text", "")).strip()
+    ]
+    selected.sort(key=lambda item: (float(item["start"]), float(item["end"])))
+    if not selected:
+        return "", [], False
+    previous_end = start
+    continuous = True
+    for item in selected:
+        gap = float(item["start"]) - previous_end
+        if gap > MAX_ATTENTION_GAP_SECONDS + 0.001:
+            continuous = False
+        previous_end = max(previous_end, float(item["end"]))
+    if end - previous_end > MAX_ATTENTION_GAP_SECONDS + 0.001:
+        continuous = False
+    return " ".join(str(item["text"]).strip() for item in selected), selected, continuous
+
+
+def _moment_candidates(
+    segments: list[dict[str, Any]],
+    source_duration: float,
+    scorer: StageScorer,
+) -> list[dict[str, Any]]:
+    moments = []
+    for index, segment in enumerate(segments):
+        text = str(segment.get("text", "")).strip()
+        if not text or not _EMOTION.search(text):
+            continue
+        start, moment_end = float(segment["start"]), float(segment["end"])
+        hook_raw, _, _ = scorer(text, "HOOK")
+        hook_score = _score_10(hook_raw, text, "HOOK")
+        emotion_score = min(10.0, 5.0 + len(_EMOTION.findall(text)) * 1.5
+                            + (1.0 if "!" in text else 0.0))
+        possible_ends = [
+            float(item["end"]) for item in segments[index:]
+            if MIN_CLIP_SECONDS <= float(item["end"]) - start <= MAX_CLIP_SECONDS
+            and _SENTENCE_END.search(str(item.get("text", "")).strip())
+        ]
+        end = min(possible_ends) if possible_ends else moment_end + PAYOFF_BREATH_SECONDS
+        reasons = []
+        if hook_score < MIN_STAGE_SCORE:
+            reasons.append("hook_score_below_6")
+        if emotion_score < MIN_STAGE_SCORE:
+            reasons.append("emotion_score_below_6")
+        if not MIN_CLIP_SECONDS <= end - start <= MAX_CLIP_SECONDS:
+            reasons.append("moment_duration_outside_25_60_seconds")
+        if end > source_duration:
+            reasons.append("moment_exceeds_source_duration")
+        empty = {"start": None, "end": None, "teks": "", "skor": 0}
+        segmen = {
+            "hook": {
+                "start": round(start, 3), "end": round(moment_end, 3),
+                "teks": text, "skor": hook_score,
+            },
+            "attention": empty,
+            "reveal": empty,
+            "payoff": empty,
+        }
+        moments.append(_candidate(
+            "moment", start, end, segmen, (hook_score + emotion_score) / 2,
+            False, reasons, text, emotion={
+                "start": round(start, 3), "end": round(moment_end, 3),
+                "teks": text, "skor": round(emotion_score, 1),
+            },
+        ))
+    return moments
+
+
+def analyze_structured_candidates(
+    segments: list[dict[str, Any]],
+    scorer: StageScorer,
+    source_duration: float | None = None,
+) -> list[dict[str, Any]]:
+    """Create every structurally assessable HARP/moment candidate, including rejects."""
+    if not segments:
+        return []
+    ordered = sorted(segments, key=lambda item: (float(item["start"]), float(item["end"])))
+    source_duration = (
+        float(source_duration) if source_duration is not None
+        else max(float(item["end"]) for item in ordered)
+    )
+    hooks = [
+        item for segment in ordered
+        if (item := _stage(segment, "HOOK", scorer)) is not None
+        and 0 < item["end"] - item["start"] <= MAX_HOOK_SECONDS
+    ]
+    reveals = [
+        item for segment in ordered
+        if (item := _stage(segment, "REVEAL", scorer)) is not None
+    ]
+    payoffs = [
+        item for segment in ordered
+        if (item := _stage(segment, "PAYOFF", scorer)) is not None
+    ]
+
+    candidates: list[dict[str, Any]] = []
+    for hook in hooks:
+        for reveal in reveals:
+            if reveal["start"] <= hook["end"]:
+                continue
+            attention_text, attention_segments, continuous = _attention_window(
+                ordered, hook["end"], reveal["start"]
+            )
+            if not attention_text:
+                attention_score = 0.0
+            else:
+                raw_attention, _, _ = scorer(attention_text, "ATTENTION")
+                attention_score = _score_10(raw_attention, attention_text, "ATTENTION")
+            for payoff in payoffs:
+                if payoff["start"] < reveal["end"]:
+                    continue
+                clip_end = payoff["end"] + PAYOFF_BREATH_SECONDS
+                duration = clip_end - hook["start"]
+                reveal_position = (reveal["start"] - hook["start"]) / duration if duration > 0 else 0
+                reasons = []
+                if hook["skor"] < MIN_STAGE_SCORE:
+                    reasons.append("hook_score_below_6")
+                if not hook["sentence_boundary"]:
+                    reasons.append("hook_not_at_sentence_boundary")
+                if attention_score < MIN_STAGE_SCORE:
+                    reasons.append("attention_score_below_6")
+                if not continuous:
+                    reasons.append("attention_dead_gap_over_2_seconds")
+                if not reveal["sentence_boundary"]:
+                    reasons.append("reveal_not_at_sentence_boundary")
+                if not 0.40 <= reveal_position <= 0.75:
+                    reasons.append("reveal_outside_40_75_percent")
+                if payoff["skor"] < MIN_STAGE_SCORE:
+                    reasons.append("payoff_score_below_6")
+                if not payoff["sentence_boundary"]:
+                    reasons.append("payoff_not_at_sentence_boundary")
+                if not MIN_CLIP_SECONDS <= duration <= MAX_CLIP_SECONDS:
+                    reasons.append("duration_outside_25_60_seconds")
+                if clip_end > source_duration:
+                    reasons.append("payoff_breath_unavailable")
+                loop = _loop_connected(hook["text"], payoff["text"])
+                score = (
+                    hook["skor"] * 0.35
+                    + payoff["skor"] * 0.30
+                    + reveal["skor"] * 0.20
+                    + attention_score * 0.15
+                    + (0.5 if loop else 0.0)
+                )
+                attention_start = hook["end"]
+                attention_end = reveal["start"]
+                segmen = {
+                    "hook": _stage_json(hook),
+                    "attention": {
+                        "start": round(attention_start, 3),
+                        "end": round(attention_end, 3),
+                        "teks": attention_text,
+                        "skor": attention_score,
+                    },
+                    "reveal": _stage_json(reveal),
+                    "payoff": _stage_json(payoff),
+                }
+                evidence = " ".join((
+                    hook["text"], attention_text, reveal["text"], payoff["text"]
+                )).strip()
+                candidates.append(_candidate(
+                    "harp", hook["start"], clip_end, segmen, score, loop,
+                    reasons, evidence, reveal_position,
+                ))
+
+    # A standalone emotional/funny/reaction moment is not forced into a
+    # Reveal/Payoff structure when no plausible reveal follows it.
+    for moment in _moment_candidates(ordered, source_duration, scorer):
+        moment_start = moment["start"]
+        has_following_reveal = any(
+            reveal["start"] > moment_start
+            and reveal["start"] - moment_start <= MAX_CLIP_SECONDS
+            for reveal in reveals
+        )
+        if not has_following_reveal:
+            candidates.append(moment)
+
+    candidates.sort(key=lambda item: (
+        item["start"], item["end"], item["tipe"], -item["skor_harp"]
+    ))
+    return candidates
