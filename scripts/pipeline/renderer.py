@@ -189,6 +189,8 @@ def build_ffmpeg_command(
     subtitle_path: Path | None = None,
     overlay_text_path: Path | None = None,
     text_placement: str = "lower_third",
+    overlay_events: list[dict[str, Any]] | None = None,
+    subtitle_style: str = "default",
 ) -> list[str]:
     """Construct ffmpeg command for one clip."""
     duration = max(0.1, end - start)
@@ -197,7 +199,10 @@ def build_ffmpeg_command(
         "-ss", f"{start:.3f}",
         "-i", str(video_path),
         "-t", f"{duration:.3f}",
-        "-vf", build_video_filter(video_filter, subtitle_path, overlay_text_path, text_placement),
+        "-vf", build_video_filter(
+            video_filter, subtitle_path, overlay_text_path, text_placement,
+            overlay_events, subtitle_style,
+        ),
         "-c:v", "libx264",
         "-preset", "veryfast",
         "-crf", "24",
@@ -217,6 +222,8 @@ def render_clip(
     subtitle_path: Path | None = None,
     overlay_text_path: Path | None = None,
     text_placement: str = "lower_third",
+    overlay_events: list[dict[str, Any]] | None = None,
+    subtitle_style: str = "default",
 ) -> tuple[bool, str]:
     """Render to a temporary sibling and atomically publish without overwriting."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -230,7 +237,7 @@ def render_clip(
     temporary_path.unlink()
     cmd = build_ffmpeg_command(
         video_path, start, end, temporary_path, video_filter, subtitle_path,
-        overlay_text_path, text_placement
+        overlay_text_path, text_placement, overlay_events, subtitle_style
     )
     try:
         try:
@@ -318,8 +325,11 @@ def render_all(
         out_path = output_dir / filename
         subtitle_path = None
         overlay_text_path = None
+        overlay_text_paths: list[Path] = []
         placement = c.get("text_placement", "lower_third")
         overlay_text = c.get("on_screen_text")
+        subtitle_style = c.get("subtitle_style", "default")
+        timed_events: list[dict[str, Any]] = []
         try:
             if subtitle_segments:
                 with tempfile.NamedTemporaryFile(
@@ -330,7 +340,43 @@ def render_all(
                 if not write_clip_srt(subtitle_segments, start, end, subtitle_path):
                     subtitle_path.unlink(missing_ok=True)
                     subtitle_path = None
-            if isinstance(overlay_text, str) and overlay_text.strip():
+            events = c.get("overlay_events", [])
+            if isinstance(events, list) and events:
+                for event_index, event in enumerate(events):
+                    if not isinstance(event, dict):
+                        continue
+                    text = event.get("on_screen_text")
+                    event_placement = event.get("text_placement")
+                    event_start, event_end = event.get("start_seconds"), event.get("end_seconds")
+                    if (not isinstance(text, str) or not text.strip()
+                            or event_placement not in {
+                                "top", "upper_third", "center", "lower_third", "bottom", "dynamic_safe_area"
+                            }
+                            or isinstance(event_start, bool) or not isinstance(event_start, (int, float))
+                            or isinstance(event_end, bool) or not isinstance(event_end, (int, float))
+                            or not math.isfinite(float(event_start)) or not math.isfinite(float(event_end))):
+                        continue
+                    relative_start = max(0.0, float(event_start) - start)
+                    relative_end = min(end - start, float(event_end) - start)
+                    if relative_end <= relative_start:
+                        continue
+                    safe_text = " ".join(text.split())[:90]
+                    if not safe_text:
+                        continue
+                    with tempfile.NamedTemporaryFile(
+                        mode="w", suffix=".txt", prefix=f".{idx:02d}_stage_{event_index}_",
+                        dir=output_dir, encoding="utf-8", delete=False,
+                    ) as temp_text:
+                        temp_text.write(safe_text)
+                        text_path = Path(temp_text.name)
+                    overlay_text_paths.append(text_path)
+                    timed_events.append({
+                        "text_path": str(text_path),
+                        "text_placement": event_placement,
+                        "start_seconds": round(relative_start, 3),
+                        "end_seconds": round(relative_end, 3),
+                    })
+            elif isinstance(overlay_text, str) and overlay_text.strip():
                 safe_text = " ".join(overlay_text.split())[:90]
                 if safe_text and placement in {
                     "top", "upper_third", "center", "lower_third", "bottom", "dynamic_safe_area"
@@ -343,13 +389,15 @@ def render_all(
                         overlay_text_path = Path(temp_text.name)
             ok, err = render_clip(
                 video_path, start, end, out_path, video_filter, subtitle_path,
-                overlay_text_path, placement,
+                overlay_text_path, placement, timed_events, subtitle_style,
             )
         finally:
             if subtitle_path is not None:
                 subtitle_path.unlink(missing_ok=True)
             if overlay_text_path is not None:
                 overlay_text_path.unlink(missing_ok=True)
+            for text_path in overlay_text_paths:
+                text_path.unlink(missing_ok=True)
         results.append({
             "index": idx,
             "category": cat,
