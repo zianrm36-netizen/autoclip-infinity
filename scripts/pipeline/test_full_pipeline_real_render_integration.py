@@ -43,8 +43,8 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                 timeout=60,
             )
             transcript.write_text(
-                "1\\n00:00:00,000 --> 00:00:07,000\\n"
-                "Ini dia hasil akhirnya, proses restorasi dimulai dari awal.\\n",
+                "1\n00:00:00,000 --> 00:00:07,000\n"
+                "Ini dia hasil akhirnya, proses restorasi dimulai dari awal.\n",
                 encoding="utf-8",
             )
 
