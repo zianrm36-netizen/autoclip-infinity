@@ -131,7 +131,7 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
         self.assertIn("Pemeriksaan yang gagal: 2", summary)
         self.assertIn("Status keamanan RENDER: BELUM SIAP", summary)
         self.assertIn("Langkah berikutnya:", summary)
-        self.assertIn("Inventaris Drive belum tersedia.", summary)
+        self.assertIn("Inventaris Drive belum dimuat", summary)
         self.assertIn("Tidak ada render atau upload dijalankan.", summary)
 
     def test_render_audit_is_read_only_and_keeps_render_disabled(self):
