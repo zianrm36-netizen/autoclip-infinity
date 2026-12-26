@@ -5,11 +5,13 @@ from .base import ProviderAdapter
 from .gemini import GeminiAdapter
 from .groq import GroqAdapter
 from .openrouter import OpenRouterAdapter
+from .zai import ZAIAdapter
 
 ADAPTER_CLASSES: dict[str, type[ProviderAdapter]] = {
     "groq": GroqAdapter,
     "gemini": GeminiAdapter,
     "openrouter": OpenRouterAdapter,
+    "zai": ZAIAdapter,
 }
 
 
