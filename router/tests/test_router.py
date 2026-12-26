@@ -1,4 +1,4 @@
-"""Full test suite T1-T12 (from docs/FAILOVER_DESIGN.md)."""
+"""Full test suite T1-T12 plus Supervisor runtime integration."""
 from __future__ import annotations
 
 import unittest
@@ -145,3 +145,48 @@ class TestRouterT7toT12(unittest.TestCase):
         st.reset_daily_quota()
         self.assertEqual(st.quota_hits_today, 0)
         self.assertEqual(st.status, ProviderStatus.HEALTHY)
+
+
+class TestSupervisorRuntimeProviderBudget(unittest.TestCase):
+    def test_runtime_failover_uses_planned_provider_order(self):
+        groq = MockAdapter("groq", [error_response(503, "server_error")])
+        gemini = MockAdapter("gemini", [error_response(503, "server_error")])
+        openrouter = MockAdapter("openrouter", [ok_response("fallback worked", 5)])
+        router = mk_router(
+            ["groq", "gemini", "openrouter"],
+            {"groq": groq, "gemini": gemini, "openrouter": openrouter},
+            max_retries=9,
+        )
+        result = router.route_call([{"role": "user", "content": "test"}])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.content, "fallback worked")
+        self.assertEqual([len(x.calls) for x in (groq, gemini, openrouter)], [1, 1, 1])
+
+    @patch("router.core.time.sleep", return_value=None)
+    def test_global_attempt_budget_caps_retries_at_three(self, _sleep):
+        groq = MockAdapter("groq", [error_response(None, "timeout") for _ in range(4)])
+        gemini = MockAdapter("gemini", [ok_response("must not be called", 1)])
+        openrouter = MockAdapter("openrouter", [ok_response("must not be called", 1)])
+        router = mk_router(
+            ["groq", "gemini", "openrouter"],
+            {"groq": groq, "gemini": gemini, "openrouter": openrouter},
+            max_retries=9,
+        )
+        with self.assertRaises(AllProvidersExhausted):
+            router.route_call([{"role": "user", "content": "test"}])
+        self.assertEqual(len(groq.calls), 3)
+        self.assertEqual(len(gemini.calls), 0)
+        self.assertEqual(len(openrouter.calls), 0)
+
+    def test_unconfigured_provider_is_not_called(self):
+        groq = MockAdapter("groq", [error_response(401, "auth_error")])
+        gemini = MockAdapter("gemini", [ok_response("gemini selected", 1)])
+        router = mk_router(["groq", "gemini"], {"groq": groq, "gemini": gemini})
+        result = router.route_call([{"role": "user", "content": "test"}])
+        self.assertEqual(result.content, "gemini selected")
+        self.assertEqual(len(groq.calls), 1)
+        self.assertEqual(len(gemini.calls), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
