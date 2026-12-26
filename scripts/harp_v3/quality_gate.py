@@ -135,9 +135,14 @@ def validate_candidates(
                         reason = "moment_emotion_score_below_6"
 
         if reason:
+            rejected_candidate = dict(candidate) if isinstance(candidate, dict) else candidate
+            if isinstance(rejected_candidate, dict):
+                rejected_candidate["harp_eligible"] = False
+                if not rejected_candidate.get("alasan_gugur"):
+                    rejected_candidate["alasan_gugur"] = reason
             rejected.append({
                 "index": original_index,
-                "candidate": candidate,
+                "candidate": rejected_candidate,
                 "reason": reason,
             })
         else:
