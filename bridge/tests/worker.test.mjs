@@ -882,8 +882,6 @@ test("retry lifecycle recovers twice, succeeds on final allowed attempt, and nev
   const successBody = await success.json();
   assert.equal(success.status, 200);
   assert.equal(successBody.task.status, "succeeded");
-  assert.equal(successBody.task.attempt_count, 3);
-  assert.deepEqual(successBody.task.result, { output_count: 3 });
 
   // Terminal success cannot be claimed or overwritten by stale reports.
   assert.equal(await claim("after-success-agent"), null);
@@ -891,12 +889,13 @@ test("retry lifecycle recovers twice, succeeds on final allowed attempt, and nev
   assert.equal(staleSecondReport.status, 409);
 
   const finalRow = sqlite.prepare(
-    "SELECT status, attempt_count, max_attempts, lease_token FROM tasks WHERE id = ?"
+    "SELECT status, attempt_count, max_attempts, lease_token, result_json FROM tasks WHERE id = ?"
   ).get(taskId);
   assert.equal(finalRow.status, "succeeded");
   assert.equal(finalRow.attempt_count, 3);
   assert.equal(finalRow.max_attempts, 3);
   assert.equal(finalRow.lease_token, null);
+  assert.deepEqual(JSON.parse(finalRow.result_json), { output_count: 3 });
 
   const recovery = sqlite.prepare(
     "SELECT event, attempt_count FROM task_recovery_logs WHERE task_id = ? ORDER BY created_at, rowid"
