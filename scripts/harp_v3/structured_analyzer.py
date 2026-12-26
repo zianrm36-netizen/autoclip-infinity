@@ -20,35 +20,35 @@ MIN_STAGE_SCORE = 6.0
 
 _WORDS = re.compile(r"[a-zA-ZÀ-ÿ0-9]+")
 _SENTENCE_END = re.compile(r"""[.!?…][\"'”’)]*$""")
-_QUESTION = re.compile(r"\\?")
+_QUESTION = re.compile(r"\?")
 _CONTRAST = re.compile(
-    r"\\b(tapi|namun|tetapi|sedangkan|padahal|ternyata|meskipun|belum|"
-    r"masih|justru|kenapa|mengapa|bagaimana|apakah|ternyata)\\b",
+    r"\b(tapi|namun|tetapi|sedangkan|padahal|ternyata|meskipun|belum|"
+    r"masih|justru|kenapa|mengapa|bagaimana|apakah|ternyata)\b",
     re.IGNORECASE,
 )
 _HOOK_BOOST = re.compile(
-    r"\\b(gak nyangka|tidak menyangka|kok bisa|kenapa|ternyata|"
+    r"\b(gak nyangka|tidak menyangka|kok bisa|kenapa|ternyata|"
     r"lihat hasilnya|kali ini kita bandingkan|akan menentukan|"
-    r"mustahil|rahasia|cuma dalam|hanya dalam)\\b",
+    r"mustahil|rahasia|cuma dalam|hanya dalam)\b",
     re.IGNORECASE,
 )
 _REVEAL_BOOST = re.compile(
-    r"\\b(inilah hasil|hasil pengujian|hasil fotonya|hasil videonya|"
+    r"\b(inilah hasil|hasil pengujian|hasil fotonya|hasil videonya|"
     r"hasil akhirnya|proses pengecatan|caranya adalah|begini caranya|"
-    r"ternyata hasilnya|akhirnya jadi)\\b",
+    r"ternyata hasilnya|akhirnya jadi)\b",
     re.IGNORECASE,
 )
 _PAYOFF_BOOST = re.compile(
-    r"\\b(kesimpulannya|menurut gue|menurut saya|hasil akhirnya|"
+    r"\b(kesimpulannya|menurut gue|menurut saya|hasil akhirnya|"
     r"akhirnya selesai|sudah selesai|sudah jadi|saya rekomendasikan|"
     r"gue rekomendasikan|paling worth it|hasilnya keren|"
-    r"hasilnya gokil|di luar ekspektasi)\\b",
+    r"hasilnya gokil|di luar ekspektasi)\b",
     re.IGNORECASE,
 )
 _EMOTION = re.compile(
-    r"\\b(wkwk|haha+|hahaha|ngakak|astaga|gila|anjir|buset|waduh|"
+    r"\b(wkwk|haha+|hahaha|ngakak|astaga|gila|anjir|buset|waduh|"
     r"wow|kaget|terkejut|nangis|menangis|ketawa|tertawa|marah|sedih|"
-    r"terharu|takut|senang|bahagia|parah|serius)\\b",
+    r"terharu|takut|senang|bahagia|parah|serius)\b",
     re.IGNORECASE,
 )
 _STOPWORDS = {
