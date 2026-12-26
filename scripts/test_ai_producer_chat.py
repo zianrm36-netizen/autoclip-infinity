@@ -58,20 +58,21 @@ class AIProducerChatTests(unittest.TestCase):
         result = validate_conversation(json.dumps([{"role": "user", "content": "x" * 5000}]))
         self.assertLessEqual(len(result[0]["content"]), 16000)
 
-    def test_provider_order_includes_only_configured_free_providers(self):
+    def test_provider_order_includes_only_configured_providers(self):
         with patch.dict(os.environ, {
             "GROQ_API_KEY": "test",
             "GEMINI_API_KEY": "",
             "OPENROUTER_API_KEY": "test",
-            "AI_ROUTER_ORDER": "gemini,openrouter,groq",
+            "ZAI_API_KEY": "test-zai",
+            "AI_ROUTER_ORDER": "gemini,zai,openrouter,groq",
         }, clear=True):
-            self.assertEqual(configured_provider_order(), ["openrouter", "groq"])
+            self.assertEqual(configured_provider_order(), ["zai", "openrouter", "groq"])
 
     def test_no_provider_keys_returns_safe_unavailable_message(self):
         with patch.dict(os.environ, {}, clear=True):
             result = generate_reply(json.dumps([{"role": "user", "content": "Halo"}]))
         self.assertEqual(result["status"], "unavailable")
-        self.assertIn("provider berbayar", result["message"])
+        self.assertIn("Tidak ada provider yang akan dipanggil", result["message"])
 
     def test_routes_with_system_prompt_and_returns_plain_text(self):
         fake = FakeRouter(ok_response("Halo, kita mulai dari campaign.", 5))
@@ -186,7 +187,7 @@ class AIProducerChatTests(unittest.TestCase):
             output = Path(temp) / "response.json"
             env = os.environ.copy()
             env.pop("PYTHONPATH", None)
-            for key in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
+            for key in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "ZAI_API_KEY"):
                 env.pop(key, None)
             env["AI_PRODUCER_CONVERSATION_JSON"] = json.dumps([
                 {"role": "user", "content": "Halo"}
@@ -203,7 +204,7 @@ class AIProducerChatTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr)
             payload = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(payload["status"], "unavailable")
-            self.assertIn("API key provider gratis", payload["message"])
+            self.assertIn("API key AI provider", payload["message"])
 
     def test_writes_response_artifact_as_json(self):
         with tempfile.TemporaryDirectory() as temp:

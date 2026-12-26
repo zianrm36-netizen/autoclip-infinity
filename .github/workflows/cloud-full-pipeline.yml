@@ -252,7 +252,7 @@ jobs:
               router = build_router(order=present)
               print(f"Router built with providers: {present}")
           else:
-              print("No provider keys present — heuristic-only mode")
+              print("No provider keys present — AI editorial discovery will fail closed")
 
           video_path = Path(os.environ["VIDEO_PATH"])
           transcript_path = Path("out/PIPELINE/transcript.srt")

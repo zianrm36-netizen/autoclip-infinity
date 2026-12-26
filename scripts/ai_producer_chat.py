@@ -247,8 +247,8 @@ def generate_reply(raw_conversation: str, router_factory=create_router) -> dict[
         return {
             "status": "unavailable",
             "message": (
-                "Belum ada API key provider gratis yang tersedia di GitHub Secrets. "
-                "Tidak ada provider berbayar yang akan dipanggil."
+                "Belum ada API key AI provider yang tersedia di GitHub Secrets. "
+                "Tidak ada provider yang akan dipanggil."
             ),
         }
     system_content = SYSTEM_PROMPT
@@ -274,7 +274,7 @@ def generate_reply(raw_conversation: str, router_factory=create_router) -> dict[
         return {
             "status": "unavailable",
             "message": (
-                "Semua provider AI gratis sedang tidak tersedia atau kuotanya habis. "
+                "Semua provider AI yang dikonfigurasi sedang tidak tersedia atau kuotanya habis. "
                 "Coba lagi nanti; tidak ada fallback berbayar."
             ),
         }
@@ -283,7 +283,7 @@ def generate_reply(raw_conversation: str, router_factory=create_router) -> dict[
     if not response.ok or not isinstance(response.content, str) or not response.content.strip():
         return {
             "status": "unavailable",
-            "message": "AI Router belum menerima jawaban dari provider gratis. Coba lagi nanti.",
+            "message": "AI Router belum menerima jawaban dari provider yang dikonfigurasi. Coba lagi nanti.",
         }
     try:
         parsed = parse_model_output(response.content)
