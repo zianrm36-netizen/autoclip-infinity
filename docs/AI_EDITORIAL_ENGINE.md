@@ -32,7 +32,7 @@ The AI is instructed to evaluate Hook, Attention, Reveal, and Payoff as distinct
 - Weighted score: Hook 35%, Payoff 30%, Reveal 20%, Attention 15%; a loop bonus is allowed only when the ending genuinely connects to the opening.
 - The AI must preserve sentence/context boundaries and must not truncate a payoff to satisfy duration.
 
-These are AI editorial standards, not a second candidate-generation engine. The deterministic parser only validates model output and safety boundaries.
+A standalone moment is allowed only when the source contains a self-contained emotional/funny/reaction beat with a grounded opening segment; it does not have to pretend to contain Reveal and Payoff. These are AI editorial standards, not a second candidate-generation engine. The deterministic parser only validates model output and safety boundaries.
 
 ## Deterministic safeguards
 
