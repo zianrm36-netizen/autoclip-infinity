@@ -31,6 +31,7 @@ PROVIDER_KEYS = {
     "groq": "GROQ_API_KEY",
     "gemini": "GEMINI_API_KEY",
     "openrouter": "OPENROUTER_API_KEY",
+    "zai": "ZAI_API_KEY",
 }
 SYSTEM_PROMPT = (
     "Kamu adalah AI Producer AUTOCLIP INFINITY. Jawab dalam Bahasa Indonesia yang "
@@ -90,7 +91,7 @@ def configured_provider_order() -> list[str]:
     configured = [name for name, env_name in PROVIDER_KEYS.items() if os.environ.get(env_name)]
     requested = [
         part.strip()
-        for part in os.environ.get("AI_ROUTER_ORDER", "groq,gemini,openrouter").split(",")
+        for part in os.environ.get("AI_ROUTER_ORDER", "groq,gemini,openrouter,zai").split(",")
         if part.strip()
     ]
     return [name for name in requested if name in configured and name in PROVIDER_KEYS]
