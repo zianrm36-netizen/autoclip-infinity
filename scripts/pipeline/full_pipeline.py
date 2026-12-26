@@ -383,8 +383,14 @@ def run_pipeline(
     # 7. AI editing direction adapts each verified clip to the campaign brief.
     director_started = time.perf_counter()
     if router is not None:
+        campaign_strategy = campaign_result.get("strategy")
+        if (
+            not isinstance(campaign_strategy, dict)
+            or campaign_strategy.get("confidence", 0) < 6
+        ):
+            campaign_strategy = None
         director_result = direct_candidates(
-            candidates_for_render, router, campaign_result.get("strategy")
+            candidates_for_render, router, campaign_strategy
         )
     else:
         director_result = {
