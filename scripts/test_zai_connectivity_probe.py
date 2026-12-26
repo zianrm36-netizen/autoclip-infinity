@@ -54,9 +54,38 @@ class ZAIConnectivityProbeTests(unittest.TestCase):
         self.assertEqual(request.full_url, "https://api.z.ai/api/paas/v4/chat/completions")
         self.assertEqual(request.get_header("Authorization"), f"Bearer {secret}")
         body = json.loads(request.data.decode("utf-8"))
-        self.assertEqual(body["max_tokens"], 12)
+        self.assertEqual(body["max_tokens"], 256)
         self.assertFalse(body["stream"])
         self.assertNotIn(secret, json.dumps(result))
+
+    def test_content_parts_and_safe_usage_metadata_are_parsed(self):
+        response = FakeResponse({
+            "choices": [{"finish_reason": "stop", "message": {
+                "content": [{"type": "text", "text": "ZAI_"}, {"type": "text", "text": "OK"}]
+            }}],
+            "usage": {"prompt_tokens": 4, "completion_tokens": 2},
+        })
+        with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret"}, clear=True):
+            with patch("scripts.zai_connectivity_probe.urlopen", return_value=response):
+                code, result = probe()
+        self.assertEqual(code, 0)
+        self.assertEqual(result["reply_preview"], "ZAI_OK")
+        self.assertEqual(result["finish_reason"], "stop")
+        self.assertEqual(result["prompt_tokens"], 4)
+        self.assertEqual(result["completion_tokens"], 2)
+
+    def test_empty_content_reports_finish_reason_without_exposing_raw_body(self):
+        response = FakeResponse({
+            "choices": [{"finish_reason": "length", "message": {"content": ""}}],
+            "usage": {"completion_tokens": 256},
+        })
+        with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret"}, clear=True):
+            with patch("scripts.zai_connectivity_probe.urlopen", return_value=response):
+                code, result = probe()
+        self.assertEqual(code, 1)
+        self.assertEqual(result["category"], "empty_or_unsuccessful_response")
+        self.assertEqual(result["finish_reason"], "length")
+        self.assertEqual(result["completion_tokens"], 256)
 
     def test_paid_or_unapproved_model_is_rejected_before_network_call(self):
         with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret", "ZAI_MODEL": "glm-5.3-flash"}, clear=True):

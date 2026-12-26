@@ -33,18 +33,55 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                         "choices": [{"message": {"content": "ok"}}]
                     })
                     a = cls()
-                    r = a.call([{"role": "user", "content": "x"}])
+                    if cls is ZAIAdapter:
+                        with patch.dict("os.environ", {}, clear=True):
+                            r = a.call([{"role": "user", "content": "x"}])
+                    else:
+                        r = a.call([{"role": "user", "content": "x"}])
                     self.assertTrue(r.ok)
                     self.assertEqual(r.content, "ok")
                     self.assertEqual(post.call_args[0][0], expected_url)
-                    self.assertEqual(post.call_args[1]["json"]["model"], expected_model)
+                    self.assertEqual(post.call_args_list[0].kwargs["json"]["model"], expected_model)
 
     def test_zai_text_model_can_be_overridden_with_an_approved_free_model(self):
-        with patch.dict("os.environ", {"ZAI_MODEL": "glm-4.5-flash"}, clear=True):
-            with patch("router.adapters.openai_compat.requests.post") as post:
-                post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
-                ZAIAdapter().call([{"role": "user", "content": "x"}])
-                self.assertEqual(post.call_args[1]["json"]["model"], "glm-4.5-flash")
+        with patch("router.adapters.openai_compat.requests.post") as post:
+            post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
+            ZAIAdapter().call([{"role": "user", "content": "x"}], model="glm-4.5-flash")
+            self.assertEqual(post.call_args_list[0].kwargs["json"]["model"], "glm-4.5-flash")
+
+    def test_zai_falls_back_once_to_other_free_text_model_on_overload(self):
+        with patch("router.adapters.openai_compat.requests.post") as post:
+            post.side_effect = [
+                mk_resp(429, headers={"Retry-After": "60"}),
+                mk_resp(200, {"choices": [{"message": {"content": "fallback-ok"}}]}),
+            ]
+            result = ZAIAdapter().call([{"role": "user", "content": "x"}])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.content, "fallback-ok")
+        self.assertEqual(post.call_count, 2)
+        self.assertEqual(post.call_args_list[0].kwargs["json"]["model"], "glm-4.7-flash")
+        self.assertEqual(post.call_args_list[1].kwargs["json"]["model"], "glm-4.5-flash")
+        self.assertIn("fallback_from_glm-4.7-flash", result.reason)
+
+    def test_zai_does_not_fallback_for_auth_or_billing_errors(self):
+        for status in (401, 402, 403):
+            with self.subTest(status=status):
+                with patch("router.adapters.openai_compat.requests.post") as post:
+                    post.return_value = mk_resp(status)
+                    result = ZAIAdapter().call([{"role": "user", "content": "x"}])
+                self.assertFalse(result.ok)
+                post.assert_called_once()
+
+    def test_zai_falls_back_on_empty_http_200_answer(self):
+        with patch("router.adapters.openai_compat.requests.post") as post:
+            post.side_effect = [
+                mk_resp(200, {"choices": [{"message": {"content": None}}]}),
+                mk_resp(200, {"choices": [{"message": {"content": "recovered"}}]}),
+            ]
+            result = ZAIAdapter().call([{"role": "user", "content": "x"}])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.content, "recovered")
+        self.assertEqual(post.call_count, 2)
 
     def test_unapproved_model_is_rejected_without_network_call(self):
         with patch("router.adapters.openai_compat.requests.post") as post:
@@ -81,7 +118,11 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                     self.assertFalse(r.ok)
                     self.assertEqual(r.http_status, 429)
                     self.assertEqual(r.retry_after_s, 5.0)
-                    self.assertEqual(r.reason, "rate_limit")
+                    if cls is ZAIAdapter:
+                        self.assertIn("rate_limit", r.reason)
+                        self.assertEqual(post.call_count, 2)
+                    else:
+                        self.assertEqual(r.reason, "rate_limit")
 
     def test_401_auth_error(self):
         for cls, *_ in self.ADAPTERS:
@@ -97,7 +138,11 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                 with patch("router.adapters.openai_compat.requests.post") as post:
                     post.return_value = mk_resp(500)
                     r = cls().call([{"role": "user", "content": "x"}])
-                    self.assertEqual(r.reason, "server_error")
+                    if cls is ZAIAdapter:
+                        self.assertIn("server_error", r.reason)
+                        self.assertEqual(post.call_count, 2)
+                    else:
+                        self.assertEqual(r.reason, "server_error")
 
     def test_openrouter_extra_headers(self):
         with patch("router.adapters.openai_compat.requests.post") as post:
@@ -118,7 +163,11 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                     r = cls().call([{"role": "user", "content": "x"}])
                     self.assertFalse(r.ok)
                     self.assertIsNone(r.http_status)
-                    self.assertEqual(r.reason, "timeout")
+                    if cls is ZAIAdapter:
+                        self.assertIn("timeout", r.reason)
+                        self.assertEqual(post.call_count, 2)
+                    else:
+                        self.assertEqual(r.reason, "timeout")
 
     def test_network_error(self):
         import requests
@@ -129,6 +178,8 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                     r = cls().call([{"role": "user", "content": "x"}])
                     self.assertFalse(r.ok)
                     self.assertIn("network_error", r.reason)
+                    if cls is ZAIAdapter:
+                        self.assertEqual(post.call_count, 2)
 
 
 if __name__ == "__main__":
