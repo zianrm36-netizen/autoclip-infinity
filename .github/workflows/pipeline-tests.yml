@@ -16,6 +16,7 @@ on:
       - "scripts/ai_supervisor.py"
       - "scripts/test_ai_supervisor.py"
       - "scripts/test_cloud_runner.py"
+      - "scripts/test_supervisor_cloud_runner_simulation.py"
       - "scripts/source_preflight.py"
       - "scripts/test_source_preflight.py"
       - "scripts/transcription_checkpoint.py"
@@ -43,6 +44,7 @@ on:
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
       - "scripts/test_cloud_runner.py"
+      - "scripts/test_supervisor_cloud_runner_simulation.py"
       - "scripts/source_preflight.py"
       - "scripts/test_source_preflight.py"
       - "scripts/transcription_checkpoint.py"
@@ -105,6 +107,9 @@ jobs:
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
+
+      - name: Test Cloud Runner Supervisor failure simulation
+        run: python -m unittest scripts.test_supervisor_cloud_runner_simulation -v
 
       - name: Test shared source preflight
         run: python -m unittest scripts.test_source_preflight -v
