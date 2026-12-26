@@ -536,7 +536,7 @@ def format_ai_chat(history: list[dict[str, str]]) -> str:
 
 def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int = 240) -> str:
     bounded = history[-12:]
-    while bounded and len(json.dumps(bounded, ensure_ascii=False)) > 12000:
+    while bounded and len(json.dumps(bounded, ensure_ascii=False)) > 24000:
         bounded = bounded[1:]
     if not bounded:
         return "Pesan terlalu panjang atau kosong. Coba kirim instruksi yang lebih singkat."
@@ -762,7 +762,7 @@ def run_gui() -> None:
             if not prompt:
                 status.settext("Tulis pesan sebelum menekan KIRIM.")
                 return
-            history.append({"role": "user", "content": prompt[:4000]})
+            history.append({"role": "user", "content": prompt[:16000]})
             save_ai_chat_history(history)
             chat_view.settext(format_ai_chat(history))
             prompt_input.settext("")
