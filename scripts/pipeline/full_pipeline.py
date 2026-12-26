@@ -1,6 +1,7 @@
 """Full pipeline orchestrator — source intelligence -> AI editorial -> render -> AI QC."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import time
@@ -12,11 +13,7 @@ PIPELINE_DIR = Path(__file__).resolve().parent
 if str(PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(PIPELINE_DIR))
 
-SRT_PARSER_DIR = PIPELINE_DIR.parent / "harp_v3"
-if str(SRT_PARSER_DIR) not in sys.path:
-    sys.path.insert(0, str(SRT_PARSER_DIR))
-
-from srt_parser import parse_srt  # noqa: E402
+from scripts.harp_v3.srt_parser import parse_srt  # noqa: E402
 from ai_editorial_intelligence import discover_candidates  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
@@ -111,7 +108,7 @@ def run_pipeline(
     checkpoint_identity: dict[str, str] | None = None,
     enable_visual_analysis: bool | None = None,
 ) -> dict[str, Any]:
-    """Run full pipeline: analyze -> verify (optional) -> render.
+    """Run visual/campaign intelligence -> AI editorial -> verify -> render -> AI QC.
 
     Returns pipeline report dict (also written to output_dir/pipeline_report.json).
     """
