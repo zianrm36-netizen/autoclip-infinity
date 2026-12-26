@@ -177,7 +177,7 @@ class TestAdaptiveStageOverlays(unittest.TestCase):
             result = R.build_video_filter(
                 "scale=720:1280",
                 overlay_events=[{
-                    "text_path": str(path), "text_placement": "upper_third",
+                    "stage": "reveal", "text_path": str(path), "text_placement": "upper_third",
                     "start_seconds": 4.0, "end_seconds": 6.5,
                 }],
                 subtitle_style="bold",
@@ -194,7 +194,7 @@ class TestAdaptiveStageOverlays(unittest.TestCase):
                 R.build_video_filter(
                     "scale=720:1280",
                     overlay_events=[{
-                        "text_path": str(path), "text_placement": "top",
+                        "stage": "hook", "text_path": str(path), "text_placement": "top",
                         "start_seconds": 3, "end_seconds": 2,
                     }],
                 )
