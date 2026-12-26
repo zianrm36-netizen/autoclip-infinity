@@ -518,3 +518,163 @@ test("concurrent agents cannot claim the same task", async (t) => {
   assert.equal(rows[0].lease_owner, claimed.lease_owner);
   assert.equal(rows[0].lease_token, claimed.lease_token);
 });
+
+
+test("stress: bounded recovery batches restore 48 expired leases and all tasks are uniquely reclaimable", async (t) => {
+  const { sqlite, call } = await setup(t);
+  const totalTasks = 48;
+  const taskIds = [];
+
+  for (let index = 0; index < totalTasks; index += 1) {
+    const created = await call("/v1/tasks", {
+      action: "list",
+      payload: { stress_fixture: index },
+    });
+    assert.equal(created.status, 201);
+    taskIds.push(created.body.task.id);
+  }
+
+  const firstClaims = [];
+  for (let index = 0; index < totalTasks; index += 1) {
+    const claimed = await call("/v1/agent/poll", {
+      agent_id: `stress-original-${index}`,
+    });
+    assert.equal(claimed.status, 200);
+    assert.ok(claimed.body.task);
+    firstClaims.push(claimed.body.task);
+  }
+
+  assert.equal(new Set(firstClaims.map((task) => task.id)).size, totalTasks);
+  assert.deepEqual(new Set(firstClaims.map((task) => task.id)), new Set(taskIds));
+
+  sqlite.prepare(`
+    UPDATE tasks
+    SET lease_until = ?
+    WHERE status = 'running'
+  `).run(new Date(Date.now() - 1000).toISOString());
+
+  // Recovery scans at most 25 expired rows per poll. Two full batches plus
+  // one final partial batch must restore every lease without claiming work.
+  for (let batch = 0; batch < 2; batch += 1) {
+    const recoveryPoll = await call("/v1/agent/poll", {
+      agent_id: `stress-recovery-${batch}`,
+    });
+    assert.equal(recoveryPoll.status, 200);
+    assert.equal(recoveryPoll.body.task, null);
+    const remaining = sqlite.prepare(
+      "SELECT COUNT(*) AS total FROM tasks WHERE status = 'running' AND lease_until <= ?"
+    ).get(new Date().toISOString()).total;
+    assert.equal(remaining, totalTasks - ((batch + 1) * 25));
+  }
+
+  const finalRecoveryPoll = await call("/v1/agent/poll", {
+    agent_id: "stress-recovery-final",
+  });
+  assert.equal(finalRecoveryPoll.status, 200);
+  assert.equal(finalRecoveryPoll.body.task, null);
+
+  const recovered = sqlite.prepare(`
+    SELECT status, COUNT(*) AS total,
+      SUM(CASE WHEN attempt_count = 1 THEN 1 ELSE 0 END) AS unchanged_attempts
+    FROM tasks GROUP BY status
+  `).get();
+  assert.equal(recovered.status, "queued");
+  assert.equal(recovered.total, totalTasks);
+  assert.equal(recovered.unchanged_attempts, totalTasks);
+
+  const recoveryCounts = sqlite.prepare(`
+    SELECT event, COUNT(*) AS total
+    FROM task_recovery_logs
+    GROUP BY event
+  `).all();
+  const eventCounts = Object.fromEntries(recoveryCounts.map((row) => [row.event, row.total]));
+  assert.equal(eventCounts.lease_expired, totalTasks);
+  assert.equal(eventCounts.retry_scheduled, totalTasks);
+
+  sqlite.prepare("UPDATE tasks SET next_retry_at = ? WHERE status = 'queued'")
+    .run(new Date(Date.now() - 1000).toISOString());
+
+  const agentIds = Array.from(
+    { length: totalTasks },
+    (_, index) => `stress-reclaim-agent-${index}`
+  );
+  const reclaimResponses = await Promise.all(
+    agentIds.map((agent_id) => call("/v1/agent/poll", { agent_id }))
+  );
+  assert.ok(reclaimResponses.every((response) => response.status === 200));
+
+  const claims = reclaimResponses.map((response) => response.body.task).filter(Boolean);
+  assert.equal(claims.length, totalTasks);
+  assert.equal(new Set(claims.map((task) => task.id)).size, totalTasks);
+  assert.equal(new Set(claims.map((task) => task.lease_token)).size, totalTasks);
+  assert.ok(claims.every((task) => task.attempt_count === 2));
+  assert.ok(claims.every((task) => agentIds.includes(task.lease_owner)));
+
+  const finalState = sqlite.prepare(`
+    SELECT COUNT(*) AS total,
+      SUM(CASE WHEN status = 'running' THEN 1 ELSE 0 END) AS running,
+      SUM(CASE WHEN attempt_count = 2 THEN 1 ELSE 0 END) AS retried,
+      COUNT(DISTINCT lease_token) AS unique_tokens
+    FROM tasks
+  `).get();
+  assert.equal(finalState.total, totalTasks);
+  assert.equal(finalState.running, totalTasks);
+  assert.equal(finalState.retried, totalTasks);
+  assert.equal(finalState.unique_tokens, totalTasks);
+});
+
+
+test("stale owner cannot complete a task after lease expiry and reassignment", async (t) => {
+  const { sqlite, call } = await setup(t);
+  const created = await call("/v1/tasks", {
+    action: "list",
+    payload: { fixture: "stale-owner-after-reassignment" },
+  });
+  assert.equal(created.status, 201);
+  const taskId = created.body.task.id;
+
+  const first = await call("/v1/agent/poll", { agent_id: "original-owner" });
+  const oldLease = first.body.task;
+  assert.equal(oldLease.id, taskId);
+
+  sqlite.prepare("UPDATE tasks SET lease_until = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1000).toISOString(), taskId);
+
+  const recovery = await call("/v1/agent/poll", { agent_id: "recovery-agent" });
+  assert.equal(recovery.status, 200);
+  assert.equal(recovery.body.task, null);
+
+  sqlite.prepare("UPDATE tasks SET next_retry_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1000).toISOString(), taskId);
+
+  const reassigned = await call("/v1/agent/poll", { agent_id: "new-owner" });
+  const newLease = reassigned.body.task;
+  assert.equal(newLease.id, taskId);
+  assert.equal(newLease.attempt_count, 2);
+  assert.notEqual(newLease.lease_token, oldLease.lease_token);
+
+  const staleResult = await call(`/v1/agent/tasks/${taskId}/result`, {
+    status: "succeeded",
+    result: { stale_owner: true },
+    lease_token: oldLease.lease_token,
+  });
+  assert.equal(staleResult.status, 409);
+
+  const stillOwned = sqlite.prepare(
+    "SELECT status, lease_owner, lease_token, attempt_count FROM tasks WHERE id = ?"
+  ).get(taskId);
+  assert.equal(stillOwned.status, "running");
+  assert.equal(stillOwned.lease_owner, "new-owner");
+  assert.equal(stillOwned.lease_token, newLease.lease_token);
+  assert.equal(stillOwned.attempt_count, 2);
+
+  const validResult = await call(`/v1/agent/tasks/${taskId}/result`, {
+    status: "succeeded",
+    result: { accepted_owner: true },
+    lease_token: newLease.lease_token,
+  });
+  assert.equal(validResult.status, 200);
+  assert.equal(sqlite.prepare(
+    "SELECT status FROM tasks WHERE id = ?"
+  ).get(taskId).status, "succeeded");
+});
