@@ -130,7 +130,7 @@ def probe() -> tuple[int, dict]:
     started = time.monotonic()
     try:
         # Exactly one call: no retry loop and no provider fallback.
-        with urlopen(request, timeout=15) as response:
+        with urlopen(request, timeout=45) as response:
             status_code = response.status
             body = response.read(128 * 1024)
     except HTTPError as exc:
