@@ -1,0 +1,122 @@
+"""Campaign-level creative strategy from transcript and bounded visual evidence.
+
+The model classifies intent and proposes an editing strategy; it cannot change
+candidate timestamps, authorize rendering, or authorize Drive publication.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+CAMPAIGN_TYPES = {
+    "product_review", "affiliate_promotion", "restoration_transformation",
+    "tutorial", "entertainment", "vlog", "general",
+}
+EVIDENCE_BASES = {"transcript", "visual", "both"}
+MAX_TEXT = 180
+
+
+def _text(value: Any, field: str, limit: int = MAX_TEXT) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{field} harus berupa teks")
+    value = " ".join(value.split())
+    if not value or len(value) > limit:
+        raise ValueError(f"{field} kosong atau terlalu panjang")
+    return value
+
+
+def parse_campaign_strategy(content: str) -> dict[str, Any]:
+    try:
+        data = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ValueError("respons campaign intelligence bukan JSON valid") from exc
+    if not isinstance(data, dict):
+        raise ValueError("campaign strategy harus berupa object")
+    campaign_type = data.get("campaign_type")
+    if campaign_type not in CAMPAIGN_TYPES:
+        raise ValueError("campaign_type tidak didukung")
+    confidence = data.get("confidence")
+    if isinstance(confidence, bool) or not isinstance(confidence, int) or not 0 <= confidence <= 10:
+        raise ValueError("confidence harus integer 0-10")
+    evidence_basis = data.get("evidence_basis")
+    if evidence_basis not in EVIDENCE_BASES:
+        raise ValueError("evidence_basis tidak didukung")
+    evidence = data.get("evidence")
+    if not isinstance(evidence, list) or len(evidence) > 3:
+        raise ValueError("evidence harus berupa list maksimal 3")
+    if not all(isinstance(item, str) and 1 <= len(item) <= 140 for item in evidence):
+        raise ValueError("evidence item tidak valid")
+    return {
+        "campaign_type": campaign_type,
+        "confidence": confidence,
+        "evidence_basis": evidence_basis,
+        "evidence": [" ".join(item.split()) for item in evidence],
+        "audience_promise": _text(data.get("audience_promise"), "audience_promise", 120),
+        "primary_angle": _text(data.get("primary_angle"), "primary_angle", 120),
+        "hook_strategy": _text(data.get("hook_strategy"), "hook_strategy", 120),
+        "narrative_arc": _text(data.get("narrative_arc"), "narrative_arc", 180),
+        "cta_strategy": _text(data.get("cta_strategy"), "cta_strategy", 100),
+    }
+
+
+def analyze_campaign(
+    segments: list[dict[str, Any]],
+    scenes: list[dict[str, Any]],
+    candidates: list[dict[str, Any]],
+    router: Any,
+) -> dict[str, Any]:
+    """Classify campaign intent and create bounded strategy; fail closed on uncertainty."""
+    transcript = []
+    for item in segments[:36]:
+        if isinstance(item, dict):
+            value = item.get("text")
+            if isinstance(value, str) and value.strip():
+                transcript.append(" ".join(value.split())[:180])
+    visual = []
+    for scene in scenes[:6]:
+        if isinstance(scene, dict):
+            visual.append({
+                "timestamp_seconds": scene.get("timestamp_seconds"),
+                "description": str(scene.get("description", ""))[:220],
+                "action": str(scene.get("action", ""))[:120],
+                "objects": scene.get("objects", [])[:8] if isinstance(scene.get("objects", []), list) else [],
+            })
+    candidate_context = [{
+        "category": item.get("category"),
+        "evidence": str(item.get("evidence", ""))[:180],
+    } for item in candidates[:5] if isinstance(item, dict)]
+    if not transcript and not visual and not candidate_context:
+        return {"status": "unavailable", "reason": "no_evidence", "strategy": None,
+                "execution_authorized": False, "drive_write_authorized": False}
+    prompt = (
+        "Kamu adalah Campaign Strategist untuk video vertikal Indonesia. Identifikasi "
+        "tujuan/kategori konten dari bukti yang diberikan, lalu buat strategi kreatif. "
+        "Pilih campaign_type dari product_review, affiliate_promotion, "
+        "restoration_transformation, tutorial, entertainment, vlog, general. "
+        "Jangan menyimpulkan produk berbayar/affiliate hanya karena produk terlihat. "
+        "Jangan mengarang harga, diskon, manfaat, spesifikasi, hasil, merek, atau CTA "
+        "yang tidak didukung bukti. Jika ambigu pilih general dan confidence rendah. "
+        "Strategi harus cocok dengan bukti, bukan template satu jenis untuk semua video. "
+        "Kembalikan JSON saja dengan field campaign_type, confidence (integer 0-10), "
+        "evidence_basis (transcript|visual|both), evidence (maksimal 3 kutipan/parafrasa "
+        "singkat yang benar-benar ada di input), audience_promise, primary_angle, "
+        "hook_strategy, narrative_arc, cta_strategy. Semua teks Bahasa Indonesia. "
+        "Jangan memberi instruksi shell/FFmpeg atau mengubah timestamp kandidat.\n"
+        + json.dumps({"transcript": transcript, "visual_scenes": visual,
+                      "candidate_evidence": candidate_context}, ensure_ascii=False)
+    )
+    try:
+        response = router.route_call([{"role": "user", "content": prompt}])
+        if not response.ok or not isinstance(response.content, str):
+            raise ValueError("provider tidak memberi jawaban")
+        strategy = parse_campaign_strategy(response.content)
+        return {
+            "status": "success", "provider": "ai_router", "strategy": strategy,
+            "execution_authorized": False, "drive_write_authorized": False,
+        }
+    except Exception as exc:
+        return {
+            "status": "unavailable", "reason": f"strategy_error:{type(exc).__name__}",
+            "strategy": None, "execution_authorized": False,
+            "drive_write_authorized": False,
+        }
