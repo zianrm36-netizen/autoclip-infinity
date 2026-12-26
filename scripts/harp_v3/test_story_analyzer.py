@@ -112,7 +112,7 @@ class TestAnalyzeSegments(unittest.TestCase):
         self.assertTrue(accepted)
         candidate = accepted[0]
         self.assertEqual(candidate["tipe"], "harp")
-        self.assertEqual(candidate["category"], "HARP")
+        self.assertEqual(candidate["category"], "HOOK")
         self.assertEqual(candidate["start"], candidate["segmen"]["hook"]["start"])
         self.assertEqual(candidate["end"], candidate["segmen"]["payoff"]["end"] + 0.5)
         self.assertGreaterEqual(candidate["segmen"]["hook"]["skor"], 6)
