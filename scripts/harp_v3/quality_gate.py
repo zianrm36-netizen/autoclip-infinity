@@ -76,6 +76,8 @@ def validate_candidates(
                 f"harp_structure_rejected:{detail}"
                 if detail else "missing_or_rejected_structured_harp_decision"
             )
+        elif candidate.get("harp_version") != "4.0":
+            reason = "unsupported_harp_version"
         else:
             start = candidate.get("start_seconds")
             end = candidate.get("end_seconds")
