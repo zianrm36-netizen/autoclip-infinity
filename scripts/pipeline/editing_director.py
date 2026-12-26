@@ -16,7 +16,7 @@ MAX_STAGE_OVERLAY_SECONDS = 2.5
 def _clean_text(value: Any, field: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{field} harus berupa teks")
-    value = re.sub(r"[\\x00-\\x1f\\x7f]", " ", value)
+    value = re.sub(r"[\x00-\x1f\x7f]", " ", value)
     value = " ".join(value.split()).strip()
     if not value or len(value) > MAX_OVERLAY_CHARS:
         raise ValueError(f"{field} kosong atau melebihi batas")
@@ -61,6 +61,7 @@ def _stage_specs(candidate: dict[str, Any]) -> list[dict[str, Any]]:
     clip_start, clip_end = candidate.get("start_seconds"), candidate.get("end_seconds")
     if (isinstance(clip_start, bool) or not isinstance(clip_start, (int, float))
             or isinstance(clip_end, bool) or not isinstance(clip_end, (int, float))
+            or not math.isfinite(float(clip_start)) or not math.isfinite(float(clip_end))
             or clip_end <= clip_start):
         raise ValueError("candidate timestamps tidak valid")
     segments = candidate.get("segmen")
@@ -86,6 +87,7 @@ def _stage_specs(candidate: dict[str, Any]) -> list[dict[str, Any]]:
             start, end, evidence = item.get("start"), item.get("end"), item.get("teks", "")
             if (isinstance(start, bool) or not isinstance(start, (int, float))
                     or isinstance(end, bool) or not isinstance(end, (int, float))
+                    or not math.isfinite(float(start)) or not math.isfinite(float(end))
                     or end <= start or not isinstance(evidence, str) or not evidence.strip()):
                 continue
             start, end = max(float(clip_start), float(start)), min(float(clip_end), float(end))
@@ -188,9 +190,9 @@ def direct_candidates(
         "JSON saja: {directions:[{index,subtitle_style,stages:[{stage,on_screen_text,"
         "text_placement,visual_direction}]}]}. Tepat satu arahan untuk setiap stage "
         "input, tanpa stage tambahan. Campaign strategy hanya konteks, tidak boleh "
-        "mengalahkan bukti.\\nCampaign strategy:\\n"
+        "mengalahkan bukti.\nCampaign strategy:\n"
         + json.dumps(campaign_strategy or {}, ensure_ascii=False)
-        + "\\nVerified HARP candidates:\\n"
+        + "\nVerified HARP candidates:\n"
         + json.dumps(compact, ensure_ascii=False)
     )
     try:
