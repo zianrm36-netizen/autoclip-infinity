@@ -6,7 +6,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
 
 from scripts.pipeline.adaptive_quality_control import (
     _parse_ai_review, assess_rendered_clips, inspect_rendered_clip,
@@ -168,6 +167,7 @@ class AdaptiveQualityControlTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "review")
         self.assertEqual(result["reason"], "rendered_visual_review_unavailable")
+        self.assertEqual(result["clips"][0]["status"], "review")
         self.assertEqual(router.calls, [])
 
     def test_ai_reject_blocks_quality_pass(self):
@@ -199,6 +199,7 @@ class AdaptiveQualityControlTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "review")
         self.assertIn("ai_quality_review_unavailable", result["reason"])
+        self.assertEqual(result["clips"][0]["status"], "review")
 
     def test_failed_render_never_reaches_ai_router(self):
         router = FakeRouter()
