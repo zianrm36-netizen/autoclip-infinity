@@ -13,15 +13,64 @@ from quality_gate import validate_candidates
 
 def candidate(start=0, end=20, score=80, category="HOOK", evidence="real transcript"):
     return {
-        "category": category,
+        "tipe": "harp",
+        "harp_eligible": True,
+        "alasan_gugur": None,
+        "category": "HARP",
         "start_seconds": start,
         "end_seconds": end,
         "rule_score": score,
         "evidence": evidence,
+        "segmen": {
+            "hook": {"start": start, "end": start + 2, "skor": 8},
+            "attention": {"start": start + 2, "end": start + 10, "skor": 8},
+            "reveal": {"start": start + 10, "end": start + 12, "skor": 8},
+            "payoff": {"start": end - 2.5, "end": end - 0.5, "skor": 8},
+        },
+        "reveal_position_ratio": 0.5,
     }
 
 
 class TestQualityGate(unittest.TestCase):
+    def test_rejects_hook_below_six_even_if_marked_eligible(self):
+        weak = candidate()
+        weak["segmen"]["hook"]["skor"] = 5.9
+        accepted, rejected = validate_candidates([weak], 120)
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "hook_score_below_6")
+
+    def test_rejects_payoff_below_six_even_if_marked_eligible(self):
+        weak = candidate()
+        weak["segmen"]["payoff"]["skor"] = 5.9
+        accepted, rejected = validate_candidates([weak], 120)
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "payoff_score_below_6")
+
+    def test_rejects_reveal_outside_window_even_if_marked_eligible(self):
+        weak = candidate()
+        weak["reveal_position_ratio"] = 0.39
+        accepted, rejected = validate_candidates([weak], 120)
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "reveal_outside_40_75_percent")
+
+    def test_requires_structured_harp_schema(self):
+        legacy = {
+            "category": "HOOK", "start_seconds": 0, "end_seconds": 20,
+            "rule_score": 80, "evidence": "old candidate",
+        }
+        accepted, rejected = validate_candidates([legacy], 120)
+        self.assertEqual(accepted, [])
+        self.assertEqual(
+            rejected[0]["reason"], "missing_or_rejected_structured_harp_decision"
+        )
+
+    def test_preserves_payoff_breath_beyond_last_subtitle_cue(self):
+        item = candidate(start=0, end=25.5)
+        item["segmen"]["payoff"]["end"] = 25
+        accepted, rejected = validate_candidates([item], 25)
+        self.assertEqual(accepted, [item])
+        self.assertEqual(rejected, [])
+
     def test_accepts_valid_candidate(self):
         accepted, rejected = validate_candidates([candidate()], 120)
         self.assertEqual(len(accepted), 1)
