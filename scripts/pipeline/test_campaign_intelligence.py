@@ -1,0 +1,93 @@
+import json
+import unittest
+
+from scripts.pipeline.campaign_intelligence import (
+    analyze_campaign, parse_campaign_strategy,
+)
+
+
+VALID = {
+    "campaign_type": "restoration_transformation",
+    "confidence": 9,
+    "evidence_basis": "both",
+    "evidence": ["panel motor dicat ulang", "hasil akhir terlihat"],
+    "audience_promise": "Melihat perubahan motor dari awal hingga akhir",
+    "primary_angle": "Transformasi visual sebelum dan sesudah",
+    "hook_strategy": "Tampilkan hasil akhir lalu tarik ke kondisi awal",
+    "narrative_arc": "Kondisi awal, proses perbaikan, lalu hasil akhir",
+    "cta_strategy": "Ajak penonton menilai hasil restorasi",
+}
+
+
+class Response:
+    ok = True
+    content = json.dumps(VALID, ensure_ascii=False)
+
+
+class Router:
+    def __init__(self, response=None):
+        self.response = response or Response()
+        self.calls = []
+
+    def route_call(self, messages):
+        self.calls.append(messages)
+        return self.response
+
+
+class CampaignIntelligenceTests(unittest.TestCase):
+    def test_parse_valid_strategy(self):
+        result = parse_campaign_strategy(json.dumps(VALID, ensure_ascii=False))
+        self.assertEqual(result["campaign_type"], "restoration_transformation")
+        self.assertEqual(result["confidence"], 9)
+
+    def test_rejects_unknown_campaign_and_invalid_confidence(self):
+        for field, value in (("campaign_type", "medical_advice"), ("confidence", True),
+                             ("confidence", 11), ("evidence_basis", "guess")):
+            invalid = dict(VALID)
+            invalid[field] = value
+            with self.subTest(field=field, value=value), self.assertRaises(ValueError):
+                parse_campaign_strategy(json.dumps(invalid))
+
+    def test_rejects_unbounded_or_missing_strategy_fields(self):
+        invalid = dict(VALID, hook_strategy="x" * 121)
+        with self.assertRaises(ValueError):
+            parse_campaign_strategy(json.dumps(invalid))
+        invalid = dict(VALID)
+        invalid["evidence"] = ["x" * 141]
+        with self.assertRaises(ValueError):
+            parse_campaign_strategy(json.dumps(invalid))
+
+    def test_analysis_uses_bounded_evidence_and_is_advisory(self):
+        router = Router()
+        result = analyze_campaign(
+            [{"text": "Motor awalnya rusak"}, {"text": "Sekarang hasilnya kinclong"}],
+            [{"timestamp_seconds": 10, "description": "motor sedang dicat",
+              "action": "pengecatan", "objects": ["motor"]}],
+            [{"category": "HOOK", "evidence": "lihat kondisi awal"}],
+            router,
+        )
+        self.assertEqual(result["status"], "success")
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+        prompt = router.calls[0][0]["content"]
+        self.assertIn("restoration_transformation", prompt)
+        self.assertIn("motor sedang dicat", prompt)
+
+    def test_provider_failure_returns_unavailable(self):
+        class Failed:
+            ok = False
+            content = ""
+        result = analyze_campaign([{"text": "contoh"}], [], [], Router(Failed()))
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIsNone(result["strategy"])
+        self.assertFalse(result["execution_authorized"])
+
+    def test_empty_evidence_does_not_call_provider(self):
+        router = Router()
+        result = analyze_campaign([], [], [], router)
+        self.assertEqual(result["reason"], "no_evidence")
+        self.assertEqual(router.calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()
