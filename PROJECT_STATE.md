@@ -7,7 +7,7 @@
 - **PR #119 merged:** Editing Blueprint v1 schema and structured chat response.
 - **PR #121 merged:** Gemini Vision frame sampling, timestamped visual evidence fusion, AI editing director, and FFmpeg title-overlay integration.
 - **PR #122 merged:** real FFmpeg drawtext overlay smoke test using a synthetic fixture.
-- **Latest staging commit:** `c335b6d8d61a8d5bbe7fb6e3225ed7c191765208`.
+- **Phase 2 implementation merge commit:** `e676b4aeceea235a5742efbdc8d2057dbc8a0679`; overlay integration test merge: `c335b6d8d61a8d5bbe7fb6e3225ed7c191765208`.
 - **Visual analysis:** opt-in only inside the existing full-pipeline workflow with `AUTOCLIP_ENABLE_VISION=true`; at most six timestamped JPEG frames are sent to Gemini Vision. Missing key, quota, malformed output, or sampling failure returns unavailable without fabricating visual evidence.
 - **Editing direction:** AI Router produces bounded on-screen copy, fixed allowlisted placement, visual direction, and subtitle style for AI-verified candidates.
 - **Renderer:** FFmpeg can burn the validated title overlay using a temporary text file and fixed safe-area coordinates; existing subtitles and 720x1280 output are retained.
