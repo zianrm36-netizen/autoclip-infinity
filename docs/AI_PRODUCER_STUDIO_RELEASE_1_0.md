@@ -33,7 +33,7 @@ This verifies the pipeline-to-QC-to-publication contract without uploading anyth
 
 - GitHub Actions performs cloud processing; Termux is a control surface only.
 - Free AI providers only; no new paid provider, secret, service, or billing.
-- HARP v4 remains authoritative for candidate structure and timestamps.
+- HARP v4 Hook/Attention/Reveal/Payoff standards remain embedded as AI editorial policy; AI owns semantic candidate discovery, while deterministic validators enforce timestamp, evidence, and safety boundaries.
 - Visual evidence, campaign strategy, performance metrics, and public trends are advisory evidence only.
 - RENDER requires explicit processing approval. Drive publication separately requires explicit upload approval and all QC checks to pass.
 - No automatic posting, scheduling, ad spend, queue claim, production deployment, or Drive write is part of this release checkpoint.
