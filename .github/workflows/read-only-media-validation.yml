@@ -110,8 +110,10 @@ jobs:
           )
           print(json.dumps(report, indent=2, ensure_ascii=False))
           PY
-          # Remove the source video before publishing any artifact.
-          rm -f "$VIDEO"
+      - name: Remove temporary source video
+        if: always()
+        shell: bash
+        run: rm -f media-validation/tikmate.app_7713142697971797268.mp4
 
       - name: Publish read-only media validation report
         if: always()
