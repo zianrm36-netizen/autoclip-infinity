@@ -175,7 +175,7 @@ class TestAdaptiveStageOverlays(unittest.TestCase):
             path = Path(td) / "reveal.txt"
             path.write_text("HASILNYA TERLIHAT", encoding="utf-8")
             result = R.build_video_filter(
-                "scale=720:1280",
+                "scale=720:1280", subtitle_path=path,
                 overlay_events=[{
                     "stage": "reveal", "text_path": str(path), "text_placement": "upper_third",
                     "start_seconds": 4.0, "end_seconds": 6.5,
