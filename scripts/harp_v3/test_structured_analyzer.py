@@ -1,0 +1,133 @@
+import sys
+import unittest
+from pathlib import Path
+
+THIS_DIR = Path(__file__).resolve().parent
+if str(THIS_DIR) not in sys.path:
+    sys.path.insert(0, str(THIS_DIR))
+
+from story_analyzer import score_segment
+from structured_analyzer import analyze_structured_candidates
+from quality_gate import validate_candidates
+
+
+def source_segments(reveal_start=14.0, payoff_start=29.0, payoff_end=31.0,
+                    hook_text="Kali ini kita bandingkan hasil restorasi ini.",
+                    attention_gap=1.0):
+    hook = {"index": 1, "start": 0.0, "end": 2.0, "text": hook_text}
+    attention = [
+        {"index": 2, "start": 2.5, "end": 5.0,
+         "text": "Tapi kondisinya masih rusak."},
+        {"index": 3, "start": 5.0 + attention_gap, "end": 9.0 + attention_gap,
+         "text": "Apa yang sebenarnya terjadi?"},
+        {"index": 4, "start": 9.0 + attention_gap, "end": reveal_start - 1.0,
+         "text": "Kita belum tahu bagaimana hasil akhirnya."},
+    ]
+    reveal = {"index": 5, "start": reveal_start, "end": reveal_start + 2.0,
+              "text": "Inilah hasil pengecatan motor."}
+    payoff = {"index": 6, "start": payoff_start, "end": payoff_end,
+              "text": "Hasil akhirnya keren banget."}
+    return [hook, *attention, reveal, payoff]
+
+
+class StructuredHarpTests(unittest.TestCase):
+    def test_complete_story_uses_independent_stage_scores_and_weights(self):
+        candidates = analyze_structured_candidates(source_segments(), score_segment)
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        candidate = harp[0]
+        self.assertEqual(candidate["start"], candidate["segmen"]["hook"]["start"])
+        self.assertGreaterEqual(candidate["segmen"]["hook"]["skor"], 6)
+        self.assertGreaterEqual(candidate["segmen"]["attention"]["skor"], 6)
+        self.assertGreaterEqual(candidate["segmen"]["reveal"]["skor"], 6)
+        self.assertGreaterEqual(candidate["segmen"]["payoff"]["skor"], 6)
+        expected = (
+            candidate["segmen"]["hook"]["skor"] * 0.35
+            + candidate["segmen"]["payoff"]["skor"] * 0.30
+            + candidate["segmen"]["reveal"]["skor"] * 0.20
+            + candidate["segmen"]["attention"]["skor"] * 0.15
+            + (0.5 if candidate["loop"] else 0)
+        )
+        self.assertAlmostEqual(candidate["skor_harp"], min(10, round(expected, 1)), delta=0.2)
+
+    def test_payoff_is_never_cut_even_when_total_exceeds_60_seconds(self):
+        segments = source_segments(reveal_start=40.0, payoff_start=59.0, payoff_end=61.0)
+        candidates = analyze_structured_candidates(segments, score_segment)
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        candidate = harp[0]
+        self.assertEqual(candidate["end"], candidate["segmen"]["payoff"]["end"] + 0.5)
+        self.assertIn("duration_outside_25_60_seconds", candidate["alasan_gugur"])
+        self.assertNotIn("payoff_not_at_sentence_boundary", candidate["alasan_gugur"])
+
+    def test_hook_below_six_is_always_rejected_by_quality_gate(self):
+        def weak_hook_scorer(text, category):
+            if category == "HOOK":
+                return 20, [], []
+            return score_segment(text, category)
+        candidates = analyze_structured_candidates(source_segments(), weak_hook_scorer)
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        self.assertTrue(all(item["segmen"]["hook"]["skor"] < 6 for item in harp))
+        accepted, rejected = validate_candidates(harp, 31.0)
+        self.assertEqual(accepted, [])
+        self.assertTrue(all("hook_score_below_6" in item["reason"] for item in rejected))
+
+    def test_reveal_outside_40_to_75_percent_is_explicitly_marked(self):
+        candidates = analyze_structured_candidates(
+            source_segments(reveal_start=5.0), score_segment
+        )
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        self.assertTrue(all(
+            "reveal_outside_40_75_percent" in item["alasan_gugur"]
+            for item in harp
+        ))
+        accepted, rejected = validate_candidates(harp, 31.0)
+        self.assertEqual(accepted, [])
+        self.assertTrue(any("reveal_outside_40_75_percent" in item["reason"] for item in rejected))
+
+    def test_attention_dead_gap_over_two_seconds_is_rejected(self):
+        candidates = analyze_structured_candidates(
+            source_segments(attention_gap=3.5), score_segment
+        )
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        self.assertTrue(any(
+            "attention_dead_gap_over_2_seconds" in item["alasan_gugur"]
+            for item in harp
+        ))
+
+    def test_all_rejected_candidates_keep_their_reason(self):
+        candidates = analyze_structured_candidates(
+            source_segments(reveal_start=5.0), score_segment
+        )
+        accepted, rejected = validate_candidates(candidates, 31.0)
+        self.assertEqual(accepted, [])
+        self.assertTrue(rejected)
+        self.assertTrue(all(
+            item["candidate"]["alasan_gugur"]
+            for item in rejected
+            if isinstance(item.get("candidate"), dict)
+        ))
+
+    def test_emotional_moment_is_not_forced_to_have_reveal_or_payoff(self):
+        segments = [
+            {"index": 1, "start": 0.0, "end": 2.0,
+             "text": "Gila, ngakak banget!"},
+            {"index": 2, "start": 2.5, "end": 9.0,
+             "text": "Ini kejadian yang tidak pernah gue duga."},
+            {"index": 3, "start": 10.0, "end": 20.0,
+             "text": "Semua orang masih tertawa melihat kejadian itu."},
+        ]
+        candidates = analyze_structured_candidates(segments, score_segment)
+        moments = [item for item in candidates if item["tipe"] == "moment"]
+        self.assertTrue(moments)
+        self.assertIsNone(moments[0]["alasan_gugur"] if moments[0]["harp_eligible"] else None)
+        self.assertIsNotNone(moments[0]["emosi"])
+        self.assertEqual(moments[0]["segmen"]["reveal"]["teks"], "")
+        self.assertEqual(moments[0]["segmen"]["payoff"]["teks"], "")
+
+
+if __name__ == "__main__":
+    unittest.main()
