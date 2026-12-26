@@ -9,7 +9,7 @@ Workspace Hub adalah satu pintu masuk untuk semua project di HP. Perintah harian
 3. Jalankan satu blok berikut di Termux:
 
 ```bash
-pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/5f4b8a5609393d4090025af1f0a65a6639f93832/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
+pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/9637d69ce05fc462c5a04b14ffc527f508c6e825/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
 ```
 
 Installer akan memasang GitHub CLI, Git, OpenSSH, Python, kebutuhan GUI, memeriksa login GitHub, dan memasang perintah `workspace`. Login browser hanya diminta jika sesi GitHub belum valid. AUTOCLIP panel dan Workspace Hub dipasang terpisah agar project lain nantinya tidak bercampur.
