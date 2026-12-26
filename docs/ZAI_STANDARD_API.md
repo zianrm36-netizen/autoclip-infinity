@@ -26,3 +26,19 @@ Adding the secret enables Z.AI as a fallback; it does not itself authorize video
 ## Validation
 
 Automated tests mock HTTP responses. They validate endpoint construction, model selection, response parsing, authentication failures, rate limits, timeouts, network errors, and reachability of the fourth provider without sending a live request to Z.AI.
+
+## Z.AI error diagnosis
+
+Z.AI returns both an HTTP status and an inner business error code. AUTOCLIP's manual connectivity probe records the HTTP status and recognized numeric business code, but deliberately does not print the provider's raw error message or response body.
+
+Important examples:
+
+- `1113`: insufficient balance or no applicable API usage package. This is not a transient request-rate limit; do not retry.
+- `1302`: request-rate limit. Reduce request concurrency and wait before a later attempt.
+- `1305`: temporary provider overload. Defer and retry later with bounded backoff.
+- `1308` / `1310`: usage allowance exhausted; check the provider's reset time.
+- `1311`: selected model is not included in the current subscription.
+- `1315`: key is restricted to enterprise Coding Plan scenarios; verify that the key product matches the API endpoint.
+- `1313`: Fair Usage Policy restriction; contact provider support rather than rotating keys.
+
+The manual connectivity workflow intentionally makes one request only and never retries. It cannot repair account balance, subscription entitlement, or provider-side restrictions. Consult the [official Z.AI error-code reference](https://docs.z.ai/api-reference/api-code) and [API introduction](https://docs.z.ai/api-reference/introduction) before changing billing or key configuration.
