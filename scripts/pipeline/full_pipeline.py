@@ -27,7 +27,8 @@ from story_analyzer import (  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
 from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
-from editing_director import direct_candidates  # noqa: E402\nfrom campaign_intelligence import analyze_campaign  # noqa: E402
+from editing_director import direct_candidates  # noqa: E402
+from campaign_intelligence import analyze_campaign  # noqa: E402
 
 ANALYZER_VERSION = "3.5"
 DEFAULT_JOB_ID = "PIPELINE-001"
@@ -354,10 +355,37 @@ def run_pipeline(
         _write_report(output_dir, report, started_ts)
         return report
 
-    # 6. AI editing direction: advisory text overlay and visual placement.
+    # 6. Campaign intelligence: infer creative intent from source evidence.
+    campaign_started = time.perf_counter()
+    if router is not None:
+        campaign_result = analyze_campaign(
+            segments, visual_result.get("scenes", []), candidates_for_render, router
+        )
+    else:
+        campaign_result = {
+            "status": "unavailable", "reason": "no_router_provided", "strategy": None,
+            "execution_authorized": False, "drive_write_authorized": False,
+        }
+    campaign_path = output_dir / "campaign_strategy.json"
+    campaign_path.write_text(
+        json.dumps(campaign_result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    report["files"]["campaign_strategy"] = str(campaign_path)
+    report["campaign_strategy_status"] = campaign_result["status"]
+    report["campaign_type"] = (
+        campaign_result.get("strategy", {}).get("campaign_type")
+        if campaign_result.get("strategy") else None
+    )
+    report["stage_timings_seconds"]["campaign_intelligence"] = round(
+        time.perf_counter() - campaign_started, 3
+    )
+
+    # 7. AI editing direction adapts each verified clip to the campaign brief.
     director_started = time.perf_counter()
     if router is not None:
-        director_result = direct_candidates(candidates_for_render, router)
+        director_result = direct_candidates(
+            candidates_for_render, router, campaign_result.get("strategy")
+        )
     else:
         director_result = {
             "status": "unavailable",
@@ -375,7 +403,7 @@ def run_pipeline(
     report["editing_directions_status"] = director_result["status"]
     report["stage_timings_seconds"]["editing_direction"] = round(time.perf_counter() - director_started, 3)
 
-    # 7. Render
+    # 8. Render
     render_started = time.perf_counter()
     clips_dir = output_dir / "clips"
     try:
