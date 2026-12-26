@@ -116,6 +116,27 @@ class EditingDirectorTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
+    def test_director_targets_the_same_score_selected_clip_not_first_five(self):
+        candidates = [harp_candidate() for _ in range(6)]
+        for index, candidate in enumerate(candidates):
+            candidate["start_seconds"] = 10.0 + index * 50
+            candidate["end_seconds"] = candidate["start_seconds"] + 32.5
+            candidate["segmen"]["hook"]["start"] = candidate["start_seconds"]
+            candidate["segmen"]["hook"]["end"] = candidate["start_seconds"] + 2.0
+            candidate["segmen"]["attention"]["start"] = candidate["start_seconds"] + 2.0
+            candidate["segmen"]["attention"]["end"] = candidate["start_seconds"] + 14.0
+            candidate["segmen"]["reveal"]["start"] = candidate["start_seconds"] + 14.0
+            candidate["segmen"]["reveal"]["end"] = candidate["start_seconds"] + 20.0
+            candidate["segmen"]["payoff"]["start"] = candidate["start_seconds"] + 20.0
+            candidate["segmen"]["payoff"]["end"] = candidate["start_seconds"] + 32.0
+            candidate["rule_score"] = 10 + index
+        candidates[5]["rule_score"] = 99
+        payload = adaptive_payload()
+        result = direct_candidates(candidates, FakeRouter(json.dumps(payload)), max_candidates=1)
+        self.assertEqual(result["status"], "success")
+        self.assertNotIn("overlay_events", result["candidates"][0])
+        self.assertIn("overlay_events", result["candidates"][5])
+
     def test_moment_gets_single_moment_direction_not_fake_harp_stages(self):
         candidate = {
             "tipe": "moment", "start_seconds": 5.0, "end_seconds": 34.0,
