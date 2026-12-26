@@ -399,9 +399,10 @@ def main():
         ),
         "semantic_status": "heuristic_not_ai_verified",
         "limitations": [
-            "Belum memahami konteks semantik secara penuh.",
-            "Belum menganalisis visual dan audio secara multimodal.",
-            "Kandidat tetap memerlukan pemeriksaan manusia."
+            "Skor per tahap memakai bukti leksikal deterministik, bukan pemahaman semantik penuh.",
+            "Jeda ATTENTION diperiksa melalui gap timestamp subtitle sebagai proxy, bukan deteksi waveform silence.",
+            "Batas subtitle dianggap batas kalimat hanya jika teks cue berakhir dengan tanda baca.",
+            "Kandidat tetap memerlukan pemeriksaan manusia dan validasi QC saat render."
         ],
         "category_summary": summary,
         "story_sequences": sequences,
@@ -416,7 +417,7 @@ def main():
         encoding="utf-8"
     )
 
-    print("HARP STORY ANALYZER V3.5 COMPLETED")
+    print("HARP STORY ANALYZER V4.0 COMPLETED")
     print("Segments:", len(segments))
     print("Candidates:", len(candidates))
     print("Sequences:", len(sequences))
