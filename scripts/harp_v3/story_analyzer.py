@@ -193,7 +193,6 @@ HARP_RULES = {
             "subscribe", "komentar", "follow",
         ],
     },
-    "HARP": {"phrases": [], "keywords": []},
 }
 CATEGORY_WEIGHTS = {
     "HOOK": {"phrase": 35, "keyword": 12},
