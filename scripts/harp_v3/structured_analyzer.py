@@ -439,16 +439,18 @@ def analyze_structured_candidates(
                 candidate["attention_max_gap_seconds"] = max_attention_gap
                 candidates.append(candidate)
 
-    # A standalone emotional/funny/reaction moment is not forced into a
-    # Reveal/Payoff structure when no plausible reveal follows it.
+    # Standalone emotional/funny/reaction moments are retained unless they
+    # already sit inside an eligible HARP story. A merely later reveal anchor
+    # elsewhere in the source does not erase an unrelated moment.
     for moment in _moment_candidates(ordered, source_duration, scorer):
         moment_start = moment["start"]
-        has_following_reveal = any(
-            reveal["start"] > moment_start
-            and reveal["start"] - moment_start <= MAX_CLIP_SECONDS
-            for reveal in reveals
+        covered_by_harp = any(
+            item["tipe"] == "harp"
+            and item["harp_eligible"]
+            and item["start"] <= moment_start <= item["end"]
+            for item in candidates
         )
-        if not has_following_reveal:
+        if not covered_by_harp:
             candidates.append(moment)
 
     candidates.sort(key=lambda item: (
