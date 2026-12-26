@@ -1,14 +1,15 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
-## AI Producer Studio — Phase 5 implementation in review (2026-12-27)
+## AI Producer Studio — Phase 5 complete (2026-12-27)
 
-- **Phase 5 Adaptive Quality Control:** implementation is under review in [PR #129](https://github.com/zianrm36-netizen/autoclip-infinity/pull/129).
-- Each rendered clip receives deterministic FFprobe checks (H.264, 720x1280, expected duration, audio presence) and a full FFmpeg decode check.
-- The cloud workflow enables bounded Gemini Vision review of two sampled frames per rendered clip (maximum five clips), followed by one evidence-led AI Router assessment against HARP v4, campaign strategy, and editing directions.
-- A clip passes only with valid technical media, available visual evidence, a complete valid AI assessment, all four quality flags true, and score >=7/10. Ambiguous/unavailable AI evidence becomes human review; technical corruption or explicit rejection fails.
-- Drive upload eligibility now requires overall QC `passed` and every clip individually passed. Existing separate processing and upload consents remain unchanged.
-- QC is read-only; it cannot change clip boundaries, re-render, retry, claim queue work, or authorize Drive writes. No new provider, key, paid service, billing, or secret.
-- CI is synthetic/mocked only. Live visual quality, provider quota, and Android Termux behavior are not validated; no real source processing, rendering, Drive upload, queue claim, or deployment was performed.
+- **Merged:** [PR #129](https://github.com/zianrm36-netizen/autoclip-infinity/pull/129), commit `14d97a4cd1ab45960d9b1458e10b69f0062b605d`.
+- Each rendered clip receives deterministic FFprobe checks for H.264, 720x1280 portrait, 23.5–60 fps, expected duration, and AAC audio, plus strict full FFmpeg decode.
+- The cloud workflow enables bounded Gemini Vision review of two sampled frames per clip (maximum five clips), followed by one evidence-led AI Router assessment against HARP v4, campaign strategy, and editing directions.
+- Pass requires valid media, available visual evidence, a complete valid AI assessment, all four quality flags true, and score >=7/10. Ambiguous/unavailable AI evidence becomes `review`; technical corruption or explicit rejection becomes `rejected`.
+- Drive upload eligibility requires overall QC `passed`, per-clip pass, and exact filename identity. Existing separate processing and upload consents remain unchanged.
+- **PR checks:** Pipeline Tests [#51991504474](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991504474) SUCCESS; Workflow Quality/Security Audit [#51991504459](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991504459) SUCCESS.
+- **Post-merge:** Pipeline Tests [#51991670594](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991670594) SUCCESS; Cloud Runner validation [#51991670568](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991670568) SUCCESS; Workflow Quality/Security Audit [#51991670562](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991670562) SUCCESS. Cloud Runner queue polling, Drive configuration, and task processing were skipped.
+- CI uses synthetic media and mocked AI. Live Gemini/provider quality, free-tier quota behavior, and Android Termux presentation remain unverified. No real source processing, rendering, Drive upload, queue claim, or deployment was performed.
 
 ## AI Producer Studio — Phase 4 complete
 
