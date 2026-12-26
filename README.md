@@ -1,6 +1,6 @@
 # AUTOCLIP INFINITY
 
-Automated video clipping pipeline — cloud-operated, free-AI only. Termux is optional remote-terminal tooling, not a video-processing runtime.
+Automated video clipping pipeline — cloud-operated, free-AI only. Termux is an optional project-control surface through the `workspace` launcher, not a video-processing runtime.
 
 **Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
 **Operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive remains the INPUT/OUTPUT store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare are not required or part of the active operating path. Video processing runs only on cloud runners.
@@ -63,7 +63,7 @@ See the [one-link Termux guide](docs/TERMUX_ONE_LINK_GUIDE.md). Termux provides 
 
     +----------------------+      +----------------------+      +-----------------------+
     | Termux workspace    | ---> | GitHub repository     | ---> | GitHub Actions runner |
-    |  SSH remote only    |      |  control/dev gateway|      |  code + configuration |
+    |  mobile project UI  |      |  repository + config  |      |  ephemeral compute     |
     +----------------------+      +----------------------+      +-----------------------+
                                                                          |
                                                                          | manual workflow
