@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from srt_parser import parse_srt
 from quality_gate import validate_candidates
+from structured_analyzer import analyze_structured_candidates
 
 
 HARP_RULES = {
@@ -192,6 +193,7 @@ HARP_RULES = {
             "subscribe", "komentar", "follow",
         ],
     },
+    "HARP": {"phrases": [], "keywords": []},
 }
 CATEGORY_WEIGHTS = {
     "HOOK": {"phrase": 35, "keyword": 12},
@@ -240,98 +242,49 @@ def analyze_segments(
     merge_gap=MERGE_GAP,
     max_duration=MAX_GROUP_DURATION,
 ):
-    candidates = []
+    """Return structure-first HARP/moment candidates, including rejected ones.
 
-    for category in HARP_RULES:
-        matches = []
-
-        for segment in segments:
-            score, phrases, keywords = score_segment(
-                segment["text"], category
-            )
-
-            if score < MIN_SCORE:
-                continue
-
-            matches.append({
-                "start": segment["start"],
-                "end": segment["end"],
-                "score": score,
-                "text": segment["text"],
-                "phrases": phrases,
-                "keywords": keywords,
-                "indices": [segment["index"]],
-            })
-
-        matches.sort(key=lambda item: item["start"])
-        groups = []
-
-        for item in matches:
-            should_split = True
-
-            if groups:
-                current = groups[-1]
-                gap = item["start"] - current["end"]
-                new_duration = item["end"] - current["start"]
-
-                should_split = (
-                    gap > merge_gap
-                    or new_duration > max_duration
-                )
-
-            if not should_split:
-                group = groups[-1]
-                group["end"] = max(group["end"], item["end"])
-                group["scores"].append(item["score"])
-                group["texts"].append(item["text"])
-                group["phrases"].extend(item["phrases"])
-                group["keywords"].extend(item["keywords"])
-                group["indices"].extend(item["indices"])
-
-            else:
-                groups.append({
-                    "start": item["start"],
-                    "end": item["end"],
-                    "scores": [item["score"]],
-                    "texts": [item["text"]],
-                    "phrases": list(item["phrases"]),
-                    "keywords": list(item["keywords"]),
-                    "indices": list(item["indices"]),
-                })
-
-        for group in groups:
-            duration = group["end"] - group["start"]
-
-            candidates.append({
-                "category": category,
-                "start_seconds": round(group["start"], 3),
-                "end_seconds": round(group["end"], 3),
-                "duration_seconds": round(duration, 3),
-                "rule_score": max(group["scores"]),
-                "average_score": round(
-                    sum(group["scores"]) / len(group["scores"]), 2
-                ),
-                "confidence": "heuristic",
-                "evidence": " ".join(group["texts"]),
-                "matched_phrases": sorted(set(group["phrases"])),
-                "matched_keywords": sorted(set(group["keywords"])),
-                "subtitle_indices": group["indices"],
-            })
-
-    candidates.sort(
-        key=lambda item: item["start_seconds"]
-    )
-
-    return candidates
+    merge_gap/max_duration remain accepted for call compatibility; HARP v4
+    uses the explicit two-second attention rule and 25-60 second clip window.
+    """
+    return analyze_structured_candidates(segments, score_segment)
 
 
 def build_story_sequences(candidates, beam_width=64):
-    """Build ordered HARP paths, preferring complete and coherent sequences.
+    """Build a sequence record for each accepted structure-first HARP clip.
 
-    A bounded beam avoids the old greedy failure where the highest-scoring
-    REVEAL could leave no eligible PAYOFF even though a slightly weaker
-    REVEAL formed a complete story.
+    The legacy beam path remains as a compatibility fallback for old callers.
     """
+    if candidates and any(item.get("tipe") in {"harp", "moment"} for item in candidates if isinstance(item, dict)):
+        sequences = []
+        for candidate in candidates:
+            if not isinstance(candidate, dict) or candidate.get("tipe") != "harp":
+                continue
+            segmen = candidate.get("segmen", {})
+            stages = {}
+            for key in ("hook", "attention", "reveal", "payoff"):
+                item = segmen.get(key)
+                if not isinstance(item, dict) or item.get("start") is None:
+                    continue
+                stages[key.upper()] = {
+                    "start_seconds": item["start"],
+                    "end_seconds": item["end"],
+                    "rule_score": round(float(item.get("skor", 0)) * 10, 1),
+                    "evidence": item.get("teks", ""),
+                }
+            sequences.append({
+                "stages": stages,
+                "completed_stages": list(stages),
+                "sequence_complete": all(
+                    key in stages for key in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF")
+                ),
+                "sequence_score": round(float(candidate.get("skor_harp", 0)) * 10, 1),
+                "candidate_start": candidate.get("start"),
+                "candidate_end": candidate.get("end"),
+                "tipe": "harp",
+            })
+        return sequences
+
     stage_rules = [
         ("ATTENTION", 240.0),
         ("REVEAL", 600.0),
@@ -392,7 +345,7 @@ def build_story_sequences(candidates, beam_width=64):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="AUTOCLIP INFINITY HARP Story Analyzer v3.5"
+        description="AUTOCLIP INFINITY HARP Story Analyzer v4.0"
     )
 
     parser.add_argument("srt", help="Input SRT file")
@@ -424,7 +377,7 @@ def main():
     }
 
     report = {
-        "analyzer_version": "3.5",
+        "analyzer_version": "4.0",
         "source": Path(args.srt).name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
@@ -432,7 +385,7 @@ def main():
             "status": "applied",
             "accepted": len(candidates),
             "rejected": len(rejected_candidates),
-            "max_candidate_duration_seconds": 90,
+            "min_candidate_duration_seconds": 25,\n            "max_candidate_duration_seconds": 60,\n            "max_attention_dead_gap_seconds": 2,\n            "payoff_breath_seconds": 0.5,
             "max_same_category_overlap_ratio": 0.30,
         },
         "rejected_candidates": rejected_candidates,
