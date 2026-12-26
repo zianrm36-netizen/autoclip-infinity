@@ -55,28 +55,23 @@ jobs:
             echo "Invalid source filename; refusing preflight."
             exit 2
           fi
-          python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE"
           mkdir -p preflight-report
+          python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE" > preflight-report/source-capacity.json
           python - <<'PY'
           import json
-          import os
-          import shutil
           from datetime import datetime, timezone
           from pathlib import Path
 
-          report = {
+          report_path = Path("preflight-report/source-capacity.json")
+          report = json.loads(report_path.read_text(encoding="utf-8"))
+          report.update({
               "schema_version": 1,
-              "status": "capacity_ready",
-              "source_file": os.environ["VIDEO_FILE"],
               "checked_at": datetime.now(timezone.utc).isoformat(),
-              "runner_free_bytes_after_check": shutil.disk_usage(Path.cwd()).free,
               "download_performed": False,
               "render_performed": False,
               "drive_modified": False,
-          }
-          Path("preflight-report/source-capacity.json").write_text(
-              json.dumps(report, indent=2), encoding="utf-8"
-          )
+          })
+          report_path.write_text(json.dumps(report, indent=2) + "\\n", encoding="utf-8")
           print(json.dumps(report, indent=2))
           PY
 
