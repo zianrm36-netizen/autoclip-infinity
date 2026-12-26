@@ -33,18 +33,21 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                         "choices": [{"message": {"content": "ok"}}]
                     })
                     a = cls()
-                    r = a.call([{"role": "user", "content": "x"}])
+                    if cls is ZAIAdapter:
+                        with patch.dict("os.environ", {}, clear=True):
+                            r = a.call([{"role": "user", "content": "x"}])
+                    else:
+                        r = a.call([{"role": "user", "content": "x"}])
                     self.assertTrue(r.ok)
                     self.assertEqual(r.content, "ok")
                     self.assertEqual(post.call_args[0][0], expected_url)
                     self.assertEqual(post.call_args[1]["json"]["model"], expected_model)
 
     def test_zai_text_model_can_be_overridden_with_an_approved_free_model(self):
-        with patch.dict("os.environ", {"ZAI_MODEL": "glm-4.5-flash"}, clear=True):
-            with patch("router.adapters.openai_compat.requests.post") as post:
-                post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
-                ZAIAdapter().call([{"role": "user", "content": "x"}])
-                self.assertEqual(post.call_args[1]["json"]["model"], "glm-4.5-flash")
+        with patch("router.adapters.openai_compat.requests.post") as post:
+            post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
+            ZAIAdapter().call([{"role": "user", "content": "x"}], model="glm-4.5-flash")
+            self.assertEqual(post.call_args[1]["json"]["model"], "glm-4.5-flash")
 
     def test_zai_falls_back_once_to_other_free_text_model_on_overload(self):
         with patch("router.adapters.openai_compat.requests.post") as post:
