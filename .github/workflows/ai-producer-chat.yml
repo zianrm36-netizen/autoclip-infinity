@@ -20,6 +20,8 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    env:
+      PYTHONPATH: ${{ github.workspace }}
     steps:
       - name: Checkout staging source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -35,6 +37,9 @@ jobs:
 
       - name: Install lightweight AI Router dependencies
         run: python -m pip install -r requirements.txt
+
+      - name: Verify repository Router imports
+        run: python -c "from router.adapters.registry import build_adapters; from router.config import RouterConfig; print('AI Router imports OK')"
 
       - name: Generate AI Producer response through free-provider Router
         env:
