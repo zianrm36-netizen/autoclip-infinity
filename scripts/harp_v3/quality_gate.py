@@ -129,6 +129,17 @@ def validate_candidates(
                             reason = "payoff_breath_cut"
                         elif not 25 <= end - start <= 60:
                             reason = "duration_outside_25_60_seconds"
+                if reason is None:
+                    duplicate = next(
+                        (
+                            prior for prior in accepted_ranked
+                            if prior["category"] == candidate["category"]
+                            and _overlap_ratio(prior, candidate) > max_same_category_overlap
+                        ),
+                        None,
+                    )
+                    if duplicate is not None:
+                        reason = "same_category_overlap"
                 if reason is None and candidate.get("tipe") == "moment":
                     emotion = candidate.get("emosi")
                     moment_segments = candidate.get("segmen")
