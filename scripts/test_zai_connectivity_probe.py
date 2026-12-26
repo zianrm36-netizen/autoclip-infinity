@@ -39,14 +39,14 @@ class ZAIConnectivityProbeTests(unittest.TestCase):
         response = FakeResponse({
             "choices": [{"message": {"content": "ZAI_OK"}}]
         })
-        with patch.dict(os.environ, {"ZAI_API_KEY": secret, "ZAI_MODEL": "glm-test"}, clear=True):
+        with patch.dict(os.environ, {"ZAI_API_KEY": secret, "ZAI_MODEL": "glm-4.5-flash"}, clear=True):
             with patch("scripts.zai_connectivity_probe.urlopen", return_value=response) as urlopen:
                 code, result = probe()
 
         self.assertEqual(code, 0)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["provider"], "zai")
-        self.assertEqual(result["model"], "glm-test")
+        self.assertEqual(result["model"], "glm-4.5-flash")
         self.assertEqual(result["reply_preview"], "ZAI_OK")
         urlopen.assert_called_once()
         request = urlopen.call_args.args[0]
@@ -56,6 +56,23 @@ class ZAIConnectivityProbeTests(unittest.TestCase):
         self.assertEqual(body["max_tokens"], 12)
         self.assertFalse(body["stream"])
         self.assertNotIn(secret, json.dumps(result))
+
+    def test_paid_or_unapproved_model_is_rejected_before_network_call(self):
+        with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret", "ZAI_MODEL": "glm-5.3-flash"}, clear=True):
+            with patch("scripts.zai_connectivity_probe.urlopen") as urlopen:
+                code, result = probe()
+        self.assertEqual(code, 2)
+        self.assertEqual(result["category"], "model_not_in_free_allowlist")
+        urlopen.assert_not_called()
+
+    def test_default_model_is_glm_4_7_flash(self):
+        response = FakeResponse({"choices": [{"message": {"content": "ZAI_OK"}}]})
+        with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret"}, clear=True):
+            with patch("scripts.zai_connectivity_probe.urlopen", return_value=response) as urlopen:
+                code, result = probe()
+        self.assertEqual(code, 0)
+        self.assertEqual(result["model"], "glm-4.7-flash")
+        urlopen.assert_called_once()
 
     def test_http_429_1113_is_classified_as_balance_not_rate_limit(self):
         body = {"error": {"code": "1113", "message": "secret-bearing provider text"}}
