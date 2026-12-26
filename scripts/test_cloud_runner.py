@@ -828,6 +828,29 @@ class LocalClipQualityTests(unittest.TestCase):
 
 
 class LocalSourceSpacePreflightTests(unittest.TestCase):
+    def test_capacity_diagnostic_does_not_pollute_json_stdout(self):
+        import contextlib
+        import io
+        from scripts.cloud_runner import ensure_local_space_for_source
+
+        result = type("Result", (), {"stdout": json.dumps({"Size": 1234})})()
+        disk = type("Disk", (), {"free": 4096})()
+        stdout = io.StringIO()
+        stderr = io.StringIO()
+
+        with patch("scripts.cloud_runner.run_capture", return_value=result):
+            with patch("scripts.cloud_runner.shutil.disk_usage", return_value=disk):
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    self.assertEqual(
+                        ensure_local_space_for_source(
+                            "gdrive:INPUT/source.mp4", min_free_bytes=1000
+                        ),
+                        (4096, 1234),
+                    )
+
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("Local capacity check:", stderr.getvalue())
+
     def test_creates_missing_runner_workspace_before_checking_disk(self):
         from scripts.cloud_runner import ensure_local_space_for_source
 

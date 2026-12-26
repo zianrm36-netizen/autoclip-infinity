@@ -751,6 +751,7 @@ def ensure_local_space_for_source(
     print(
         f"Local capacity check: free={free} source={source_size} "
         f"reserve={reserve} required={required}",
+        file=sys.stderr,
         flush=True,
     )
     if free < required:
