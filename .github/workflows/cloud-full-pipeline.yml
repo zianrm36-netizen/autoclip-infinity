@@ -217,6 +217,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          AI_ROUTER_MAX_RETRIES: "0"
           AUTOCLIP_ENABLE_VISION: "true"
           AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
           GEMINI_VISION_MODEL: gemini-2.5-flash
