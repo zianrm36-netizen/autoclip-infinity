@@ -135,6 +135,7 @@ def _candidate(
     result = {
         "tipe": tipe,
         "harp_version": "4.0",
+        "attention_gap_basis": "subtitle_timestamp_proxy" if tipe == "harp" else None,
         "start": round(start, 3),
         "end": round(end, 3),
         "segmen": segmen,
