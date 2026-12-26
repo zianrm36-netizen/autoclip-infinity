@@ -302,6 +302,9 @@ jobs:
             echo "Invalid job ID; refusing to upload."
             exit 1
           fi
+          # Publish only a fully AI-verified, complete clip set. Partial or empty
+          # pipeline reports remain available in the Actions artifact for diagnosis.
+          python scripts/pipeline/upload_eligibility.py out/PIPELINE/pipeline_report.json
           DEST="gdrive:OUTPUT/$JOB_ID/PIPELINE"
           OUTPUT_DIRS="$(rclone lsf "gdrive:OUTPUT" --dirs-only)"
           if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
