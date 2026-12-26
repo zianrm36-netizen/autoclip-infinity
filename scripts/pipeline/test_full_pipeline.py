@@ -276,6 +276,54 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertTrue((out / "verified_candidates.json").exists())
             self.assertTrue((out / "pipeline_report.json").exists())
 
+    def test_visual_evidence_and_editing_directions_flow_to_renderer(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            video = make_video(root)
+            srt = make_srt(root)
+            out = root / "out"
+            visual_result = {
+                "status": "success", "provider": "gemini", "frames_analyzed": 1,
+                "scenes": [{
+                    "timestamp_seconds": 5.0,
+                    "description": "close-up bodi motor",
+                    "action": "kamera menyorot panel",
+                    "objects": ["motor"],
+                    "text_regions": ["upper third"],
+                }],
+            }
+            verified = _fake_verify_result(before=1, after=1)
+            directed_candidates = [
+                dict(verified["verified_candidates"][0],
+                     on_screen_text="RESTORASI TOTAL",
+                     text_placement="upper_third")
+            ]
+            director_result = {
+                "status": "success", "directions": [{"index": 0}],
+                "candidates": directed_candidates,
+                "execution_authorized": False, "drive_write_authorized": False,
+            }
+            with patch.object(FP, "analyze_video", return_value=visual_result) as vision, \
+                 patch.object(FP, "verify_candidates", return_value=verified) as verify, \
+                 patch.object(FP, "direct_candidates", return_value=director_result) as director, \
+                 patch.object(FP, "render_all", return_value=_fake_render([True])) as render:
+                report = FP.run_pipeline(
+                    video, srt, out, router=object(), enable_visual_analysis=True
+                )
+            self.assertEqual(report["visual_analysis_status"], "success")
+            self.assertEqual(report["visual_frames_analyzed"], 1)
+            self.assertEqual(report["editing_directions_status"], "success")
+            self.assertTrue((out / "visual_analysis.json").exists())
+            self.assertTrue((out / "editing_directions.json").exists())
+            verify_candidates = verify.call_args.args[0]
+            self.assertEqual(
+                verify_candidates[0]["visual_context"][0]["description"],
+                "close-up bodi motor",
+            )
+            self.assertEqual(render.call_args.args[1][0]["on_screen_text"], "RESTORASI TOTAL")
+            self.assertEqual(render.call_args.args[1][0]["text_placement"], "upper_third")
+            vision.assert_called_once()
+            director.assert_called_once()
     def test_no_router_provided(self):
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
