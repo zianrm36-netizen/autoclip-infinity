@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -176,6 +178,32 @@ class AIProducerChatTests(unittest.TestCase):
             result = generate_reply(raw, router_factory=lambda: self.fail("provider must not be called"))
         self.assertEqual(result["status"], "unavailable")
         self.assertIn("TikTok Creative Center", result["message"])
+
+    def test_cli_imports_router_when_launched_outside_repository_root(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        script = repo_root / "scripts" / "ai_producer_chat.py"
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "response.json"
+            env = os.environ.copy()
+            env.pop("PYTHONPATH", None)
+            for key in ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY"):
+                env.pop(key, None)
+            env["AI_PRODUCER_CONVERSATION_JSON"] = json.dumps([
+                {"role": "user", "content": "Halo"}
+            ])
+            completed = subprocess.run(
+                [sys.executable, str(script), str(output)],
+                cwd=temp,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=20,
+                check=False,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            payload = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(payload["status"], "unavailable")
+            self.assertIn("API key provider gratis", payload["message"])
 
     def test_writes_response_artifact_as_json(self):
         with tempfile.TemporaryDirectory() as temp:
