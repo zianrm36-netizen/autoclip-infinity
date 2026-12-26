@@ -439,7 +439,9 @@ class TestRenderAllSubtitles(unittest.TestCase):
             ]
             seen = {}
 
-            def fake_render(video, start, end, out, video_filter, subtitle_path, overlay_text_path=None, text_placement="lower_third"):
+            def fake_render(video, start, end, out, video_filter, subtitle_path,
+                            overlay_text_path=None, text_placement="lower_third",
+                            overlay_events=None, subtitle_style="default"):
                 self.assertIsNotNone(subtitle_path)
                 self.assertTrue(subtitle_path.exists())
                 seen["srt"] = subtitle_path.read_text(encoding="utf-8")
@@ -590,3 +592,25 @@ class TestFFmpegSubtitleIntegration(unittest.TestCase):
             self.assertTrue(video, "Rendered MP4 is missing its video stream")
             self.assertTrue(audio, "Rendered MP4 is missing its audio stream")
             self.assertEqual((video[0]["width"], video[0]["height"]), (720, 1280))
+
+            timed_output = root / "rendered-with-timed-stage.mp4"
+            ok, error = R.render_clip(
+                source, 0, 2, timed_output, subtitle_path=subtitle,
+                overlay_events=[{
+                    "text_path": str(overlay),
+                    "text_placement": "upper_third",
+                    "start_seconds": 0.25,
+                    "end_seconds": 1.25,
+                }],
+                subtitle_style="bold",
+            )
+            self.assertTrue(ok, error)
+            self.assertTrue(timed_output.is_file())
+            timed_probe = subprocess.run([
+                "ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+                "-of", "json", str(timed_output),
+            ], capture_output=True, text=True, timeout=30, check=True)
+            self.assertTrue(any(
+                stream.get("codec_type") == "video"
+                for stream in __import__("json").loads(timed_probe.stdout)["streams"]
+            ))
