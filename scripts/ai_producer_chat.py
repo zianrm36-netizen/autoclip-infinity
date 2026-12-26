@@ -8,6 +8,12 @@ import sys
 from pathlib import Path
 from typing import Any
 
+# Direct script execution sets sys.path[0] to scripts/, not the repository root.
+# Add the project root explicitly so router/ and scripts/ imports work in CI runners.
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+if str(REPOSITORY_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPOSITORY_ROOT))
+
 from router.adapters.registry import build_adapters
 from router.config import RouterConfig
 from router.core import AIClipRouter
