@@ -216,6 +216,8 @@ jobs:
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          AUTOCLIP_ENABLE_VISION: "true"
+          GEMINI_VISION_MODEL: gemini-2.5-flash
         run: |
           set -euo pipefail
           python - <<'PY'

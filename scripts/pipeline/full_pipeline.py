@@ -26,6 +26,8 @@ from story_analyzer import (  # noqa: E402
 )
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
+from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
+from editing_director import direct_candidates  # noqa: E402
 
 ANALYZER_VERSION = "3.5"
 DEFAULT_JOB_ID = "PIPELINE-001"
@@ -105,6 +107,7 @@ def run_pipeline(
     checkpoint_dir: Path | str | None = None,
     checkpoint_restore_dir: Path | str | None = None,
     checkpoint_identity: dict[str, str] | None = None,
+    enable_visual_analysis: bool | None = None,
 ) -> dict[str, Any]:
     """Run full pipeline: analyze -> verify (optional) -> render.
 
@@ -265,23 +268,46 @@ def run_pipeline(
         _write_report(output_dir, report, started_ts)
         return report
 
-    # 4. AI verify (optional)
+    # 4. Optional visual intelligence. It is enabled only by an explicit
+    # workflow setting and fails open for availability, never for evidence claims.
+    visual_started = time.perf_counter()
+    if enable_visual_analysis is None:
+        import os
+        enable_visual_analysis = os.environ.get("AUTOCLIP_ENABLE_VISION", "0").lower() == "true"
+    visual_result = (
+        analyze_video(video_path)
+        if enable_visual_analysis
+        else {"status": "disabled", "provider": None, "scenes": []}
+    )
+    visual_path = output_dir / "visual_analysis.json"
+    visual_path.write_text(
+        json.dumps(visual_result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    report["files"]["visual_analysis"] = str(visual_path)
+    report["visual_analysis_status"] = visual_result.get("status", "unavailable")
+    report["visual_frames_analyzed"] = visual_result.get("frames_analyzed", 0)
+    report["stage_timings_seconds"]["visual_analysis"] = round(time.perf_counter() - visual_started, 3)
+    candidates_for_verification = attach_visual_context(
+        candidates, visual_result.get("scenes", [])
+    )
+
+    # 5. AI verify (optional)
     verify_started = time.perf_counter()
     if router is not None:
         try:
             verify_result = verify_candidates(
-                candidates, router, min_confidence=min_confidence
+                candidates_for_verification, router, min_confidence=min_confidence
             )
         except Exception as exc:
             verify_result = {
                 "ai_verified": False,
                 "ai_provider_used": None,
                 "ai_confidence_threshold": min_confidence,
-                "candidates_before": len(candidates),
-                "candidates_after": len(candidates),
+                "candidates_before": len(candidates_for_verification),
+                "candidates_after": len(candidates_for_verification),
                 "verified_candidates": [
                     dict(c, ai_verified=False, ai_confidence=None, ai_reason="")
-                    for c in candidates
+                    for c in candidates_for_verification
                 ],
                 "rejected_candidates": [],
                 "fallback_reason": f"verify_exception: {type(exc).__name__}: {str(exc)[:150]}",
@@ -291,11 +317,11 @@ def run_pipeline(
             "ai_verified": False,
             "ai_provider_used": None,
             "ai_confidence_threshold": min_confidence,
-            "candidates_before": len(candidates),
-            "candidates_after": len(candidates),
+            "candidates_before": len(candidates_for_verification),
+            "candidates_after": len(candidates_for_verification),
             "verified_candidates": [
                 dict(c, ai_verified=False, ai_confidence=None, ai_reason="")
-                for c in candidates
+                for c in candidates_for_verification
             ],
             "rejected_candidates": [],
             "fallback_reason": "no_router_provided",
@@ -328,7 +354,28 @@ def run_pipeline(
         _write_report(output_dir, report, started_ts)
         return report
 
-    # 5. Render
+    # 6. AI editing direction: advisory text overlay and visual placement.
+    director_started = time.perf_counter()
+    if router is not None:
+        director_result = direct_candidates(candidates_for_render, router)
+    else:
+        director_result = {
+            "status": "unavailable",
+            "directions": [],
+            "candidates": [dict(candidate) for candidate in candidates_for_render],
+            "execution_authorized": False,
+            "drive_write_authorized": False,
+        }
+    candidates_for_render = director_result["candidates"]
+    director_path = output_dir / "editing_directions.json"
+    director_path.write_text(
+        json.dumps(director_result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    report["files"]["editing_directions"] = str(director_path)
+    report["editing_directions_status"] = director_result["status"]
+    report["stage_timings_seconds"]["editing_direction"] = round(time.perf_counter() - director_started, 3)
+
+    # 7. Render
     render_started = time.perf_counter()
     clips_dir = output_dir / "clips"
     try:

@@ -56,6 +56,17 @@ class TestBuildPrompt(unittest.TestCase):
         self.assertIn('"results"', p)
         self.assertIn('"verified"', p)
         self.assertIn('"confidence"', p)
+    def test_includes_timestamped_visual_evidence_when_available(self):
+        candidate = mk_cand()
+        candidate["visual_context"] = [{
+            "timestamp_seconds": 12.5,
+            "description": "close-up panel motor",
+            "action": "kamera bergerak mendekat",
+        }]
+        prompt = V.build_prompt([candidate])
+        self.assertIn("visual_frame@12.5s", prompt)
+        self.assertIn("close-up panel motor", prompt)
+        self.assertIn("kamera bergerak mendekat", prompt)
 
 
 class TestParseResponse(unittest.TestCase):
