@@ -493,13 +493,13 @@ def load_ai_chat_history(path: Path = CHAT_HISTORY_PATH) -> list[dict[str, str]]
             continue
         content = item.get("content")
         if isinstance(content, str) and content.strip():
-            history.append({"role": item["role"], "content": content[:4000]})
+            history.append({"role": item["role"], "content": content[:16000]})
     return history[-24:]
 
 
 def save_ai_chat_history(history: list[dict[str, str]], path: Path = CHAT_HISTORY_PATH) -> None:
     safe = [
-        {"role": item["role"], "content": item["content"][:4000]}
+        {"role": item["role"], "content": item["content"][:16000]}
         for item in history[-24:]
         if isinstance(item, dict)
         and item.get("role") in {"user", "assistant"}
@@ -536,7 +536,7 @@ def format_ai_chat(history: list[dict[str, str]]) -> str:
 
 def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int = 240) -> str:
     bounded = history[-12:]
-    while bounded and len(json.dumps(bounded, ensure_ascii=False)) > 12000:
+    while bounded and len(json.dumps(bounded, ensure_ascii=False)) > 24000:
         bounded = bounded[1:]
     if not bounded:
         return "Pesan terlalu panjang atau kosong. Coba kirim instruksi yang lebih singkat."
@@ -612,7 +612,7 @@ def send_ai_producer_message(history: list[dict[str, str]], prompt: str) -> str:
     clean = prompt.strip()
     if not clean:
         return "Tulis pesan dulu sebelum mengirim."
-    history.append({"role": "user", "content": clean[:4000]})
+    history.append({"role": "user", "content": clean[:16000]})
     save_ai_chat_history(history)
     reply = request_ai_producer_reply(history)
     history.append({"role": "assistant", "content": reply})
@@ -762,7 +762,7 @@ def run_gui() -> None:
             if not prompt:
                 status.settext("Tulis pesan sebelum menekan KIRIM.")
                 return
-            history.append({"role": "user", "content": prompt[:4000]})
+            history.append({"role": "user", "content": prompt[:16000]})
             save_ai_chat_history(history)
             chat_view.settext(format_ai_chat(history))
             prompt_input.settext("")

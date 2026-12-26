@@ -12,6 +12,7 @@ from scripts.ai_producer_chat import (
     generate_reply,
     validate_conversation,
     write_result,
+    _extract_performance_command,
 )
 
 
@@ -50,7 +51,7 @@ class AIProducerChatTests(unittest.TestCase):
 
     def test_conversation_is_bounded(self):
         result = validate_conversation(json.dumps([{"role": "user", "content": "x" * 5000}]))
-        self.assertLessEqual(len(result[0]["content"]), 4000)
+        self.assertLessEqual(len(result[0]["content"]), 16000)
 
     def test_provider_order_includes_only_configured_free_providers(self):
         with patch.dict(os.environ, {
@@ -83,6 +84,63 @@ class AIProducerChatTests(unittest.TestCase):
             extract_reply('{"reply":"Kita mulai dari campaign otomotif."}'),
             "Kita mulai dari campaign otomotif.",
         )
+
+    def test_performance_command_is_validated_and_reduced_to_advisory_context(self):
+        rows = []
+        for index in range(5):
+            rows.append({
+                "clip_id": f"clip-{index}",
+                "platform": "tiktok",
+                "campaign_type": "affiliate_promotion",
+                "captured_at": "2026-12-27T00:00:00Z",
+                "views": 500,
+                "likes": 50,
+                "comments": 5,
+                "shares": 4,
+                "saves": 6,
+                "average_watch_seconds": 12,
+                "video_duration_seconds": 20,
+                "completion_rate": 0.35,
+                "creative_features": {"hook_type": "curiosity"},
+            })
+        conversation = [{"role": "user", "content": "/performance " + json.dumps({"clips": rows})}]
+        cleaned, context, error = _extract_performance_command(conversation)
+        self.assertIsNone(error)
+        self.assertEqual(cleaned[-1]["role"], "user")
+        self.assertEqual(context["groups"][0]["status"], "learning_signal_available")
+        self.assertTrue(context["advisory_only"])
+        self.assertFalse(context["harp_override_authorized"])
+        self.assertNotIn("clip-0", json.dumps(context))
+
+    def test_generate_reply_passes_only_compact_performance_context_to_router(self):
+        rows = []
+        for index in range(5):
+            rows.append({
+                "clip_id": f"private-clip-{index}",
+                "platform": "tiktok",
+                "campaign_type": "affiliate_promotion",
+                "captured_at": "2026-12-27T00:00:00Z",
+                "views": 500,
+                "likes": 50,
+                "comments": 5,
+                "shares": 4,
+                "saves": 6,
+                "creative_features": {"hook_type": "curiosity"},
+            })
+        fake = FakeRouter(ok_response("Coba variasikan hook curiosity.", 5))
+        raw = json.dumps([{"role": "user", "content": "/performance " + json.dumps({"clips": rows})}])
+        result = generate_reply(raw, router_factory=lambda: fake)
+        self.assertEqual(result["status"], "ok")
+        system_message = fake.messages[0]["content"]
+        self.assertIn("learning_signal_available", system_message)
+        self.assertIn("advisory only", system_message)
+        self.assertNotIn("private-clip-0", system_message)
+
+    def test_performance_command_rejects_invalid_metrics_without_calling_ai(self):
+        conversation = [{"role": "user", "content": "/performance {not-json}"}]
+        cleaned, context, error = _extract_performance_command(conversation)
+        self.assertIsNone(context)
+        self.assertIn("Data performa ditolak", error)
 
     def test_writes_response_artifact_as_json(self):
         with tempfile.TemporaryDirectory() as temp:
