@@ -76,7 +76,7 @@ class AIProducerChatTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["reply"], "Halo, kita mulai dari campaign.")
         self.assertEqual(fake.messages[0]["role"], "system")
-        self.assertIn("tidak memiliki akses langsung", fake.messages[0]["content"])
+        self.assertIn("belum memiliki akses langsung", fake.messages[0]["content"])
 
     def test_extracts_json_reply_from_gemini_style_response(self):
         self.assertEqual(
