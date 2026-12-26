@@ -1,6 +1,18 @@
-# AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
+## AI Producer Studio — Phase 2 complete (2026-12-26)
 
-> **Active operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive INPUT/OUTPUT remain the media store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare are not required. No phone-side video processing. Staging and production remain separated.
+- **PR #119 merged:** Editing Blueprint v1 schema and structured chat response.
+- **PR #121 merged:** Gemini Vision frame sampling, timestamped visual evidence fusion, AI editing director, and FFmpeg title-overlay integration.
+- **PR #122 merged:** real FFmpeg drawtext overlay smoke test using a synthetic fixture.
+- **Latest staging commit:** `c335b6d8d61a8d5bbe7fb6e3225ed7c191765208`.
+- **Visual analysis:** opt-in only inside the existing full-pipeline workflow with `AUTOCLIP_ENABLE_VISION=true`; at most six timestamped JPEG frames are sent to Gemini Vision. Missing key, quota, malformed output, or sampling failure returns unavailable without fabricating visual evidence.
+- **Editing direction:** AI Router produces bounded on-screen copy, fixed allowlisted placement, visual direction, and subtitle style for AI-verified candidates.
+- **Renderer:** FFmpeg can burn the validated title overlay using a temporary text file and fixed safe-area coordinates; existing subtitles and 720x1280 output are retained.
+- **Provider/cost:** existing Gemini key and free-provider Router only; no new secrets, paid provider, or Termux API key.
+- **Safety:** the full-pipeline workflow still requires `confirm_processing=true`; separate `confirm_drive_upload=true` remains unchanged. No workflow was manually dispatched during implementation. No real source was newly downloaded, rendered, or uploaded to Drive.
+- **CI:** PR #121 Pipeline Tests [run #51969721309](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51969721309) SUCCESS and Workflow Security [run #51969721294](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51969721294) SUCCESS. Post-merge Cloud Runner [#51969807471](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51969807471), Security Audit [#51969807470](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51969807470), and Pipeline Tests [#51969807475](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51969807475) SUCCESS. PR #122 synthetic real-FFmpeg overlay integration [#51969949953](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51969949953) SUCCESS.
+- **Remaining external validation:** live Gemini Vision/provider accuracy on a user-approved real source, plus on-device Termux UI refresh. This cannot be honestly marked complete using mocked CI; the assistant's GitHub connection has no workflow-dispatch action, and no real processing was authorized by this documentation/test request.
+- **Known boundary:** sampled frames are scene snapshots, not continuous tracking. Text placement is fixed safe-area positioning, not face/object tracking. Provider free-tier quotas/availability can change.
+
 
 ## AI Producer Studio — Phase 2 checkpoint (2026-12-26)
 
