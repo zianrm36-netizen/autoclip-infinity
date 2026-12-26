@@ -10,6 +10,12 @@
 - QC is read-only; it cannot change clip boundaries, re-render, retry, claim queue work, or authorize Drive writes. No new provider, key, paid service, billing, or secret.
 - CI is synthetic/mocked only. Live visual quality, provider quota, and Android Termux behavior are not validated; no real source processing, rendering, Drive upload, queue claim, or deployment was performed.
 
+## AI Producer Studio — Phase 4 complete
+
+- [PR #128](https://github.com/zianrm36-netizen/autoclip-infinity/pull/128) merged to staging. Adaptive Editing Director creates HARP-stage-specific Hook/Attention/Reveal/Payoff directions and a separate moment path.
+- Timed overlays are derived from HARP timestamps, bounded to 2.5 seconds, and rendered using safe placement allowlists and fixed subtitle presets.
+- PR Pipeline Tests and post-merge Pipeline Tests passed; real-source creative quality and Android UI validation remain pending.
+
 > **Active operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` remain the media store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare Worker/D1/Access are not required or part of the active operating path. Do not run video processing on the phone. Staging and production are strictly separated.
 
 ## AI Producer Studio — Phase 2 complete (2026-12-26)
