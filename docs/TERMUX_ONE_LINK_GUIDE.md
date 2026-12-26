@@ -55,3 +55,8 @@ Persetujuan pemrosesan video dan upload Drive tetap terpisah. Chat tidak menjala
 - Menghapus data Termux menghapus paket dan sesi login lokal; setelah reset, ulangi instalasi pertama.
 
 Repo: https://github.com/zianrm36-netizen/autoclip-infinity
+
+
+## Public trend research
+
+Send `/public-trends` as the newest AI Producer chat message to fetch public Google Trends Indonesia search-interest signals and receive official TikTok Creative Center research links. No TikTok scraping or account login is used. Search interest is not video performance.

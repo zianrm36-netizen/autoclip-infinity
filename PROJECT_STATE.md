@@ -1,3 +1,14 @@
+## AI Producer Studio — Phase 8 implementation (2026-12-27)
+
+- **Implementation branch:** `feat/phase-8-public-trend-intelligence`.
+- Adds `scripts/pipeline/public_trend_intelligence.py` and bounded RSS parsing for the public Google Trends Trending Now feed for Indonesia. Fetch is triggered only by the explicit `/public-trends` AI Producer chat command.
+- The reader uses the Python standard library, HTTPS, a fixed host allowlist, 8-second timeout, 1 MB response limit, XML entity/DOCTYPE rejection, bounded item counts, source provenance, timestamps, approximate traffic buckets, and safe HTTPS news references.
+- Official TikTok Creative Center and Top Ads pages are supplied as public research links only. They are not scraped and no undocumented/private endpoint is called.
+- AI receives compact public trend context and must distinguish search interest from video views, retention, conversions, and sales. News links are untrusted context; irrelevant trends must be ignored.
+- No new provider, secret, paid service, external dependency, platform login, scraping service, automatic polling, posting, scheduling, ad spend, render, queue claim, Drive write, deployment, or HARP override.
+- Synthetic RSS tests cover parser bounds, malformed/hostile XML, URL safety, provenance, host validation, chat integration, and fail-safe provider behavior.
+- **Live source uptime/content and provider response quality remain external checks.** The fetch occurs only when the user invokes `/public-trends`; no live request or production workflow has been dispatched during implementation.
+
 ## AI Producer Studio — Phase 7 implementation (2026-12-27)
 
 - **Merged:** [PR #131](https://github.com/zianrm36-netizen/autoclip-infinity/pull/131), commit `ce31772c9d98ec3ab0310b374776266f67e65a65`. Performance-aware AI Producer Chat connects Phase 6's deterministic metrics analyzer to the existing Termux chat workflow.
