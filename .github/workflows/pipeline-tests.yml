@@ -11,6 +11,10 @@ on:
       - "scripts/harp_v3/**"
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
+      - "scripts/ai_supervisor.py"
+      - "scripts/test_ai_supervisor.py"
+      - "scripts/ai_supervisor.py"
+      - "scripts/test_ai_supervisor.py"
       - "scripts/test_cloud_runner.py"
       - "scripts/source_preflight.py"
       - "scripts/test_source_preflight.py"
@@ -95,6 +99,9 @@ jobs:
 
       - name: Test pipeline, verifier, and renderer
         run: python -m unittest discover -s scripts/pipeline -t . -v
+
+      - name: Test AI Supervisor policy and advisory fallback
+        run: python -m unittest scripts.test_ai_supervisor -v
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
