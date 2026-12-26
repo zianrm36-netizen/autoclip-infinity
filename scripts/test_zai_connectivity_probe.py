@@ -57,6 +57,50 @@ class ZAIConnectivityProbeTests(unittest.TestCase):
         self.assertFalse(body["stream"])
         self.assertNotIn(secret, json.dumps(result))
 
+    def test_http_429_1113_is_classified_as_balance_not_rate_limit(self):
+        body = {"error": {"code": "1113", "message": "secret-bearing provider text"}}
+        error = HTTPError("https://api.z.ai/api/paas/v4/chat/completions", 429, "Too Many Requests", {}, io.BytesIO(json.dumps(body).encode()))
+        with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret"}, clear=True):
+            with patch("scripts.zai_connectivity_probe.urlopen", side_effect=error) as urlopen:
+                code, result = probe()
+        self.assertEqual(code, 1)
+        self.assertEqual(result["category"], "insufficient_balance_or_package")
+        self.assertEqual(result["provider_error_code"], "1113")
+        self.assertNotIn("secret-bearing", json.dumps(result))
+        self.assertNotIn("test-secret", json.dumps(result))
+        urlopen.assert_called_once()
+
+    def test_http_429_1302_is_classified_as_request_rate_limit(self):
+        body = {"error": {"code": 1302, "message": "rate limit reached"}}
+        error = HTTPError("https://api.z.ai/api/paas/v4/chat/completions", 429, "Too Many Requests", {}, io.BytesIO(json.dumps(body).encode()))
+        with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret"}, clear=True):
+            with patch("scripts.zai_connectivity_probe.urlopen", side_effect=error) as urlopen:
+                code, result = probe()
+        self.assertEqual(code, 1)
+        self.assertEqual(result["category"], "request_rate_limited")
+        self.assertEqual(result["provider_error_code"], "1302")
+        urlopen.assert_called_once()
+
+    def test_http_429_1315_identifies_wrong_key_product_type(self):
+        body = {"error": {"code": "1315", "message": "do not echo this"}}
+        error = HTTPError("https://api.z.ai/api/paas/v4/chat/completions", 429, "Too Many Requests", {}, io.BytesIO(json.dumps(body).encode()))
+        with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret"}, clear=True):
+            with patch("scripts.zai_connectivity_probe.urlopen", side_effect=error):
+                code, result = probe()
+        self.assertEqual(code, 1)
+        self.assertEqual(result["category"], "wrong_key_product_type")
+        self.assertNotIn("do not echo", json.dumps(result))
+
+    def test_unknown_http_429_remains_sanitized_and_does_not_retry(self):
+        error = HTTPError("https://api.z.ai/api/paas/v4/chat/completions", 429, "Too Many Requests", {}, io.BytesIO(b"private provider body"))
+        with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret"}, clear=True):
+            with patch("scripts.zai_connectivity_probe.urlopen", side_effect=error) as urlopen:
+                code, result = probe()
+        self.assertEqual(code, 1)
+        self.assertEqual(result["category"], "unclassified_http_429")
+        self.assertNotIn("private provider body", json.dumps(result))
+        urlopen.assert_called_once()
+
     def test_auth_error_is_sanitized_and_never_retries(self):
         error = HTTPError(
             "https://api.z.ai/api/paas/v4/chat/completions",
