@@ -10,7 +10,7 @@ VALID = {
     "campaign_type": "restoration_transformation",
     "confidence": 9,
     "evidence_basis": "both",
-    "evidence": ["panel motor dicat ulang", "hasil akhir terlihat"],
+    "evidence": ["Motor awalnya rusak", "motor sedang dicat"],
     "audience_promise": "Melihat perubahan motor dari awal hingga akhir",
     "primary_angle": "Transformasi visual sebelum dan sesudah",
     "hook_strategy": "Tampilkan hasil akhir lalu tarik ke kondisi awal",
@@ -48,6 +48,13 @@ class CampaignIntelligenceTests(unittest.TestCase):
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 parse_campaign_strategy(json.dumps(invalid))
 
+    def test_rejects_ungrounded_evidence(self):
+        with self.assertRaisesRegex(ValueError, "tidak ditemukan"):
+            parse_campaign_strategy(
+                json.dumps(VALID, ensure_ascii=False),
+                allowed_evidence=["Motor awalnya rusak", "Sekarang hasilnya kinclong"],
+            )
+
     def test_rejects_unbounded_or_missing_strategy_fields(self):
         invalid = dict(VALID, hook_strategy="x" * 121)
         with self.assertRaises(ValueError):
@@ -79,6 +86,11 @@ class CampaignIntelligenceTests(unittest.TestCase):
     def test_transcript_sampling_covers_full_source(self):
         router = Router()
         segments = [{"text": f"segmen-{index}"} for index in range(80)]
+        grounded = dict(VALID, evidence=["segmen-0", "segmen-79"])
+        class GroundedResponse:
+            ok = True
+            content = json.dumps(grounded, ensure_ascii=False)
+        router = Router(GroundedResponse())
         result = analyze_campaign(segments, [], [], router)
         self.assertEqual(result["status"], "success")
         prompt = router.calls[0][0]["content"]
