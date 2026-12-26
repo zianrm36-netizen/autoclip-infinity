@@ -678,13 +678,20 @@ def run_gui() -> None:
         root = tg.LinearLayout(activity)
         title = tg.TextView(activity, "AUTOCLIP INFINITY — AI PRODUCER", root)
         title.settextsize(22)
+        title.setlinearlayoutparams(0)
+        title.setheight(tg.View.WRAP_CONTENT)
         subtitle = tg.TextView(activity, f"AI Studio  |  {installation_info()}", root)
+        subtitle.setlinearlayoutparams(0)
+        subtitle.setheight(tg.View.WRAP_CONTENT)
 
         history = load_ai_chat_history()
-        chat_view = tg.TextView(activity, format_ai_chat(history), root, selectabletext=True)
-        chat_view.setlinearlayoutparams(1)
+        chat_scroll = tg.NestedScrollView(activity, root)
+        chat_scroll.setlinearlayoutparams(1)
+        chat_view = tg.TextView(activity, format_ai_chat(history), chat_scroll, selectabletext=True)
 
         input_row = tg.LinearLayout(activity, root, False)
+        input_row.setlinearlayoutparams(0)
+        input_row.setheight(tg.View.WRAP_CONTENT)
         prompt_input = tg.EditText(activity, "", input_row)
         prompt_input.setlinearlayoutparams(4)
         send_button = tg.Button(activity, "KIRIM", input_row)
@@ -695,14 +702,22 @@ def run_gui() -> None:
             root,
             selectabletext=True,
         )
+        status.setlinearlayoutparams(0)
+        status.setheight(tg.View.WRAP_CONTENT)
         loading = tg.TextView(activity, "", root)
+        loading.setlinearlayoutparams(0)
+        loading.setheight(tg.View.WRAP_CONTENT)
 
         nav_rows = []
+        nav_layouts = []
         for labels in (
             ("PROJECT", "DRIVE ↻", "STATUS"),
             ("ACTIONS", "AUDIT RENDER", "RENDER"),
         ):
             row = tg.LinearLayout(activity, root, False)
+            row.setlinearlayoutparams(0)
+            row.setheight(tg.View.WRAP_CONTENT)
+            nav_layouts.append(row)
             for label in labels:
                 button = tg.Button(activity, label, row)
                 nav_rows.append((button, label))
@@ -738,6 +753,9 @@ def run_gui() -> None:
             threading.Thread(target=worker, daemon=True).start()
 
         def send_current_prompt() -> None:
+            if action_lock.locked():
+                status.settext("Masih ada permintaan yang berjalan. Tunggu sampai selesai.")
+                return
             prompt = prompt_input.gettext().strip()
             if not prompt:
                 status.settext("Tulis pesan sebelum menekan KIRIM.")
