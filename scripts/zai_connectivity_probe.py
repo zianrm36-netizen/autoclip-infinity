@@ -49,7 +49,8 @@ ERRORS = {
 def _write_result(path: str, result: dict) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "
+", encoding="utf-8")
 
 
 def _safe_provider_error(body: bytes, status_code: int, model: str, latency_ms: int) -> dict:
@@ -100,7 +101,13 @@ def probe() -> tuple[int, dict]:
 
     model = os.environ.get("ZAI_MODEL", DEFAULT_MODEL).strip() or DEFAULT_MODEL
     if model not in ZAI_TEXT_MODELS:
-        return 2, {\n            "status": "not_configured",\n            "provider": "zai",\n            "category": "model_not_in_free_allowlist",\n            "message": "Connectivity probe only permits the approved free Z.AI text models.",\n        }\n    payload = {
+        return 2, {
+            "status": "not_configured",
+            "provider": "zai",
+            "category": "model_not_in_free_allowlist",
+            "message": "Connectivity probe only permits the approved free Z.AI text models.",
+        }
+    payload = {
         "model": model,
         "messages": [{"role": "user", "content": "Reply with exactly: ZAI_OK"}],
         "max_tokens": 12,
