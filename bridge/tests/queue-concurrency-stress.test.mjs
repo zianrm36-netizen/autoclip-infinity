@@ -167,7 +167,7 @@ test("stress: simultaneous transient failures requeue independently without dupl
 
   const events = sqlite.prepare(
     "SELECT event, COUNT(*) AS total FROM task_recovery_logs GROUP BY event"
-  ).all();
+  ).all().map((row) => ({ event: row.event, total: row.total }));
   assert.deepEqual(events, [{ event: "retry_scheduled", total: 32 }]);
 
   const duplicateReports = await Promise.all(claims.map((task) =>
