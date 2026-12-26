@@ -1,8 +1,8 @@
 """Bounded vision analysis for sampled video frames (Z.AI Flash or Gemini).
 
 This module never renders, uploads, or changes source media. It samples a small
-number of frames, sends them to the configured Gemini API, and returns evidence
-with source timestamps. Failure is explicitly reported as unavailable.
+number of frames, sends them to the configured vision provider, and returns
+source-timestamped evidence. Failure is explicitly reported as unavailable.
 """
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ def _parse_model_json(text: str, timestamps: list[float]) -> list[dict[str, Any]
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as exc:
-        raise VisualAnalysisError("respons Gemini bukan JSON valid") from exc
+        raise VisualAnalysisError("respons vision provider bukan JSON valid") from exc
     scenes = payload.get("scenes") if isinstance(payload, dict) else None
     if not isinstance(scenes, list) or len(scenes) != len(timestamps):
         raise VisualAnalysisError("jumlah scene tidak sesuai jumlah frame")
@@ -118,7 +118,7 @@ def analyze_video(
     runner=subprocess.run,
     post=requests.post,
 ) -> dict[str, Any]:
-    """Sample and analyze frames with Gemini; return a safe unavailable result on failure."""
+    """Sample and analyze frames with Z.AI or Gemini; fail safely when unavailable."""
     video_path = Path(video_path)
     # Prefer the approved free Z.AI vision model when its key is configured.
     # Explicit api_key remains a backwards-compatible Gemini test/override path.
