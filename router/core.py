@@ -1,4 +1,4 @@
-"""AIClipRouter — failover orchestrator (from docs/FAILOVER_DESIGN.md)."""
+"""AIClipRouter — bounded provider failover orchestrator."""
 from __future__ import annotations
 
 import random
@@ -7,6 +7,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from scripts.provider_intelligence import (
+    MAX_PROVIDER_ATTEMPTS,
+    build_provider_plan,
+    classify_provider_outcome,
+)
 from .adapters.base import AdapterResponse, ProviderAdapter
 from .config import RouterConfig
 from .errors import AllProvidersExhausted, RouterFatal
@@ -30,36 +35,27 @@ def backoff_s(attempt: int, retry_after_s: float | None = None) -> float:
 
 
 def classify_response(resp: AdapterResponse) -> str:
-    """Map AdapterResponse to action per docs/FAILOVER_DESIGN.md."""
+    """Map AdapterResponse to action per router retry policy."""
     if resp.ok:
         return "OK"
     status = resp.http_status
-
     if status is None:
         return "RETRY_BACKOFF"
-
     if status == 429:
         if resp.retry_after_s is not None and resp.retry_after_s <= MAX_RETRY_AFTER_S:
             return "RETRY_BACKOFF"
         return "SWITCH_NOW"
-
     if status in (401, 402, 403):
         return "DISABLE_PROVIDER"
-
-    if status == 404:
+    if status == 404 or 500 <= status < 600:
         return "SWITCH_NOW"
-
-    if 500 <= status < 600:
-        return "SWITCH_NOW"
-
     if 400 <= status < 500:
         return "FATAL"
-
     return "SWITCH_NOW"
 
 
 class AIClipRouter:
-    """Failover orchestrator across provider adapters."""
+    """Failover orchestrator with a global, hard-capped provider-call budget."""
 
     def __init__(
         self,
@@ -73,24 +69,18 @@ class AIClipRouter:
         if self.config.log_file:
             set_log_file(self.config.log_file)
         self.state_path = Path(state_path) if state_path is not None else None
-
         if states is not None:
             self.states: dict[str, ProviderState] = states
         elif self.state_path is not None:
             loaded = load_state(self.state_path)
-            self.states = {
-                name: loaded.get(name, ProviderState(name=name))
-                for name in adapters
-            }
+            self.states = {name: loaded.get(name, ProviderState(name=name)) for name in adapters}
         else:
             self.states = {name: ProviderState(name=name) for name in adapters}
-
         for name in self.config.order:
             if name not in adapters:
                 raise RouterFatal(f"config order references unknown adapter: {name}")
 
     def _persist(self) -> None:
-        """Save states to disk if state_path configured. No-op otherwise."""
         if self.state_path is not None:
             try:
                 save_state(self.state_path, self.states)
@@ -112,8 +102,6 @@ class AIClipRouter:
         return healthy + degraded
 
     def maybe_daily_reset(self, today: str | None = None) -> int:
-        """Reset quota for all states if UTC day changed.
-        Returns count of states that had a real day-change reset."""
         if today is None:
             today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         reset_count = 0
@@ -143,126 +131,122 @@ class AIClipRouter:
         messages: list[dict[str, Any]],
         model_hint: str | None = None,
     ) -> AdapterResponse:
-        candidates = self._sorted_candidates()
-        if not candidates:
+        available = self._sorted_candidates()
+        if not available:
             raise AllProvidersExhausted(["no available providers (all disabled/open)"])
 
+        # Phase 25 provider intelligence now governs runtime ordering and applies
+        # one global attempt budget across all providers, not per-provider budgets.
+        plan = build_provider_plan(
+            configured=available,
+            order=available,
+            max_attempts=MAX_PROVIDER_ATTEMPTS,
+        )
+        candidates = plan["next_candidates"]
+        remaining_calls = plan["attempt_budget"]
+        log_event(
+            "provider_plan",
+            candidates=candidates,
+            attempt_budget=remaining_calls,
+            provider_calls_executed=0,
+        )
+
         failures: list[str] = []
+        calls_executed = 0
         for name in candidates:
+            if remaining_calls <= 0:
+                break
             st = self.states[name]
             adapter = self.adapters[name]
-            for attempt in range(self.config.max_retries + 1):
-                if not st.is_available():
+            provider_attempt_limit = min(self.config.max_retries + 1, remaining_calls)
+            for attempt in range(provider_attempt_limit):
+                if remaining_calls <= 0 or not st.is_available():
                     break
                 started_ms = now_ms()
                 log_event("call_start", provider=name, attempt=attempt, model=model_hint)
                 try:
-                    resp = adapter.call(
-                        messages,
-                        model=model_hint,
-                        timeout_s=self.config.timeout_s,
-                    )
+                    resp = adapter.call(messages, model=model_hint, timeout_s=self.config.timeout_s)
                 except Exception as exc:
                     resp = AdapterResponse(
                         ok=False,
                         http_status=None,
-                        reason=f"adapter_exception: {type(exc).__name__}: {exc}",
+                        reason=f"adapter_exception: {type(exc).__name__}",
                         latency_ms=now_ms() - started_ms,
                     )
+                remaining_calls -= 1
+                calls_executed += 1
                 elapsed_ms = resp.latency_ms or (now_ms() - started_ms)
                 action = classify_response(resp)
-
+                outcome = classify_provider_outcome(
+                    resp.http_status,
+                    timed_out=(resp.reason == "timeout"),
+                )
                 if action == "OK":
                     st.on_success()
                     log_event(
-                        "call_ok",
-                        provider=name,
-                        attempt=attempt,
-                        http_status=resp.http_status,
-                        latency_ms=elapsed_ms,
-                        action="OK",
-                        provider_status_after=st.status.value,
+                        "call_ok", provider=name, attempt=attempt,
+                        http_status=resp.http_status, latency_ms=elapsed_ms,
+                        action="OK", provider_status_after=st.status.value,
+                        provider_calls_executed=calls_executed,
                     )
                     return resp
 
                 failures.append(f"{name}: {resp.reason or ('http ' + str(resp.http_status))}")
-
                 if action == "RETRY_BACKOFF":
                     wait = backoff_s(attempt, resp.retry_after_s)
                     log_event(
-                        "call_fail",
-                        provider=name,
-                        attempt=attempt,
-                        http_status=resp.http_status,
-                        latency_ms=elapsed_ms,
-                        action=action,
-                        reason=resp.reason,
-                        retry_after_s=resp.retry_after_s,
+                        "call_fail", provider=name, attempt=attempt,
+                        http_status=resp.http_status, latency_ms=elapsed_ms,
+                        action=action, outcome_category=outcome["category"],
+                        reason=resp.reason, retry_after_s=resp.retry_after_s,
                         error_summary=(resp.reason or "")[:200],
                         provider_status_after=st.status.value,
+                        remaining_provider_calls=remaining_calls,
                     )
-                    if attempt < self.config.max_retries:
+                    if attempt + 1 < provider_attempt_limit and remaining_calls > 0:
                         log_event("backoff", provider=name, attempt=attempt, wait_s=wait)
                         time.sleep(wait)
                         continue
                     st.on_failure(resp.reason or "retries_exhausted")
-                    log_event(
-                        "switch",
-                        provider=name,
-                        reason="retries_exhausted",
-                        provider_status_after=st.status.value,
-                    )
+                    log_event("switch", provider=name, reason="retries_exhausted",
+                              provider_status_after=st.status.value)
                     break
 
                 if action == "SWITCH_NOW":
                     if resp.http_status == 429:
-                        cooldown = (
-                            resp.retry_after_s
-                            if resp.retry_after_s is not None
-                            else OPEN_COOLDOWN_QUOTA_S
-                        )
+                        cooldown = resp.retry_after_s if resp.retry_after_s is not None else OPEN_COOLDOWN_QUOTA_S
                         st.mark_open(cooldown, resp.reason or "quota")
                         st.record_quota_hit()
                     else:
                         st.on_failure(resp.reason or "server_error")
                     log_event(
-                        "switch",
-                        provider=name,
-                        attempt=attempt,
-                        http_status=resp.http_status,
-                        latency_ms=elapsed_ms,
-                        action=action,
-                        reason=resp.reason,
-                        provider_status_after=st.status.value,
+                        "switch", provider=name, attempt=attempt,
+                        http_status=resp.http_status, latency_ms=elapsed_ms,
+                        action=action, outcome_category=outcome["category"],
+                        reason=resp.reason, provider_status_after=st.status.value,
                     )
                     break
 
                 if action == "DISABLE_PROVIDER":
                     st.disable(resp.reason or "auth_error")
                     log_event(
-                        "disable",
-                        provider=name,
-                        attempt=attempt,
-                        http_status=resp.http_status,
-                        latency_ms=elapsed_ms,
-                        action=action,
-                        reason=resp.reason,
+                        "disable", provider=name, attempt=attempt,
+                        http_status=resp.http_status, latency_ms=elapsed_ms,
+                        action=action, outcome_category=outcome["category"],
                         provider_status_after=st.status.value,
                     )
                     break
 
                 if action == "FATAL":
                     log_event(
-                        "fatal",
-                        provider=name,
-                        attempt=attempt,
-                        http_status=resp.http_status,
-                        latency_ms=elapsed_ms,
-                        action=action,
-                        reason=resp.reason,
+                        "fatal", provider=name, attempt=attempt,
+                        http_status=resp.http_status, latency_ms=elapsed_ms,
+                        action=action, outcome_category=outcome["category"],
                     )
-                    raise RouterFatal(f"{name}: {resp.reason} (http={resp.http_status})")
+                    raise RouterFatal(f"{name}: request rejected (http={resp.http_status})")
 
+        log_event("provider_plan_exhausted", provider_calls_executed=calls_executed,
+                  attempt_budget=plan["attempt_budget"])
         raise AllProvidersExhausted(failures)
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
