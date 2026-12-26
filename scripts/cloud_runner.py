@@ -1247,7 +1247,7 @@ def write_supervisor_failure_report(task: dict, exc: Exception) -> dict:
     reports_dir.mkdir(parents=True, exist_ok=True)
     report_path = reports_dir / "supervisor_report.json"
     report_path.write_text(
-        json.dumps(decision, ensure_ascii=False, indent=2) + "\\n",
+        json.dumps(decision, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
     print(
