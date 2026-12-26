@@ -153,7 +153,7 @@ class StructuredHarpTests(unittest.TestCase):
             {"index": 3, "start": 10.0, "end": 20.0,
              "text": "Semua orang masih melihat kejadian itu."},
             {"index": 4, "start": 26.0, "end": 29.0,
-             "text": "Kita masih tertawa sampai sekarang."},
+             "text": "Kita masih ingat kejadian itu."},
         ]
         candidates = analyze_structured_candidates(segments, score_segment)
         moments = [item for item in candidates if item["tipe"] == "moment"]
