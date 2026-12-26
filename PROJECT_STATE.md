@@ -1,12 +1,21 @@
+## AI Producer Studio — Phase 9 final integration hardening (in progress)
+
+- Final synthetic end-to-end integration test now passes the persisted full-pipeline report into the actual Drive upload eligibility validator after real FFmpeg rendering and Adaptive QC.
+- The test asserts a completed, AI-verified, QC-passed output is eligible, and downgrading QC to review is rejected. No Google Drive upload is performed.
+- Release integration guide: [docs/AI_PRODUCER_STUDIO_RELEASE_1_0.md](docs/AI_PRODUCER_STUDIO_RELEASE_1_0.md).
+- Remaining Phase 9 work: run CI, fix any integration failures, finalize release documentation and verify staging merge.
+- External checks remain separate: live public RSS/provider round-trip, Android UI, real-source Gemini Vision/QC, and separately approved Drive OUTPUT publication. Production readiness is not claimed.
+
 ## AI Producer Studio — Phase 8 implementation (2026-12-27)
 
-- **Implementation branch:** `feat/phase-8-public-trend-intelligence`.
+- **Merged:** [PR #134](https://github.com/zianrm36-netizen/autoclip-infinity/pull/134), commit `c54371b08f5a9e9440dee2e42c5fd52ba48ffe28`; staging branch verified identical to the merge commit.
 - Adds `scripts/pipeline/public_trend_intelligence.py` and bounded RSS parsing for the public Google Trends Trending Now feed for Indonesia. Fetch is triggered only by the explicit `/public-trends` AI Producer chat command.
 - The reader uses the Python standard library, HTTPS, a fixed host allowlist, 8-second timeout, 1 MB response limit, XML entity/DOCTYPE rejection, bounded item counts, source provenance, timestamps, approximate traffic buckets, and safe HTTPS news references.
 - Official TikTok Creative Center and Top Ads pages are supplied as public research links only. They are not scraped and no undocumented/private endpoint is called.
 - AI receives compact public trend context and must distinguish search interest from video views, retention, conversions, and sales. News links are untrusted context; irrelevant trends must be ignored.
 - No new provider, secret, paid service, external dependency, platform login, scraping service, automatic polling, posting, scheduling, ad spend, render, queue claim, Drive write, deployment, or HARP override.
 - Synthetic RSS tests cover parser bounds, malformed/hostile XML, URL safety, provenance, host validation, chat integration, and fail-safe provider behavior.
+- **PR CI:** Workspace Hub and AI Studio Tests [run #51995341960](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51995341960) SUCCESS; AUTOCLIP Pipeline Tests [run #51995341968](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51995341968) SUCCESS.
 - **Live source uptime/content and provider response quality remain external checks.** The fetch occurs only when the user invokes `/public-trends`; no live request or production workflow has been dispatched during implementation.
 
 ## AI Producer Studio — Phase 7 implementation (2026-12-27)
