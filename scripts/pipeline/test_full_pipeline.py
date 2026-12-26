@@ -300,7 +300,16 @@ class TestRunPipelineFlow(unittest.TestCase):
             directed_candidates = [
                 dict(verified["verified_candidates"][0],
                      on_screen_text="RESTORASI TOTAL",
-                     text_placement="upper_third")
+                     text_placement="upper_third",
+                     subtitle_style="bold",
+                     overlay_events=[{
+                         "stage": "hook",
+                         "start_seconds": verified["verified_candidates"][0]["start_seconds"],
+                         "end_seconds": verified["verified_candidates"][0]["start_seconds"] + 2.5,
+                         "on_screen_text": "RESTORASI TOTAL",
+                         "text_placement": "upper_third",
+                         "visual_direction": "Sorot bodi motor",
+                     }])
             ]
             director_result = {
                 "status": "success", "directions": [{"index": 0}],
@@ -339,6 +348,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             )
             self.assertEqual(render.call_args.args[1][0]["on_screen_text"], "RESTORASI TOTAL")
             self.assertEqual(render.call_args.args[1][0]["text_placement"], "upper_third")
+            self.assertEqual(render.call_args.args[1][0]["subtitle_style"], "bold")
+            self.assertEqual(render.call_args.args[1][0]["overlay_events"][0]["stage"], "hook")
             vision.assert_called_once()
             director.assert_called_once()
             campaign.assert_called_once()
