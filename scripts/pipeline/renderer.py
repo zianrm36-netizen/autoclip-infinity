@@ -78,15 +78,39 @@ def _escape_filter_path(path: Path) -> str:
                  .replace("]", "\\]"))
 
 
-def build_video_filter(video_filter: str, subtitle_path: Path | None = None) -> str:
-    """Compose the video filter and optional readable, burned-in subtitles."""
-    if subtitle_path is None:
-        return video_filter
-    escaped = _escape_filter_path(subtitle_path)
-    return (
-        f"{video_filter},subtitles=filename='{escaped}':"
-        f"force_style='{SUBTITLE_STYLE}'"
-    )
+def build_video_filter(
+    video_filter: str,
+    subtitle_path: Path | None = None,
+    overlay_text_path: Path | None = None,
+    text_placement: str = "lower_third",
+) -> str:
+    """Compose base video, subtitles, and optional safely file-backed title overlay."""
+    filters = [video_filter]
+    if subtitle_path is not None:
+        escaped = _escape_filter_path(subtitle_path)
+        filters.append(
+            f"subtitles=filename='{escaped}':force_style='{SUBTITLE_STYLE}'"
+        )
+    if overlay_text_path is not None:
+        if text_placement not in {
+            "top", "upper_third", "center", "lower_third", "bottom", "dynamic_safe_area"
+        }:
+            raise ValueError("unsupported text placement")
+        y_positions = {
+            "top": "80",
+            "upper_third": "h*0.22",
+            "center": "(h-text_h)/2",
+            "lower_third": "h*0.62",
+            "bottom": "h-text_h-150",
+            "dynamic_safe_area": "h*0.18",
+        }
+        escaped = _escape_filter_path(overlay_text_path)
+        filters.append(
+            f"drawtext=textfile='{escaped}':fontcolor=white:fontsize=44:"
+            f"borderw=3:bordercolor=black:box=1:boxcolor=black@0.45:"
+            f"boxborderw=14:x=(w-text_w)/2:y={y_positions[text_placement]}"
+        )
+    return ",".join(filters)
 
 
 def select_clips(
@@ -143,6 +167,8 @@ def build_ffmpeg_command(
     output_path: Path,
     video_filter: str = DEFAULT_VIDEO_FILTER,
     subtitle_path: Path | None = None,
+    overlay_text_path: Path | None = None,
+    text_placement: str = "lower_third",
 ) -> list[str]:
     """Construct ffmpeg command for one clip."""
     duration = max(0.1, end - start)
@@ -151,7 +177,7 @@ def build_ffmpeg_command(
         "-ss", f"{start:.3f}",
         "-i", str(video_path),
         "-t", f"{duration:.3f}",
-        "-vf", build_video_filter(video_filter, subtitle_path),
+        "-vf", build_video_filter(video_filter, subtitle_path, overlay_text_path, text_placement),
         "-c:v", "libx264",
         "-preset", "veryfast",
         "-crf", "24",
@@ -169,6 +195,8 @@ def render_clip(
     output_path: Path,
     video_filter: str = DEFAULT_VIDEO_FILTER,
     subtitle_path: Path | None = None,
+    overlay_text_path: Path | None = None,
+    text_placement: str = "lower_third",
 ) -> tuple[bool, str]:
     """Render to a temporary sibling and atomically publish without overwriting."""
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -181,7 +209,8 @@ def render_clip(
         temporary_path = Path(temporary.name)
     temporary_path.unlink()
     cmd = build_ffmpeg_command(
-        video_path, start, end, temporary_path, video_filter, subtitle_path
+        video_path, start, end, temporary_path, video_filter, subtitle_path,
+        overlay_text_path, text_placement
     )
     try:
         try:
@@ -268,6 +297,9 @@ def render_all(
         filename = f"{cat}_{idx:02d}_{int(start)}s.mp4"
         out_path = output_dir / filename
         subtitle_path = None
+        overlay_text_path = None
+        placement = c.get("text_placement", "lower_third")
+        overlay_text = c.get("on_screen_text")
         try:
             if subtitle_segments:
                 with tempfile.NamedTemporaryFile(
@@ -278,12 +310,26 @@ def render_all(
                 if not write_clip_srt(subtitle_segments, start, end, subtitle_path):
                     subtitle_path.unlink(missing_ok=True)
                     subtitle_path = None
+            if isinstance(overlay_text, str) and overlay_text.strip():
+                safe_text = " ".join(overlay_text.split())[:90]
+                if safe_text and placement in {
+                    "top", "upper_third", "center", "lower_third", "bottom", "dynamic_safe_area"
+                }:
+                    with tempfile.NamedTemporaryFile(
+                        mode="w", suffix=".txt", prefix=f".{idx:02d}_overlay_",
+                        dir=output_dir, encoding="utf-8", delete=False,
+                    ) as temp_text:
+                        temp_text.write(safe_text)
+                        overlay_text_path = Path(temp_text.name)
             ok, err = render_clip(
-                video_path, start, end, out_path, video_filter, subtitle_path
+                video_path, start, end, out_path, video_filter, subtitle_path,
+                overlay_text_path, placement,
             )
         finally:
             if subtitle_path is not None:
                 subtitle_path.unlink(missing_ok=True)
+            if overlay_text_path is not None:
+                overlay_text_path.unlink(missing_ok=True)
         results.append({
             "index": idx,
             "category": cat,
