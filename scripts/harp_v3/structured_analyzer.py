@@ -41,8 +41,8 @@ _REVEAL_BOOST = re.compile(
 _PAYOFF_BOOST = re.compile(
     r"\b(kesimpulannya|menurut gue|menurut saya|hasil akhirnya|"
     r"akhirnya selesai|sudah selesai|sudah jadi|saya rekomendasikan|"
-    r"gue rekomendasikan|paling worth it|hasilnya keren|"
-    r"hasilnya gokil|di luar ekspektasi)\b",
+    r"gue rekomendasikan|paling worth it|worth to buy|overall keren|"
+    r"hasilnya keren|hasilnya gokil|di luar ekspektasi)\b",
     re.IGNORECASE,
 )
 _EMOTION = re.compile(
