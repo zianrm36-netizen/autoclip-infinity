@@ -27,6 +27,7 @@ from story_analyzer import (  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
 from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
+from editing_director import direct_candidates  # noqa: E402
 
 ANALYZER_VERSION = "3.5"
 DEFAULT_JOB_ID = "PIPELINE-001"
@@ -353,7 +354,28 @@ def run_pipeline(
         _write_report(output_dir, report, started_ts)
         return report
 
-    # 5. Render
+    # 6. AI editing direction: advisory text overlay and visual placement.
+    director_started = time.perf_counter()
+    if router is not None:
+        director_result = direct_candidates(candidates_for_render, router)
+    else:
+        director_result = {
+            "status": "unavailable",
+            "directions": [],
+            "candidates": [dict(candidate) for candidate in candidates_for_render],
+            "execution_authorized": False,
+            "drive_write_authorized": False,
+        }
+    candidates_for_render = director_result["candidates"]
+    director_path = output_dir / "editing_directions.json"
+    director_path.write_text(
+        json.dumps(director_result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    report["files"]["editing_directions"] = str(director_path)
+    report["editing_directions_status"] = director_result["status"]
+    report["stage_timings_seconds"]["editing_direction"] = round(time.perf_counter() - director_started, 3)
+
+    # 7. Render
     render_started = time.perf_counter()
     clips_dir = output_dir / "clips"
     try:
