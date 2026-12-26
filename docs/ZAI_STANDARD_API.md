@@ -41,4 +41,4 @@ Important examples:
 - `1315`: key is restricted to enterprise Coding Plan scenarios; verify that the key product matches the API endpoint.
 - `1313`: Fair Usage Policy restriction; contact provider support rather than rotating keys.
 
-The manual connectivity workflow intentionally makes one request only and never retries. It cannot repair account balance, subscription entitlement, or provider-side restrictions. Consult the [official Z.AI error-code reference](https://docs.z.ai/api-reference/api-code), [API introduction](https://docs.z.ai/api-reference/introduction), and [model documentation](https://docs.z.ai/guides/overview/latest-model) before changing billing or key configuration.
+The manual connectivity workflow intentionally makes one request only and never retries. It cannot repair account balance, subscription entitlement, or provider-side restrictions. Consult the [official Z.AI error-code reference](https://docs.z.ai/api-reference/api-code), [API introduction](https://docs.z.ai/api-reference/introduction), and [quick start](https://docs.z.ai/guides/overview/quick-start) before changing billing or key configuration.
