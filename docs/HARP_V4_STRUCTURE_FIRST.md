@@ -19,7 +19,7 @@ Each stage receives an independent 0–10 score. The combined score is:
 
 `hook × 0.35 + payoff × 0.30 + reveal × 0.20 + attention × 0.15`
 
-A hook/payoff loop adds 0.5, capped at 10. Hook below 6 or payoff below 6 always rejects a normal HARP candidate regardless of combined score.
+A hook/payoff loop adds 0.5, capped at 10; the current loop detector uses meaningful-token overlap as a deterministic proxy. Hook below 6 or payoff below 6 always rejects a normal HARP candidate regardless of combined score.
 
 ## Standalone moments
 
