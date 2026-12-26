@@ -127,8 +127,8 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
 • Kontrak workflow tidak lengkap: staging-only guard.
 • Inventaris Drive belum tersedia."""
         summary = format_render_audit_summary(report)
-        self.assertIn("Lolos: 2 pemeriksaan", summary)
-        self.assertIn("Perlu perhatian: 2 pemeriksaan", summary)
+        self.assertIn("Pemeriksaan yang lolos: 2", summary)
+        self.assertIn("Pemeriksaan yang gagal: 2", summary)
         self.assertIn("STATUS: BELUM SIAP", summary)
         self.assertIn("PENGHAMBAT UTAMA:", summary)
         self.assertIn("Inventaris Drive belum tersedia.", summary)
@@ -204,7 +204,8 @@ jobs:
         self.assertIn("Menjalankan pemeriksaan Drive dan menunggu hasil...", panel)
     def test_autoclip_gui_uses_six_nonredundant_controls(self):
         panel = (Path(__file__).parent / 'projects' / 'autoclip' / 'main.py').read_text(encoding='utf-8')
-        self.assertIn('for label in (\"PROJECT\", \"DRIVE ↻\", \"STATUS\", \"ACTIONS\", \"AUDIT RENDER\", \"RENDER\"):', panel)
+        self.assertIn('("PROJECT", "DRIVE ↻", "STATUS")', panel)
+        self.assertIn('("ACTIONS", "AUDIT RENDER", "RENDER")', panel)
         self.assertNotIn('(\"KODE\", \"LOGIN\"', panel)
         self.assertNotIn('elif selected == \"INPUT\":', panel)
         self.assertNotIn('elif selected == \"HASIL\":', panel)
