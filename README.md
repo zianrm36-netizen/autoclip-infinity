@@ -3,7 +3,7 @@
 Automated video clipping pipeline — cloud-operated, free-AI only. Termux is optional remote-terminal tooling, not a video-processing runtime.
 
 **Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
-**Operating architecture (2026-12-26):** GitHub Codespaces is the project control/development gateway; GitHub Actions is the cloud execution engine for video processing; Google Drive remains the INPUT/OUTPUT store. Termux is optional SSH remote control only. Video processing does not run on the phone or inside Codespaces.
+**Operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive remains the INPUT/OUTPUT store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare are not required or part of the active operating path. Video processing runs only on cloud runners.
 **Latest staging commit:** `d18f94d83cadec64ab1b72f601e787e1c214f9f9` (PR [#77](https://github.com/zianrm36-netizen/autoclip-infinity/pull/77), merged by squash). Post-merge Pipeline Tests [run #51823269373](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51823269373) and Workflow Quality/Security [run #51823269367](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51823269367) passed on the exact merge commit. PR #77 adds HARP false-positive regression coverage, clearer AI-verification semantics, and source provenance metadata.
 **Drive readiness:** OAuth configuration is generated and the dedicated Drive root is verified, but the latest read-only inventory failed because rclone could not find a usable refresh token. Drive inventory and end-to-end processing remain unverified; no upload or production deployment was performed.
 **Deferred architecture:** the web dashboard and Cloudflare Worker/D1/Access path are not part of the active operating model. Existing draft PRs remain parked unless separately re-scoped and approved.
@@ -17,7 +17,7 @@ Historical test counts and earlier staging-only CI results are not proof of read
 
 ## What It Does
 
-Use GitHub Codespaces as the control/development gateway for repository work. GitHub Actions runs the actual video pipeline on cloud runners; Codespaces is not the video-processing runtime. Source media stays in the dedicated Google Drive `INPUT` folder, and approved outputs go to `OUTPUT`. Termux is an optional SSH remote into an existing Codespace, not a processing engine.
+Use the Termux `workspace` launcher as an optional mobile control surface, or open GitHub directly. GitHub Actions runs the actual video pipeline on cloud runners; Termux is not the video-processing runtime. Source media stays in the dedicated Google Drive `INPUT` folder, and separately approved outputs go to `OUTPUT`. Codespaces and Cloudflare are not required.
 
 Pipeline stages (all in cloud):
 1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
@@ -35,7 +35,7 @@ Pipeline stages (all in cloud):
 5. Enable `confirm_drive_upload` only if you also approve writing the generated output to `AUTOCLIP_INFINITY/OUTPUT/{job_id}/`.
 6. Start the workflow and follow its run logs. Results are also preserved as a GitHub Actions artifact.
 
-The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the exact source exists, refuses an existing output job directory, and checks available Drive space before upload. A Codespace may be used to manage/develop the repository, but the workflow itself executes on GitHub Actions runners.
+The separate approvals are intentional: processing and writing to Drive are distinct actions. The workflow checks that the exact source exists, refuses an existing output job directory, and checks available Drive space before upload. The workflow itself executes on GitHub Actions runners.
 
 ### Optional Termux remote terminal
 
