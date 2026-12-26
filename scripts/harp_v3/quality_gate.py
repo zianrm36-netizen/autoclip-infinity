@@ -47,9 +47,9 @@ def validate_candidates(
 ) -> tuple[list[dict], list[dict]]:
     """Return accepted and rejected candidates without mutating the input.
 
-    Different HARP categories may overlap because one moment can provide
-    multiple story signals. Near-duplicates are suppressed within a category,
-    retaining the strongest scored candidate.
+    Only candidates carrying an explicit structured HARP v4 decision can pass.
+    Overlapping HARP clips share the compatibility category HOOK, so near-
+    duplicate clip windows are suppressed while the strongest HARP score wins.
     """
     if not _number(source_duration) or source_duration <= 0:
         raise ValueError("source_duration must be a finite positive number")
