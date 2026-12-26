@@ -134,6 +134,7 @@ def _candidate(
     eligible = not reasons
     result = {
         "tipe": tipe,
+        "harp_version": "4.0",
         "start": round(start, 3),
         "end": round(end, 3),
         "segmen": segmen,
@@ -195,9 +196,14 @@ def _moment_candidates(
             continue
         start, moment_end = float(segment["start"]), float(segment["end"])
         hook_raw, _, _ = scorer(text, "HOOK")
-        hook_score = _score_10(hook_raw, text, "HOOK")
-        emotion_score = min(10.0, 5.0 + len(_EMOTION.findall(text)) * 1.5
-                            + (1.0 if "!" in text else 0.0))
+        emotion_hits = len(_EMOTION.findall(text))
+        hook_score = max(
+            _score_10(hook_raw, text, "HOOK"),
+            min(10.0, 4.5 + emotion_hits * 1.5 + (1.0 if "!" in text else 0.0)),
+        )
+        emotion_score = min(
+            10.0, 5.0 + emotion_hits * 1.5 + (1.0 if "!" in text else 0.0)
+        )
         possible_ends = [
             float(item["end"]) for item in segments[index:]
             if MIN_CLIP_SECONDS <= float(item["end"]) - start <= MAX_CLIP_SECONDS
