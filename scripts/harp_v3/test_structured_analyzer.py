@@ -54,6 +54,23 @@ class StructuredHarpTests(unittest.TestCase):
         )
         self.assertAlmostEqual(candidate["skor_harp"], min(10, round(expected, 1)), delta=0.2)
 
+    def test_hook_payoff_loop_adds_half_point_bonus(self):
+        candidates = analyze_structured_candidates(
+            source_segments(hook_text="Kali ini kita bandingkan hasil akhirnya."),
+            score_segment,
+        )
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        self.assertTrue(harp)
+        candidate = harp[0]
+        self.assertTrue(candidate["loop"])
+        base = (
+            candidate["segmen"]["hook"]["skor"] * 0.35
+            + candidate["segmen"]["payoff"]["skor"] * 0.30
+            + candidate["segmen"]["reveal"]["skor"] * 0.20
+            + candidate["segmen"]["attention"]["skor"] * 0.15
+        )
+        self.assertAlmostEqual(candidate["skor_harp"], min(10, round(base + 0.5, 1)), delta=0.1)
+
     def test_payoff_is_never_cut_even_when_total_exceeds_60_seconds(self):
         segments = source_segments(reveal_start=40.0, payoff_start=59.0, payoff_end=61.0)
         candidates = analyze_structured_candidates(segments, score_segment)
