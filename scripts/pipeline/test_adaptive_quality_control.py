@@ -103,6 +103,14 @@ class AdaptiveQualityControlTests(unittest.TestCase):
                 self.assertIn(expected_reason, result["reasons"])
                 self.assertEqual(result["status"], "rejected")
 
+    def test_rejects_invalid_frame_rate(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            payload = ffprobe_payload().replace('"avg_frame_rate": "30/1"', '"avg_frame_rate": "0/0"')
+            result = inspect_rendered_clip(clip, runner=fake_runner_factory(payload))
+        self.assertEqual(result["status"], "rejected")
+        self.assertIn("frame_rate_out_of_range", result["reasons"])
+
     def test_missing_audio_requires_human_review_not_automatic_pass(self):
         with tempfile.TemporaryDirectory() as td:
             clip = clip_fixture(Path(td) / "clip.mp4")
