@@ -50,7 +50,10 @@ class EditingDirectorTests(unittest.TestCase):
              "visual_direction": "Sorot bodi motor", "subtitle_style": "tebal dan kontras"}
         ]})
         candidate = {"category": "HOOK", "start_seconds": 1, "end_seconds": 10, "evidence": "cat"}
-        result = direct_candidates([candidate], FakeRouter(content))
+        strategy = {"campaign_type": "restoration_transformation", "primary_angle": "before and after"}
+        router = FakeRouter(content)
+        result = direct_candidates([candidate], router, strategy)
+        self.assertIn("restoration_transformation", router.calls[0][0]["content"])
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["candidates"][0]["on_screen_text"], "RESTORASI TOTAL")
         self.assertFalse(result["execution_authorized"])
