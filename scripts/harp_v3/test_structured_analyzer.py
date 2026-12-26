@@ -161,6 +161,22 @@ class StructuredHarpTests(unittest.TestCase):
             if isinstance(item.get("candidate"), dict)
         ))
 
+    def test_incomplete_harp_candidates_are_retained_with_reasons(self):
+        segments = source_segments()[:-1]
+        candidates = analyze_structured_candidates(segments, score_segment)
+        incomplete = [
+            item for item in candidates
+            if item["tipe"] == "harp"
+            and "missing_payoff_segment" in item["alasan_gugur"]
+        ]
+        self.assertTrue(incomplete)
+        self.assertEqual(incomplete[0]["segmen"]["payoff"]["teks"], "")
+        self.assertIn("missing_payoff_segment", incomplete[0]["alasan_gugur"])
+        accepted, rejected = validate_candidates(incomplete, 16.0)
+        self.assertEqual(accepted, [])
+        self.assertTrue(rejected)
+        self.assertIn("missing_payoff_segment", rejected[0]["candidate"]["alasan_gugur"])
+
     def test_emotional_moment_is_not_forced_to_have_reveal_or_payoff(self):
         segments = [
             {"index": 1, "start": 0.0, "end": 2.0,
