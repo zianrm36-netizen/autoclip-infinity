@@ -2,6 +2,7 @@
 import unittest
 
 from scripts.provider_intelligence import (
+    MAX_PROVIDER_ATTEMPTS,
     build_provider_plan,
     classify_provider_outcome,
     configured_providers,
@@ -15,18 +16,20 @@ class ProviderConfigurationTests(unittest.TestCase):
             "GROQ_API_KEY": secret,
             "GEMINI_API_KEY": "",
             "OPENROUTER_API_KEY": "configured",
+            "ZAI_API_KEY": "zai-secret-value",
         })
-        self.assertEqual(result, ["groq", "openrouter"])
+        self.assertEqual(result, ["groq", "openrouter", "zai"])
         self.assertNotIn(secret, str(result))
         self.assertNotIn("configured", str(result))
+        self.assertNotIn("zai-secret-value", str(result))
 
     def test_empty_environment_has_no_candidates(self):
         self.assertEqual(configured_providers({}), [])
 
     def test_plan_respects_configured_order_and_attempt_budget(self):
         result = build_provider_plan(
-            configured=["groq", "gemini", "openrouter"],
-            order=["gemini", "groq", "openrouter"],
+            configured=["groq", "gemini", "openrouter", "zai"],
+            order=["gemini", "groq", "openrouter", "zai"],
             max_attempts=2,
         )
         self.assertEqual(result["next_candidates"], ["gemini", "groq"])
@@ -34,19 +37,19 @@ class ProviderConfigurationTests(unittest.TestCase):
 
     def test_plan_skips_attempted_and_disabled_providers(self):
         result = build_provider_plan(
-            configured=["groq", "gemini", "openrouter"],
+            configured=["groq", "gemini", "openrouter", "zai"],
             attempted=["groq"],
             disabled=["gemini"],
         )
-        self.assertEqual(result["next_candidates"], ["openrouter"])
+        self.assertEqual(result["next_candidates"], ["openrouter", "zai"])
 
-    def test_plan_caps_attempts_at_three(self):
+    def test_plan_caps_attempts_at_four(self):
         result = build_provider_plan(
-            configured=["groq", "gemini", "openrouter"],
+            configured=["groq", "gemini", "openrouter", "zai"],
             max_attempts=99,
         )
-        self.assertEqual(result["attempt_budget"], 3)
-        self.assertEqual(len(result["next_candidates"]), 3)
+        self.assertEqual(result["attempt_budget"], MAX_PROVIDER_ATTEMPTS)
+        self.assertEqual(len(result["next_candidates"]), 4)
 
     def test_invalid_provider_or_budget_fails_closed(self):
         with self.assertRaises(ValueError):
