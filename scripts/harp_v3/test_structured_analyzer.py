@@ -75,7 +75,7 @@ class StructuredHarpTests(unittest.TestCase):
             {"index": 4, "start": 20.0, "end": 22.0,
              "text": "Gak nyangka, ternyata hasilnya jauh berbeda."},
             {"index": 5, "start": 22.5, "end": 30.0,
-             "text": "Tapi kita masih belum tahu apakah hasilnya akan bagus."},
+             "text": "Tapi kondisinya masih rusak, kita belum tahu apakah hasilnya akan bagus."},
             {"index": 6, "start": 30.5, "end": 39.0,
              "text": "Apa yang akan terjadi setelah tahap terakhir?"},
             {"index": 7, "start": 40.0, "end": 42.0,
