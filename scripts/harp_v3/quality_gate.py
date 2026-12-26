@@ -87,62 +87,52 @@ def validate_candidates(
                 reason = "invalid_timestamps"
             elif start < 0 or end <= start:
                 reason = "outside_source_bounds"
-            elif end > source_duration:
-                payoff = candidate.get("segmen", {}).get("payoff", {}) if candidate.get("tipe") == "harp" else {}
-                has_protected_breath = (
-                    isinstance(payoff, dict)
-                    and _number(payoff.get("end"))
-                    and payoff["end"] <= source_duration
-                    and end <= source_duration + 0.5 + 1e-6
-                )
-                if not has_protected_breath:
-                    reason = "outside_source_bounds"
-            elif end - start > max_duration:
-                reason = "duration_exceeds_limit"
-            elif not _number(score) or not 0 <= score <= 100:
-                reason = "invalid_score"
-            elif not isinstance(category, str) or not category.strip():
-                reason = "missing_category"
-            elif not isinstance(evidence, str) or not evidence.strip():
-                reason = "missing_evidence"
-            elif candidate.get("tipe") == "harp":
-                stages = candidate.get("segmen")
-                if not isinstance(stages, dict):
-                    reason = "missing_harp_segments"
-                else:
-                    hook = stages.get("hook", {})
-                    payoff = stages.get("payoff", {})
-                    reveal = stages.get("reveal", {})
-                    if not isinstance(hook, dict) or hook.get("skor", 0) < 6:
-                        reason = "hook_score_below_6"
-                    elif not isinstance(payoff, dict) or payoff.get("skor", 0) < 6:
-                        reason = "payoff_score_below_6"
-                    elif not isinstance(reveal, dict):
-                        reason = "missing_reveal_segment"
-                    elif not 0.40 <= candidate.get("reveal_position_ratio", -1) <= 0.75:
-                        reason = "reveal_outside_40_75_percent"
-                    elif start != hook.get("start"):
-                        reason = "clip_does_not_start_at_hook"
-                    elif end + 1e-6 < float(payoff.get("end", end)) + 0.5:
-                        reason = "payoff_breath_cut"
-                    elif not 25 <= end - start <= 60:
-                        reason = "duration_outside_25_60_seconds"
-            elif candidate.get("tipe") == "moment":
-                emotion = candidate.get("emosi")
-                if not isinstance(emotion, dict) or emotion.get("skor", 0) < 6:
-                    reason = "moment_emotion_score_below_6"
-
-        if reason is None:
-            duplicate = next(
-                (
-                    prior for prior in accepted_ranked
-                    if prior["category"] == candidate["category"]
-                    and _overlap_ratio(prior, candidate) > max_same_category_overlap
-                ),
-                None,
-            )
-            if duplicate is not None:
-                reason = "same_category_overlap"
+            else:
+                if end > source_duration:
+                    payoff = candidate.get("segmen", {}).get("payoff", {}) if candidate.get("tipe") == "harp" else {}
+                    has_protected_breath = (
+                        isinstance(payoff, dict)
+                        and _number(payoff.get("end"))
+                        and payoff["end"] <= source_duration
+                        and end <= source_duration + 0.5 + 1e-6
+                    )
+                    if not has_protected_breath:
+                        reason = "outside_source_bounds"
+                if reason is None and end - start > max_duration:
+                    reason = "duration_exceeds_limit"
+                if reason is None and (not _number(score) or not 0 <= score <= 100):
+                    reason = "invalid_score"
+                if reason is None and (not isinstance(category, str) or not category.strip()):
+                    reason = "missing_category"
+                if reason is None and (not isinstance(evidence, str) or not evidence.strip()):
+                    reason = "missing_evidence"
+                if reason is None and candidate.get("tipe") == "harp":
+                    stages = candidate.get("segmen")
+                    if not isinstance(stages, dict):
+                        reason = "missing_harp_segments"
+                    else:
+                        hook = stages.get("hook", {})
+                        payoff = stages.get("payoff", {})
+                        reveal = stages.get("reveal", {})
+                        ratio = candidate.get("reveal_position_ratio")
+                        if not isinstance(hook, dict) or not _number(hook.get("skor")) or hook["skor"] < 6:
+                            reason = "hook_score_below_6"
+                        elif not isinstance(payoff, dict) or not _number(payoff.get("skor")) or payoff["skor"] < 6:
+                            reason = "payoff_score_below_6"
+                        elif not isinstance(reveal, dict):
+                            reason = "missing_reveal_segment"
+                        elif not _number(ratio) or not 0.40 <= ratio <= 0.75:
+                            reason = "reveal_outside_40_75_percent"
+                        elif start != hook.get("start"):
+                            reason = "clip_does_not_start_at_hook"
+                        elif not _number(payoff.get("end")) or end + 1e-6 < payoff["end"] + 0.5:
+                            reason = "payoff_breath_cut"
+                        elif not 25 <= end - start <= 60:
+                            reason = "duration_outside_25_60_seconds"
+                if reason is None and candidate.get("tipe") == "moment":
+                    emotion = candidate.get("emosi")
+                    if not isinstance(emotion, dict) or not _number(emotion.get("skor")) or emotion["skor"] < 6:
+                        reason = "moment_emotion_score_below_6"
 
         if reason:
             rejected.append({
