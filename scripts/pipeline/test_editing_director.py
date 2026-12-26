@@ -43,6 +43,15 @@ def harp_candidate():
     }
 
 
+def ai_editorial_candidate():
+    candidate = harp_candidate()
+    candidate["tipe"] = "ai_editorial"
+    candidate["editorial_framework"] = "AI_EDITORIAL_1.0"
+    candidate["editorial_score"] = 8.4
+    candidate.pop("skor_harp", None)
+    return candidate
+
+
 def adaptive_payload(stage_names=("hook", "attention", "reveal", "payoff")):
     return {"directions": [{
         "index": 0,
@@ -136,6 +145,20 @@ class EditingDirectorTests(unittest.TestCase):
         self.assertEqual(result["status"], "success")
         self.assertNotIn("overlay_events", result["candidates"][0])
         self.assertIn("overlay_events", result["candidates"][5])
+
+
+    def test_ai_editorial_candidate_uses_same_bounded_stage_direction_contract(self):
+        candidate = ai_editorial_candidate()
+        router = FakeRouter(json.dumps(adaptive_payload()))
+        result = direct_candidates([candidate], router)
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["candidates"][0]["tipe"], "ai_editorial")
+        self.assertEqual(
+            [event["stage"] for event in result["candidates"][0]["overlay_events"]],
+            ["hook", "attention", "reveal", "payoff"],
+        )
+        self.assertIn("AI-selected editorial candidates", router.calls[0][0]["content"])
+        self.assertNotIn("Verified HARP candidates", router.calls[0][0]["content"])
 
     def test_moment_gets_single_moment_direction_not_fake_harp_stages(self):
         candidate = {

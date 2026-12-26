@@ -1,4 +1,4 @@
-"""Cloud renderer — ffmpeg clip cutting from Story Analyzer v3.2 candidates."""
+"""Cloud renderer — FFmpeg clip cutting from validated AI editorial candidates."""
 from __future__ import annotations
 
 import subprocess

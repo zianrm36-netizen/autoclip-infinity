@@ -1,4 +1,4 @@
-"""Adaptive HARP-aware editing directions. Timing is always derived from validated source segments."""
+"""Adaptive AI editorial editing directions. Timing comes from validated source evidence."""
 from __future__ import annotations
 
 import json
@@ -57,7 +57,7 @@ def parse_directions(content: str, candidate_count: int) -> list[dict[str, str]]
 
 
 def _stage_specs(candidate: dict[str, Any]) -> list[dict[str, Any]]:
-    """Read stage boundaries exclusively from HARP v4 candidate data."""
+    """Read stage boundaries exclusively from validated AI editorial candidate data."""
     clip_start, clip_end = candidate.get("start_seconds"), candidate.get("end_seconds")
     if (isinstance(clip_start, bool) or not isinstance(clip_start, (int, float))
             or isinstance(clip_end, bool) or not isinstance(clip_end, (int, float))
@@ -69,9 +69,9 @@ def _stage_specs(candidate: dict[str, Any]) -> list[dict[str, Any]]:
         if not isinstance(segments, dict):
             raise ValueError("moment tidak memiliki segmen")
         names, values = ("moment",), {"moment": segments.get("hook")}
-    elif candidate.get("tipe") == "harp":
+    elif candidate.get("tipe") in {"harp", "ai_editorial"}:
         if not isinstance(segments, dict):
-            raise ValueError("HARP v4 candidate tidak memiliki segmen")
+            raise ValueError("AI editorial candidate tidak memiliki segmen")
         names, values = STAGE_ORDER, segments
     else:
         # Compatibility only for older unit fixtures; production quality gate emits harp/moment.
@@ -102,7 +102,7 @@ def _stage_specs(candidate: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def parse_adaptive_directions(content: str, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Require exactly one bounded creative direction for every HARP stage."""
+    """Require one bounded creative direction for every available editorial stage."""
     try:
         data = json.loads(content)
     except json.JSONDecodeError as exc:
@@ -123,7 +123,7 @@ def parse_adaptive_directions(content: str, candidates: list[dict[str, Any]]) ->
         expected = [spec["stage"] for spec in _stage_specs(candidates[index])]
         stages = item.get("stages")
         if not isinstance(stages, list) or len(stages) != len(expected):
-            raise ValueError("jumlah arahan tahap tidak sesuai HARP")
+            raise ValueError("jumlah arahan tahap tidak sesuai AI Editorial")
         normalized, stage_seen = [], set()
         for stage in stages:
             if not isinstance(stage, dict):
@@ -199,14 +199,14 @@ def direct_candidates(
         "singkat, faktual, tanpa klaim yang tidak ada di bukti. Pilih posisi hanya top, "
         "upper_third, center, lower_third, bottom, dynamic_safe_area; pertimbangkan "
         "subjek dan text_regions visual. Jangan mengarang objek/aksi. Jangan membuat "
-        "atau mengubah timestamp: sistem menentukan waktu dari batas HARP. "
+        "atau mengubah timestamp: sistem menentukan waktu dari batas kandidat AI Editorial. "
         "subtitle_style harus salah satu default, bold, clean, compact. "
         "JSON saja: {directions:[{index,subtitle_style,stages:[{stage,on_screen_text,"
         "text_placement,visual_direction}]}]}. Tepat satu arahan untuk setiap stage "
         "input, tanpa stage tambahan. Campaign strategy hanya konteks, tidak boleh "
         "mengalahkan bukti.\nCampaign strategy:\n"
         + json.dumps(campaign_strategy or {}, ensure_ascii=False)
-        + "\nVerified HARP candidates:\n"
+        + "\nAI-selected editorial candidates:\n"
         + json.dumps(compact, ensure_ascii=False)
     )
     try:
