@@ -6,6 +6,7 @@ on:
       - cloud-agent-integration-staging
     paths:
       - "scripts/cloud_runner.py"
+      - "scripts/ai_supervisor.py"
       - "scripts/test_cloud_runner.py"
       - "scripts/verify_drive_root.py"
       - "scripts/configure_rclone_from_secrets.py"

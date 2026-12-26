@@ -22,10 +22,17 @@ ALLOWED_ACTIONS = {
 
 def _clean_error(value: Any) -> str:
     text = str(value or "")
-    # Avoid leaking common credential formats into logs/prompts.
-    text = re.sub(r"(?i)(api[_-]?key|token|authorization|bearer)\s*[:=]\s*\S+", r"\1=[REDACTED]", text)
+    # Redact credential assignments and common provider/GitHub token shapes.
+    text = re.sub(
+        r"(?i)\b(api[_-]?key|token|authorization)\s*[:=]\s*(?:bearer\s+)?[^\s,;]+",
+        r"\1=[REDACTED]",
+        text,
+    )
+    text = re.sub(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]+", "Bearer [REDACTED]", text)
+    text = re.sub(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|ya29\.[A-Za-z0-9._-]+)\b", "[REDACTED]", text)
+    # Query strings often contain signed URLs or access tokens.
+    text = re.sub(r"https?://[^\s?]+\?[^\s]+", "[URL REDACTED]", text)
     return text[:MAX_ERROR_CHARS]
-
 
 def decide_recovery(event: dict[str, Any]) -> dict[str, Any]:
     """Return a deterministic, fail-closed recovery plan from a pipeline event."""
@@ -95,7 +102,7 @@ def ask_ai_assistant(router: Any, event: dict[str, Any], decision: dict[str, Any
     safe_event = {
         "stage": decision["stage"],
         "status": str(event.get("status") or "unknown")[:40],
-        "error": decision["error_summary"],
+        "error": decision["reason_code"],
         "retry_count": decision["retry_count"],
         "max_retries": decision["max_retries"],
         "checkpoint_available": decision["checkpoint_available"],
