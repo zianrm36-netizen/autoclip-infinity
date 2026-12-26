@@ -1,6 +1,6 @@
 # AUTOCLIP AI Producer Studio — Phase 5: Adaptive Quality Control
 
-Status: implementation in review on `feat/phase-5-adaptive-quality-control`.
+Status: complete and merged through [PR #129](https://github.com/zianrm36-netizen/autoclip-infinity/pull/129) to `cloud-agent-integration-staging` (merge commit `14d97a4cd1ab45960d9b1458e10b69f0062b605d`).
 
 ## Quality-control pipeline
 
@@ -21,4 +21,4 @@ Status: implementation in review on `feat/phase-5-adaptive-quality-control`.
 
 ## Validation boundary
 
-CI uses synthetic MP4/FFprobe/FFmpeg fixtures and mocked AI responses. It validates codec, resolution, duration, full-decode, missing-audio review, missing visual evidence, malformed AI output, explicit rejection, and Drive gating. It does not consume live provider quota or process the user's real source. Two sampled frames per clip are snapshots only; they cannot verify continuous motion, every subtitle frame, or fine-grained typography. A user-approved real processing run is required for live visual quality validation.
+PR Pipeline Tests [#51991504474](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991504474), post-merge Pipeline Tests [#51991670594](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991670594), and Workflow Quality/Security Audits [#51991504459](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991504459) and [#51991670562](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991670562) passed. Post-merge Cloud Runner validation [#51991670568](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51991670568) passed with queue polling and Drive setup skipped. CI uses synthetic MP4/FFprobe/FFmpeg fixtures and mocked AI responses. It validates codec, resolution, frame rate, duration, strict full-decode, missing-audio review, missing visual evidence, malformed AI output, explicit rejection, and Drive gating. It does not consume live provider quota or process the user's real source. Two sampled frames per clip are snapshots only; they cannot verify continuous motion, every subtitle frame, or fine-grained typography. A user-approved real processing run is required for live visual quality validation.
