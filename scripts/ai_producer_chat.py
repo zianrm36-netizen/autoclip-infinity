@@ -248,7 +248,7 @@ def generate_reply(raw_conversation: str, router_factory=create_router) -> dict[
             "status": "unavailable",
             "message": (
                 "Belum ada API key AI provider yang tersedia di GitHub Secrets. "
-                "Tidak ada provider berbayar yang akan dipanggil."
+                "Tidak ada provider yang akan dipanggil."
             ),
         }
     system_content = SYSTEM_PROMPT
