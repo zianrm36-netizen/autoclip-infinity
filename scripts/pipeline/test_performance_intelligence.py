@@ -85,6 +85,12 @@ class TestPerformanceIntelligence(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unsupported"):
             analyze_performance_data({"clips": [item]})
 
+    def test_rejects_conversion_without_click_denominator(self):
+        item = row(1)
+        item.pop("link_clicks")
+        with self.assertRaisesRegex(ValueError, "link_clicks is required"):
+            analyze_performance_data({"clips": [item]})
+
     def test_never_authorizes_side_effects_or_harp_override(self):
         result = analyze_performance_data({"clips": [row(i) for i in range(5)]})
         self.assertFalse(result["execution_authorized"])
