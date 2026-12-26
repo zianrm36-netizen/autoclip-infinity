@@ -163,7 +163,7 @@ class TestSupervisorRuntimeProviderBudget(unittest.TestCase):
         self.assertEqual([len(x.calls) for x in (groq, gemini, openrouter)], [1, 1, 1])
 
     @patch("router.core.time.sleep", return_value=None)
-    def test_global_attempt_budget_caps_retries_at_three(self, _sleep):
+    def test_global_attempt_budget_caps_retries_at_four(self, _sleep):
         groq = MockAdapter("groq", [error_response(None, "timeout") for _ in range(4)])
         gemini = MockAdapter("gemini", [ok_response("must not be called", 1)])
         openrouter = MockAdapter("openrouter", [ok_response("must not be called", 1)])
@@ -174,7 +174,7 @@ class TestSupervisorRuntimeProviderBudget(unittest.TestCase):
         )
         with self.assertRaises(AllProvidersExhausted):
             router.route_call([{"role": "user", "content": "test"}])
-        self.assertEqual(len(groq.calls), 3)
+        self.assertEqual(len(groq.calls), 4)
         self.assertEqual(len(gemini.calls), 0)
         self.assertEqual(len(openrouter.calls), 0)
 
@@ -186,6 +186,21 @@ class TestSupervisorRuntimeProviderBudget(unittest.TestCase):
         self.assertEqual(result.content, "gemini selected")
         self.assertEqual(len(groq.calls), 1)
         self.assertEqual(len(gemini.calls), 1)
+
+    def test_fourth_provider_is_reachable_with_one_attempt_each(self):
+        groq = MockAdapter("groq", [error_response(503, "unavailable")])
+        gemini = MockAdapter("gemini", [error_response(503, "unavailable")])
+        openrouter = MockAdapter("openrouter", [error_response(503, "unavailable")])
+        zai = MockAdapter("zai", [ok_response("zai fallback", 5)])
+        router = mk_router(
+            ["groq", "gemini", "openrouter", "zai"],
+            {"groq": groq, "gemini": gemini, "openrouter": openrouter, "zai": zai},
+            max_retries=0,
+        )
+        result = router.route_call([{"role": "user", "content": "fourth provider"}])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.content, "zai fallback")
+        self.assertEqual([len(x.calls) for x in (groq, gemini, openrouter, zai)], [1, 1, 1, 1])
 
 
 if __name__ == "__main__":
@@ -223,6 +238,7 @@ class TestProviderFailoverMatrix(unittest.TestCase):
             error_response(429, "rate_limit", retry_after_s=1),
             error_response(429, "rate_limit", retry_after_s=1),
             error_response(429, "rate_limit", retry_after_s=1),
+            error_response(429, "rate_limit", retry_after_s=1),
             ok_response("must not exceed budget", 1),
         ])
         gemini = MockAdapter("gemini", [ok_response("must not be called", 1)])
@@ -234,10 +250,10 @@ class TestProviderFailoverMatrix(unittest.TestCase):
         )
         with self.assertRaises(AllProvidersExhausted):
             router.route_call([{"role": "user", "content": "budget"}])
-        self.assertEqual(len(groq.calls), 3)
+        self.assertEqual(len(groq.calls), 4)
         self.assertEqual(len(gemini.calls), 0)
         self.assertEqual(len(openrouter.calls), 0)
-        self.assertLessEqual(sum(len(x.calls) for x in (groq, gemini, openrouter)), 3)
+        self.assertLessEqual(sum(len(x.calls) for x in (groq, gemini, openrouter)), 4)
 
     def test_all_providers_fail_without_exceeding_global_budget(self):
         adapters = {
@@ -267,4 +283,4 @@ class TestProviderFailoverMatrix(unittest.TestCase):
         with patch("router.core.time.sleep", return_value=None):
             with self.assertRaises(AllProvidersExhausted):
                 router.route_call([{"role": "user", "content": "exception"}])
-        self.assertEqual(adapter.calls, 3)
+        self.assertEqual(adapter.calls, 4)

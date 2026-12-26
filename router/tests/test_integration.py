@@ -31,11 +31,12 @@ def route_by_url(routes):
 
 class TestIntegrationFullChain(unittest.TestCase):
     ALL_THREE = ["groq", "gemini", "openrouter"]
+    ALL_PROVIDERS = ["groq", "gemini", "openrouter", "zai"]
 
-    def test_registry_builds_all_three(self):
-        self.assertEqual(len(ADAPTER_CLASSES), 3)
+    def test_registry_builds_all_four_providers(self):
+        self.assertEqual(len(ADAPTER_CLASSES), 4)
         adapters = build_adapters()
-        self.assertEqual(set(adapters.keys()), set(self.ALL_THREE))
+        self.assertEqual(set(adapters.keys()), set(self.ALL_PROVIDERS))
 
     def test_first_provider_ok_short_circuit(self):
         r = build_router(order=self.ALL_THREE)

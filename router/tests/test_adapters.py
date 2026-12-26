@@ -4,7 +4,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import MagicMock, patch
 
-from router.adapters import GroqAdapter, OpenRouterAdapter
+from router.adapters import GroqAdapter, OpenRouterAdapter, ZAIAdapter
 
 
 def mk_resp(status, data=None, headers=None):
@@ -21,6 +21,8 @@ class TestOpenAICompatAdapters(unittest.TestCase):
          "openai/gpt-oss-20b", "GROQ_API_KEY"),
         (OpenRouterAdapter, "https://openrouter.ai/api/v1/chat/completions",
          "openrouter/free", "OPENROUTER_API_KEY"),
+        (ZAIAdapter, "https://api.z.ai/api/paas/v4/chat/completions",
+         "glm-4.7", "ZAI_API_KEY"),
     ]
 
     def test_200_ok_for_all(self):
@@ -36,6 +38,13 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                     self.assertEqual(r.content, "ok")
                     self.assertEqual(post.call_args[0][0], expected_url)
                     self.assertEqual(post.call_args[1]["json"]["model"], expected_model)
+
+    def test_zai_model_can_be_overridden(self):
+        with patch.dict("os.environ", {"ZAI_MODEL": "glm-5.4"}):
+            with patch("router.adapters.openai_compat.requests.post") as post:
+                post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
+                ZAIAdapter().call([{"role": "user", "content": "x"}])
+                self.assertEqual(post.call_args[1]["json"]["model"], "glm-5.4")
 
     def test_429_with_retry_after(self):
         for cls, *_ in self.ADAPTERS:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
-DEFAULT_ORDER = ("groq", "gemini", "openrouter")
+DEFAULT_ORDER = ("groq", "gemini", "openrouter", "zai")
 DEFAULT_MAX_RETRIES = 1
 DEFAULT_TIMEOUT_S = 20.0
 
