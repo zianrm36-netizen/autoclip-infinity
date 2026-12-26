@@ -279,34 +279,124 @@ def analyze_structured_candidates(
     ]
 
     candidates: list[dict[str, Any]] = []
-    for hook in hooks:
-        for reveal in reveals:
-            if reveal["start"] <= hook["end"]:
-                continue
-            attention_text, attention_segments, continuous, max_attention_gap = _attention_window(
-                ordered, hook["end"], reveal["start"]
+
+    def attention_for(hook: dict[str, Any], reveal_start: float):
+        text, selected, continuous, max_gap = _attention_window(
+            ordered, hook["end"], reveal_start
+        )
+        if not text:
+            score = 0.0
+        else:
+            raw, _, _ = scorer(text, "ATTENTION")
+            score = _score_10(raw, text, "ATTENTION")
+        return text, selected, continuous, max_gap, score
+
+    def add_incomplete(
+        hook: dict[str, Any],
+        reveal: dict[str, Any] | None,
+        attention_text: str,
+        continuous: bool,
+        max_gap: float | None,
+        attention_score: float,
+        missing_reason: str,
+    ) -> None:
+        reasons = [missing_reason]
+        if hook["skor"] < MIN_STAGE_SCORE:
+            reasons.append("hook_score_below_6")
+        if not hook["sentence_boundary"]:
+            reasons.append("hook_not_at_sentence_boundary")
+        if attention_score < MIN_STAGE_SCORE:
+            reasons.append("attention_score_below_6")
+        if not continuous or max_gap is None or max_gap > MAX_ATTENTION_GAP_SECONDS:
+            reasons.append("attention_dead_gap_over_2_seconds")
+        if reveal is not None and not reveal["sentence_boundary"]:
+            reasons.append("reveal_not_at_sentence_boundary")
+        if reveal is None:
+            clip_end = hook["end"] + PAYOFF_BREATH_SECONDS
+            reveal_position = None
+            reveal_json = {"start": None, "end": None, "teks": "", "skor": 0,
+                           "sentence_boundary": False}
+            reveal_score = 0.0
+        else:
+            clip_end = reveal["end"] + PAYOFF_BREATH_SECONDS
+            reveal_position = (
+                (reveal["start"] - hook["start"]) / (clip_end - hook["start"])
+                if clip_end > hook["start"] else 0.0
             )
-            if not attention_text:
-                attention_score = 0.0
-            else:
-                raw_attention, _, _ = scorer(attention_text, "ATTENTION")
-                attention_score = _score_10(raw_attention, attention_text, "ATTENTION")
-            for payoff in payoffs:
-                if payoff["start"] < reveal["end"]:
-                    continue
+            if not 0.40 <= reveal_position <= 0.75:
+                reasons.append("reveal_outside_40_75_percent")
+            reveal_json = _stage_json(reveal)
+            reveal_score = reveal["skor"]
+        reasons.append("missing_payoff_segment")
+        if not MIN_CLIP_SECONDS <= clip_end - hook["start"] <= MAX_CLIP_SECONDS:
+            reasons.append("duration_outside_25_60_seconds")
+        empty = {"start": None, "end": None, "teks": "", "skor": 0,
+                 "sentence_boundary": False}
+        segmen = {
+            "hook": _stage_json(hook),
+            "attention": {
+                "start": round(hook["end"], 3),
+                "end": round(reveal["start"], 3) if reveal is not None else round(source_duration, 3),
+                "teks": attention_text,
+                "skor": attention_score,
+            },
+            "reveal": reveal_json,
+            "payoff": empty,
+        }
+        evidence = " ".join(
+            item for item in (hook["text"], attention_text, reveal["text"] if reveal else "")
+            if item
+        )
+        score = (
+            hook["skor"] * 0.35
+            + reveal_score * 0.20
+            + attention_score * 0.15
+        )
+        candidate = _candidate(
+            "harp", hook["start"], clip_end, segmen, score, False,
+            reasons, evidence, reveal_position,
+        )
+        candidate["attention_max_gap_seconds"] = max_gap
+        candidates.append(candidate)
+
+    for hook in hooks:
+        following_reveals = [
+            reveal for reveal in reveals if reveal["start"] > hook["end"]
+        ]
+        if not following_reveals:
+            attention = attention_for(hook, source_duration)
+            add_incomplete(hook, None, attention[0], attention[2], attention[3],
+                           attention[4], "missing_reveal_segment")
+            continue
+
+        for reveal in following_reveals:
+            attention_text, attention_segments, continuous, max_attention_gap, attention_score = (
+                attention_for(hook, reveal["start"])
+            )
+            payoffs_after = [
+                payoff for payoff in payoffs if payoff["start"] >= reveal["end"]
+            ]
+            if not payoffs_after:
+                add_incomplete(
+                    hook, reveal, attention_text, continuous, max_attention_gap,
+                    attention_score, "missing_payoff_segment",
+                )
+                continue
+
+            for payoff in payoffs_after:
                 clip_end = payoff["end"] + PAYOFF_BREATH_SECONDS
                 duration = clip_end - hook["start"]
-                reveal_position = (reveal["start"] - hook["start"]) / duration if duration > 0 else 0
+                reveal_position = (
+                    (reveal["start"] - hook["start"]) / duration if duration > 0 else 0
+                )
                 reasons = []
                 if hook["skor"] < MIN_STAGE_SCORE:
                     reasons.append("hook_score_below_6")
                 if not hook["sentence_boundary"]:
                     reasons.append("hook_not_at_sentence_boundary")
-                if max_attention_gap is None or max_attention_gap > MAX_ATTENTION_GAP_SECONDS:
-                    reasons.append("attention_dead_gap_over_2_seconds")
                 if attention_score < MIN_STAGE_SCORE:
                     reasons.append("attention_score_below_6")
-                if not continuous:
+                if not continuous or max_attention_gap is None or max_attention_gap > MAX_ATTENTION_GAP_SECONDS:
                     reasons.append("attention_dead_gap_over_2_seconds")
                 if not reveal["sentence_boundary"]:
                     reasons.append("reveal_not_at_sentence_boundary")
@@ -328,13 +418,11 @@ def analyze_structured_candidates(
                     + attention_score * 0.15
                     + (0.5 if loop else 0.0)
                 )
-                attention_start = hook["end"]
-                attention_end = reveal["start"]
                 segmen = {
                     "hook": _stage_json(hook),
                     "attention": {
-                        "start": round(attention_start, 3),
-                        "end": round(attention_end, 3),
+                        "start": round(hook["end"], 3),
+                        "end": round(reveal["start"], 3),
                         "teks": attention_text,
                         "skor": attention_score,
                     },
