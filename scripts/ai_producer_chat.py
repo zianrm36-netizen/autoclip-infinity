@@ -19,7 +19,7 @@ from scripts.ai_producer_blueprint import (
 )
 
 MAX_MESSAGES = 12
-MAX_TOTAL_CHARS = 12000
+MAX_TOTAL_CHARS = 24000
 MAX_MESSAGE_CHARS = 16000
 PROVIDER_KEYS = {
     "groq": "GROQ_API_KEY",
