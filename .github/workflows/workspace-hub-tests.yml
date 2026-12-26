@@ -10,7 +10,11 @@ on:
       - "scripts/ai_producer_chat.py"
       - "scripts/ai_producer_blueprint.py"
       - "scripts/test_ai_producer_blueprint.py"
+      - "scripts/zai_connectivity_probe.py"
+      - "scripts/test_zai_connectivity_probe.py"
       - "scripts/test_ai_producer_chat.py"
+      - "scripts/zai_connectivity_probe.py"
+      - "scripts/test_zai_connectivity_probe.py"
       - "scripts/test_termux_drive_inventory.py"
       - ".github/workflows/workspace-hub-tests.yml"
       - ".github/workflows/ai-producer-chat.yml"
@@ -54,4 +58,4 @@ jobs:
         run: python -m py_compile scripts/termux/workspace_hub.py scripts/termux/projects/autoclip/main.py scripts/ai_producer_chat.py scripts/ai_producer_blueprint.py
 
       - name: Run Workspace Hub, Drive, and AI Producer tests
-        run: python -m unittest scripts.termux.test_workspace_hub scripts.test_termux_drive_inventory scripts.test_ai_producer_chat scripts.test_ai_producer_blueprint -v
+        run: python -m unittest scripts.termux.test_workspace_hub scripts.test_termux_drive_inventory scripts.test_ai_producer_chat scripts.test_ai_producer_blueprint scripts.test_zai_connectivity_probe -v
