@@ -190,3 +190,81 @@ class TestSupervisorRuntimeProviderBudget(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestProviderFailoverMatrix(unittest.TestCase):
+    def test_server_error_then_auth_disable_then_final_provider_success(self):
+        groq = MockAdapter("groq", [error_response(503, "unavailable")])
+        gemini = MockAdapter("gemini", [error_response(401, "bad_credentials")])
+        openrouter = MockAdapter("openrouter", [ok_response("third provider", 4)])
+        router = mk_router(
+            ["groq", "gemini", "openrouter"],
+            {"groq": groq, "gemini": gemini, "openrouter": openrouter},
+            max_retries=8,
+        )
+        result = router.route_call([{"role": "user", "content": "matrix"}])
+        self.assertEqual(result.content, "third provider")
+        self.assertEqual([len(x.calls) for x in (groq, gemini, openrouter)], [1, 1, 1])
+        self.assertEqual(router.states["gemini"].status, ProviderStatus.DISABLED)
+
+    def test_long_rate_limit_cools_provider_then_uses_next(self):
+        groq = MockAdapter("groq", [error_response(429, "quota", retry_after_s=90)])
+        gemini = MockAdapter("gemini", [ok_response("cooldown fallback", 4)])
+        router = mk_router(["groq", "gemini"], {"groq": groq, "gemini": gemini})
+        result = router.route_call([{"role": "user", "content": "quota"}])
+        self.assertEqual(result.content, "cooldown fallback")
+        self.assertEqual(router.states["groq"].status, ProviderStatus.OPEN)
+        self.assertEqual(router.states["groq"].quota_hits_today, 1)
+        self.assertEqual(len(groq.calls), 1)
+
+    @patch("router.core.time.sleep", return_value=None)
+    def test_short_rate_limit_retries_consume_global_budget(self, _sleep):
+        groq = MockAdapter("groq", [
+            error_response(429, "rate_limit", retry_after_s=1),
+            error_response(429, "rate_limit", retry_after_s=1),
+            error_response(429, "rate_limit", retry_after_s=1),
+            ok_response("must not exceed budget", 1),
+        ])
+        gemini = MockAdapter("gemini", [ok_response("must not be called", 1)])
+        openrouter = MockAdapter("openrouter", [ok_response("must not be called", 1)])
+        router = mk_router(
+            ["groq", "gemini", "openrouter"],
+            {"groq": groq, "gemini": gemini, "openrouter": openrouter},
+            max_retries=20,
+        )
+        with self.assertRaises(AllProvidersExhausted):
+            router.route_call([{"role": "user", "content": "budget"}])
+        self.assertEqual(len(groq.calls), 3)
+        self.assertEqual(len(gemini.calls), 0)
+        self.assertEqual(len(openrouter.calls), 0)
+        self.assertLessEqual(sum(len(x.calls) for x in (groq, gemini, openrouter)), 3)
+
+    def test_all_providers_fail_without_exceeding_global_budget(self):
+        adapters = {
+            name: MockAdapter(name, [error_response(503, "unavailable")])
+            for name in ("groq", "gemini", "openrouter")
+        }
+        router = mk_router(
+            ["groq", "gemini", "openrouter"], adapters, max_retries=10
+        )
+        with self.assertRaises(AllProvidersExhausted):
+            router.route_call([{"role": "user", "content": "exhaust"}])
+        self.assertEqual(
+            sum(len(adapter.calls) for adapter in adapters.values()), 3
+        )
+
+    def test_adapter_timeout_exception_is_retried_only_within_global_cap(self):
+        class RaisingAdapter:
+            def __init__(self):
+                self.calls = 0
+
+            def call(self, messages, model=None, timeout_s=None):
+                self.calls += 1
+                raise TimeoutError("simulated network timeout")
+
+        adapter = RaisingAdapter()
+        router = mk_router(["groq"], {"groq": adapter}, max_retries=20)
+        with patch("router.core.time.sleep", return_value=None):
+            with self.assertRaises(AllProvidersExhausted):
+                router.route_call([{"role": "user", "content": "exception"}])
+        self.assertEqual(adapter.calls, 3)
