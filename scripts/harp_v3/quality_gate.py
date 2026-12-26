@@ -131,8 +131,15 @@ def validate_candidates(
                             reason = "duration_outside_25_60_seconds"
                 if reason is None and candidate.get("tipe") == "moment":
                     emotion = candidate.get("emosi")
+                    hook = candidate.get("segmen", {}).get("hook", {})
                     if not isinstance(emotion, dict) or not _number(emotion.get("skor")) or emotion["skor"] < 6:
                         reason = "moment_emotion_score_below_6"
+                    elif not isinstance(hook, dict) or not _number(hook.get("skor")) or hook["skor"] < 6:
+                        reason = "hook_score_below_6"
+                    elif start != hook.get("start"):
+                        reason = "clip_does_not_start_at_hook"
+                    elif not 25 <= end - start <= 60:
+                        reason = "moment_duration_outside_25_60_seconds"
 
         if reason:
             rejected_candidate = dict(candidate) if isinstance(candidate, dict) else candidate
