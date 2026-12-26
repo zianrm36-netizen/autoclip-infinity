@@ -146,6 +146,27 @@ class TestSubtitleHelpers(unittest.TestCase):
                 Path("video.mp4"), 0, 2, Path("out.mp4"), subtitle_path=path
             )
             self.assertIn("subtitles=filename=", cmd[cmd.index("-vf") + 1])
+    def test_overlay_filter_uses_validated_position_and_file_backed_text(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "overlay.txt"
+            path.write_text("HOOK TEXT", encoding="utf-8")
+            result = R.build_video_filter(
+                "scale=720:1280", overlay_text_path=path, text_placement="upper_third"
+            )
+            self.assertIn("drawtext=textfile=", result)
+            self.assertIn("y=h*0.22", result)
+            with self.assertRaisesRegex(ValueError, "unsupported text placement"):
+                R.build_video_filter("scale=720:1280", overlay_text_path=path, text_placement="unsafe")
+
+    def test_command_includes_ai_overlay(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "overlay.txt"
+            cmd = R.build_ffmpeg_command(
+                Path("video.mp4"), 0, 2, Path("out.mp4"),
+                overlay_text_path=path, text_placement="bottom",
+            )
+            self.assertIn("drawtext=textfile=", cmd[cmd.index("-vf") + 1])
+            self.assertIn("y=h-text_h-150", cmd[cmd.index("-vf") + 1])
 
 
 class TestBuildCommand(unittest.TestCase):
@@ -357,7 +378,7 @@ class TestRenderAllSubtitles(unittest.TestCase):
             ]
             seen = {}
 
-            def fake_render(video, start, end, out, video_filter, subtitle_path):
+            def fake_render(video, start, end, out, video_filter, subtitle_path, overlay_text_path=None, text_placement="lower_third"):
                 self.assertIsNotNone(subtitle_path)
                 self.assertTrue(subtitle_path.exists())
                 seen["srt"] = subtitle_path.read_text(encoding="utf-8")
