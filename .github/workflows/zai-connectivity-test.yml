@@ -1,0 +1,42 @@
+name: AUTOCLIP Z.AI Direct Connectivity Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autoclip-zai-connectivity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  direct-zai-probe:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Checkout staging source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+
+      - name: Run one direct Z.AI Standard API request
+        env:
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          ZAI_MODEL: glm-5.4
+        run: python scripts/zai_connectivity_probe.py "$RUNNER_TEMP/zai-connectivity-result.json"
+
+      - name: Publish sanitized connectivity result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: zai-connectivity-result
+          path: ${{ runner.temp }}/zai-connectivity-result.json
+          if-no-files-found: ignore
+          retention-days: 1
