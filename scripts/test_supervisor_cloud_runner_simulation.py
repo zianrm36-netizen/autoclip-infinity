@@ -57,6 +57,16 @@ class CloudRunnerSupervisorFailureSimulationTests(unittest.TestCase):
         self.assertTrue(report_path.is_file(), "Cloud Runner did not publish supervisor_report.json")
         raw = report_path.read_text(encoding="utf-8")
         report = json.loads(raw)
+        artifact_dir = os.environ.get("SUPERVISOR_SIMULATION_ARTIFACT_DIR")
+        if artifact_dir:
+            destination = Path(artifact_dir)
+            destination.mkdir(parents=True, exist_ok=True)
+            filename = (
+                "transient-retry-stage.json"
+                if report.get("action") == "retry_stage"
+                else "permanent-stop-and-report.json"
+            )
+            (destination / filename).write_text(raw, encoding="utf-8")
         return exit_code, report, raw, report_failure
 
     def test_timeout_flows_through_main_and_publishes_retry_advisory(self):
