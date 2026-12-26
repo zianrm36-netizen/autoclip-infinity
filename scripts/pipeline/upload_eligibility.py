@@ -41,12 +41,22 @@ def validate_upload_report(report: Any) -> dict[str, Any]:
     if any(not isinstance(clip, dict) or clip.get("ok") is not True for clip in clips):
         raise UploadEligibilityError("every rendered clip must have an explicit ok=true result")
 
+    quality = report.get("quality_control")
+    if not isinstance(quality, dict) or quality.get("status") != "passed":
+        raise UploadEligibilityError("adaptive quality control must explicitly pass before Drive publication")
+    quality_clips = quality.get("clips")
+    if not isinstance(quality_clips, list) or len(quality_clips) != rendered:
+        raise UploadEligibilityError("quality-control clip inventory does not match rendered clip count")
+    if any(not isinstance(item, dict) or item.get("status") != "passed" for item in quality_clips):
+        raise UploadEligibilityError("every rendered clip must pass adaptive quality control")
+
     return {
         "eligible": True,
         "status": "completed",
         "ai_verified": True,
         "clips_rendered": rendered,
         "clips_failed": 0,
+        "quality_control": "passed",
     }
 
 
