@@ -1,15 +1,14 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
-## AI Producer Studio — Phase 3 implementation in review (2026-12-26)
+## AI Producer Studio — Phase 4 implementation in review (2026-12-26)
 
-- Campaign Intelligence classifies source intent into product review, affiliate promotion, restoration/transformation, tutorial, entertainment, vlog, or general.
-- It produces an evidence-led creative brief: audience promise, primary angle, hook strategy, narrative arc, CTA strategy, confidence, and evidence basis.
-- Campaign strategy is persisted as `campaign_strategy.json` and passed to the Editing Director when confidence is at least 6/10.
-- It cannot create candidates, alter clip timestamps, bypass AI verification, issue FFmpeg commands, or authorize processing/Drive publication.
-- Uses the existing AI Router/free-provider configuration only; no new secrets, paid service, billing, or deployment.
-- Unit and pipeline integration tests are included. Live provider accuracy on a real source remains unverified.
-- Implementation is under review in [PR #125](https://github.com/zianrm36-netizen/autoclip-infinity/pull/125); not merged yet.
-
+- **Phase 3 Campaign Intelligence merged:** [PR #127](https://github.com/zianrm36-netizen/autoclip-infinity/pull/127), merge commit `8e68ba17de6c0e571181407517fb98b97d7842ec`. It classifies campaign intent using bounded source evidence and passes a strategy to the Editing Director only when confidence is at least 6/10.
+- **HARP v4 remains the eligibility and timing authority:** Campaign Intelligence and the Editing Director cannot create candidates, bypass rejected structures, alter timestamps, or truncate the payoff.
+- **Phase 4 Adaptive Editing Director:** implementation is under review in [PR #128](https://github.com/zianrm36-netizen/autoclip-infinity/pull/128). It creates separate directions for Hook, Attention, Reveal, and Payoff; standalone moments get a single moment direction.
+- Overlay times are derived from HARP stage boundaries and capped at 2.5 seconds. The model cannot supply timestamps. Subtitle style uses renderer-owned presets, and placement is restricted to a fixed allowlist.
+- Uses existing free-provider AI Router only; no new secrets, paid services, billing, or deployments.
+- Unit and synthetic renderer tests cover the integration. Live provider quality on a real source and Android UI behavior remain unverified.
+- No real source processing, render, Drive upload, queue claim, or deployment was performed by Phase 4 implementation/CI.
 
 > **Active operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` remain the media store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare Worker/D1/Access are not required or part of the active operating path. Do not run video processing on the phone. Staging and production are strictly separated.
 

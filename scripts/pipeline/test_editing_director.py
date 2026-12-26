@@ -1,7 +1,9 @@
 import json
 import unittest
 
-from scripts.pipeline.editing_director import direct_candidates, parse_directions
+from scripts.pipeline.editing_director import (
+    direct_candidates, parse_adaptive_directions, parse_directions,
+)
 
 
 class FakeResponse:
@@ -21,13 +23,46 @@ class FakeRouter:
         return FakeResponse(self.content, self.ok)
 
 
+def harp_candidate():
+    return {
+        "tipe": "harp",
+        "skor_harp": 8.4,
+        "start_seconds": 10.0,
+        "end_seconds": 42.5,
+        "segmen": {
+            "hook": {"start": 10.0, "end": 12.0, "teks": "Lihat perubahan motor ini", "skor": 8},
+            "attention": {"start": 12.0, "end": 24.0, "teks": "Kondisi awalnya rusak dan banyak bagian retak", "skor": 7},
+            "reveal": {"start": 24.0, "end": 30.0, "teks": "Proses pengecatan akhirnya dimulai", "skor": 8},
+            "payoff": {"start": 30.0, "end": 42.0, "teks": "Hasil akhirnya sekarang mengkilap", "skor": 9},
+        },
+        "evidence": "Lihat perubahan motor ini",
+        "visual_context": [{
+            "timestamp_seconds": 25.0, "description": "motor sedang dicat",
+            "text_regions": ["upper left", "lower third"],
+        }],
+    }
+
+
+def adaptive_payload(stage_names=("hook", "attention", "reveal", "payoff")):
+    return {"directions": [{
+        "index": 0,
+        "subtitle_style": "bold",
+        "stages": [{
+            "stage": name,
+            "on_screen_text": f"TEKS {name.upper()}",
+            "text_placement": "upper_third" if name in {"hook", "reveal"} else "lower_third",
+            "visual_direction": f"Fokus visual {name}",
+        } for name in stage_names],
+    }]}
+
+
 class EditingDirectorTests(unittest.TestCase):
-    def test_validates_and_orders_directions(self):
+    def test_legacy_parser_validates_and_orders_directions(self):
         raw = json.dumps({"directions": [
             {"index": 1, "on_screen_text": "HASIL AKHIR", "text_placement": "lower_third",
-             "visual_direction": "Tampilkan hasil", "subtitle_style": "tebal"},
+             "visual_direction": "Tampilkan hasil", "subtitle_style": "clean"},
             {"index": 0, "on_screen_text": "MOTOR INI BERUBAH", "text_placement": "upper_third",
-             "visual_direction": "Sorot bodi", "subtitle_style": "kontras"},
+             "visual_direction": "Sorot bodi", "subtitle_style": "bold"},
         ]})
         result = parse_directions(raw, 2)
         self.assertEqual([item["index"] for item in result], [0, 1])
@@ -35,7 +70,7 @@ class EditingDirectorTests(unittest.TestCase):
     def test_rejects_unknown_placement_and_duplicate_index(self):
         invalid = {"directions": [
             {"index": 0, "on_screen_text": "HOOK", "text_placement": "outside",
-             "visual_direction": "detail", "subtitle_style": "tebal"}
+             "visual_direction": "detail", "subtitle_style": "bold"}
         ]}
         with self.assertRaises(ValueError):
             parse_directions(json.dumps(invalid), 1)
@@ -44,26 +79,89 @@ class EditingDirectorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_directions(json.dumps(invalid), 2)
 
-    def test_provider_result_attaches_only_advisory_fields(self):
-        content = json.dumps({"directions": [
-            {"index": 0, "on_screen_text": "RESTORASI TOTAL", "text_placement": "upper_third",
-             "visual_direction": "Sorot bodi motor", "subtitle_style": "tebal dan kontras"}
-        ]})
-        candidate = {"category": "HOOK", "start_seconds": 1, "end_seconds": 10, "evidence": "cat"}
-        strategy = {"campaign_type": "restoration_transformation", "primary_angle": "before and after"}
-        router = FakeRouter(content)
-        result = direct_candidates([candidate], router, strategy)
-        self.assertIn("restoration_transformation", router.calls[0][0]["content"])
+    def test_adaptive_direction_uses_exact_harp_stage_set(self):
+        candidate = harp_candidate()
+        parsed = parse_adaptive_directions(json.dumps(adaptive_payload()), [candidate])
+        self.assertEqual([item["stage"] for item in parsed[0]["stages"]],
+                         ["hook", "attention", "reveal", "payoff"])
+        invalid = adaptive_payload(("hook", "attention", "reveal"))
+        with self.assertRaisesRegex(ValueError, "jumlah arahan tahap"):
+            parse_adaptive_directions(json.dumps(invalid), [candidate])
+
+    def test_provider_result_creates_timed_stage_overlays_without_changing_harp_times(self):
+        candidate = harp_candidate()
+        original_start, original_end = candidate["start_seconds"], candidate["end_seconds"]
+        router = FakeRouter(json.dumps(adaptive_payload()))
+        result = direct_candidates(
+            [candidate], router,
+            {"campaign_type": "restoration_transformation", "primary_angle": "before and after"},
+        )
         self.assertEqual(result["status"], "success")
-        self.assertEqual(result["candidates"][0]["on_screen_text"], "RESTORASI TOTAL")
+        enriched = result["candidates"][0]
+        self.assertEqual(enriched["start_seconds"], original_start)
+        self.assertEqual(enriched["end_seconds"], original_end)
+        self.assertEqual(
+            [(event["stage"], event["start_seconds"], event["end_seconds"])
+             for event in enriched["overlay_events"]],
+            [
+                ("hook", 10.0, 12.0),
+                ("attention", 12.0, 14.5),
+                ("reveal", 24.0, 26.5),
+                ("payoff", 30.0, 32.5),
+            ],
+        )
+        self.assertEqual(enriched["subtitle_style"], "bold")
+        self.assertIn("restoration_transformation", router.calls[0][0]["content"])
+        self.assertIn("text_regions", router.calls[0][0]["content"])
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
+    def test_director_targets_the_same_score_selected_clip_not_first_five(self):
+        candidates = [harp_candidate() for _ in range(6)]
+        for index, candidate in enumerate(candidates):
+            candidate["start_seconds"] = 10.0 + index * 50
+            candidate["end_seconds"] = candidate["start_seconds"] + 32.5
+            candidate["segmen"]["hook"]["start"] = candidate["start_seconds"]
+            candidate["segmen"]["hook"]["end"] = candidate["start_seconds"] + 2.0
+            candidate["segmen"]["attention"]["start"] = candidate["start_seconds"] + 2.0
+            candidate["segmen"]["attention"]["end"] = candidate["start_seconds"] + 14.0
+            candidate["segmen"]["reveal"]["start"] = candidate["start_seconds"] + 14.0
+            candidate["segmen"]["reveal"]["end"] = candidate["start_seconds"] + 20.0
+            candidate["segmen"]["payoff"]["start"] = candidate["start_seconds"] + 20.0
+            candidate["segmen"]["payoff"]["end"] = candidate["start_seconds"] + 32.0
+            candidate["rule_score"] = 10 + index
+        candidates[5]["rule_score"] = 99
+        payload = adaptive_payload()
+        result = direct_candidates(candidates, FakeRouter(json.dumps(payload)), max_candidates=1)
+        self.assertEqual(result["status"], "success")
+        self.assertNotIn("overlay_events", result["candidates"][0])
+        self.assertIn("overlay_events", result["candidates"][5])
+
+    def test_moment_gets_single_moment_direction_not_fake_harp_stages(self):
+        candidate = {
+            "tipe": "moment", "start_seconds": 5.0, "end_seconds": 34.0,
+            "segmen": {"hook": {"start": 5.0, "end": 6.5, "teks": "Wkwk lucu banget"}},
+            "evidence": "Wkwk lucu banget",
+        }
+        payload = adaptive_payload(("moment",))
+        result = direct_candidates([candidate], FakeRouter(json.dumps(payload)))
+        self.assertEqual(result["status"], "success")
+        self.assertEqual([event["stage"] for event in result["candidates"][0]["overlay_events"]], ["moment"])
+        self.assertEqual(result["candidates"][0]["overlay_events"][0]["start_seconds"], 5.0)
+
     def test_invalid_provider_output_keeps_original_candidate_unmodified(self):
-        candidate = {"category": "HOOK", "start_seconds": 1, "end_seconds": 10}
+        candidate = harp_candidate()
         result = direct_candidates([candidate], FakeRouter('{"directions":[]}'))
         self.assertEqual(result["status"], "unavailable")
+        self.assertNotIn("overlay_events", result["candidates"][0])
         self.assertNotIn("on_screen_text", result["candidates"][0])
+
+    def test_rejects_model_authored_timing_fields(self):
+        candidate = harp_candidate()
+        payload = adaptive_payload()
+        payload["directions"][0]["stages"][0]["start_seconds"] = 999
+        parsed = parse_adaptive_directions(json.dumps(payload), [candidate])
+        self.assertNotIn("start_seconds", parsed[0]["stages"][0])
 
 
 if __name__ == "__main__":

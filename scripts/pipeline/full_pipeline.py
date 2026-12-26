@@ -390,7 +390,7 @@ def run_pipeline(
         ):
             campaign_strategy = None
         director_result = direct_candidates(
-            candidates_for_render, router, campaign_strategy
+            candidates_for_render, router, campaign_strategy, max_candidates=max_clips
         )
     else:
         director_result = {

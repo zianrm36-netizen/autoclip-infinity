@@ -169,6 +169,67 @@ class TestSubtitleHelpers(unittest.TestCase):
             self.assertIn("y=h-text_h-150", cmd[cmd.index("-vf") + 1])
 
 
+class TestAdaptiveStageOverlays(unittest.TestCase):
+    def test_timed_overlay_filter_is_limited_to_stage_window(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "reveal.txt"
+            path.write_text("HASILNYA TERLIHAT", encoding="utf-8")
+            result = R.build_video_filter(
+                "scale=720:1280", subtitle_path=path,
+                overlay_events=[{
+                    "stage": "reveal", "text_path": str(path), "text_placement": "upper_third",
+                    "start_seconds": 4.0, "end_seconds": 6.5,
+                }],
+                subtitle_style="bold",
+            )
+            self.assertIn("enable='between(t,4.000,6.500)'", result)
+            self.assertIn("y=h*0.22", result)
+            self.assertIn("Bold=1", result)
+
+    def test_rejects_invalid_timed_overlay_window_and_style(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "overlay.txt"
+            path.write_text("TEXT", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "interval"):
+                R.build_video_filter(
+                    "scale=720:1280",
+                    overlay_events=[{
+                        "stage": "hook", "text_path": str(path), "text_placement": "top",
+                        "start_seconds": 3, "end_seconds": 2,
+                    }],
+                )
+            with self.assertRaisesRegex(ValueError, "subtitle style"):
+                R.build_video_filter("scale=720:1280", subtitle_style="model_custom")
+
+    def test_render_all_converts_source_times_to_clip_relative_and_cleans_files(self):
+        with tempfile.TemporaryDirectory() as td:
+            output = Path(td) / "clips"
+            candidate = mk_cand("HOOK", 10.0, 20.0)
+            candidate["overlay_events"] = [{
+                "stage": "reveal", "start_seconds": 12.0, "end_seconds": 14.5,
+                "on_screen_text": "HASIL AKHIR", "text_placement": "upper_third",
+            }]
+            captured = {}
+
+            def fake_render(*args):
+                events = args[8]
+                captured["events"] = events
+                captured["text"] = Path(events[0]["text_path"]).read_text(encoding="utf-8")
+                captured["exists_during_render"] = Path(events[0]["text_path"]).exists()
+                captured["style"] = args[9]
+                return True, ""
+
+            with patch.object(R, "render_clip", side_effect=fake_render):
+                results = R.render_all(Path("source.mp4"), [candidate], output)
+            self.assertTrue(results[0]["ok"])
+            self.assertEqual(captured["text"], "HASIL AKHIR")
+            self.assertTrue(captured["exists_during_render"])
+            self.assertEqual(captured["events"][0]["start_seconds"], 2.0)
+            self.assertEqual(captured["events"][0]["end_seconds"], 4.5)
+            self.assertFalse(Path(captured["events"][0]["text_path"]).exists())
+            self.assertEqual(captured["style"], "default")
+
+
 class TestBuildCommand(unittest.TestCase):
     def test_structure(self):
         cmd = R.build_ffmpeg_command(Path("video.mp4"), 10.5, 13.0, Path("out.mp4"))
@@ -378,7 +439,9 @@ class TestRenderAllSubtitles(unittest.TestCase):
             ]
             seen = {}
 
-            def fake_render(video, start, end, out, video_filter, subtitle_path, overlay_text_path=None, text_placement="lower_third"):
+            def fake_render(video, start, end, out, video_filter, subtitle_path,
+                            overlay_text_path=None, text_placement="lower_third",
+                            overlay_events=None, subtitle_style="default"):
                 self.assertIsNotNone(subtitle_path)
                 self.assertTrue(subtitle_path.exists())
                 seen["srt"] = subtitle_path.read_text(encoding="utf-8")
@@ -529,3 +592,26 @@ class TestFFmpegSubtitleIntegration(unittest.TestCase):
             self.assertTrue(video, "Rendered MP4 is missing its video stream")
             self.assertTrue(audio, "Rendered MP4 is missing its audio stream")
             self.assertEqual((video[0]["width"], video[0]["height"]), (720, 1280))
+
+            timed_output = root / "rendered-with-timed-stage.mp4"
+            ok, error = R.render_clip(
+                source, 0, 2, timed_output, subtitle_path=subtitle,
+                overlay_events=[{
+                    "stage": "reveal",
+                    "text_path": str(overlay),
+                    "text_placement": "upper_third",
+                    "start_seconds": 0.25,
+                    "end_seconds": 1.25,
+                }],
+                subtitle_style="bold",
+            )
+            self.assertTrue(ok, error)
+            self.assertTrue(timed_output.is_file())
+            timed_probe = subprocess.run([
+                "ffprobe", "-v", "error", "-show_entries", "stream=codec_type",
+                "-of", "json", str(timed_output),
+            ], capture_output=True, text=True, timeout=30, check=True)
+            self.assertTrue(any(
+                stream.get("codec_type") == "video"
+                for stream in __import__("json").loads(timed_probe.stdout)["streams"]
+            ))
