@@ -64,6 +64,35 @@ class StructuredHarpTests(unittest.TestCase):
         self.assertIn("duration_outside_25_60_seconds", candidate["alasan_gugur"])
         self.assertNotIn("payoff_not_at_sentence_boundary", candidate["alasan_gugur"])
 
+    def test_later_hook_can_reframe_long_clip_without_cutting_payoff(self):
+        segments = [
+            {"index": 1, "start": 0.0, "end": 2.0,
+             "text": "Kali ini kita bandingkan hasil restorasi ini."},
+            {"index": 2, "start": 2.5, "end": 10.0,
+             "text": "Tapi kondisinya masih rusak dan kita belum tahu hasil akhirnya."},
+            {"index": 3, "start": 10.5, "end": 19.0,
+             "text": "Apa yang akan berubah setelah proses ini dilakukan?"},
+            {"index": 4, "start": 20.0, "end": 22.0,
+             "text": "Gak nyangka, ternyata hasilnya jauh berbeda."},
+            {"index": 5, "start": 22.5, "end": 30.0,
+             "text": "Tapi kita masih belum tahu apakah hasilnya akan bagus."},
+            {"index": 6, "start": 30.5, "end": 39.0,
+             "text": "Apa yang akan terjadi setelah tahap terakhir?"},
+            {"index": 7, "start": 40.0, "end": 42.0,
+             "text": "Inilah hasil pengecatan motor."},
+            {"index": 8, "start": 59.0, "end": 60.0,
+             "text": "Hasil akhirnya keren banget."},
+        ]
+        candidates = analyze_structured_candidates(segments, score_segment)
+        harp = [item for item in candidates if item["tipe"] == "harp"]
+        early = [item for item in harp if item["start"] == 0.0]
+        later = [item for item in harp if item["start"] == 20.0]
+        self.assertTrue(early)
+        self.assertTrue(later)
+        self.assertIn("duration_outside_25_60_seconds", early[0]["alasan_gugur"])
+        self.assertTrue(later[0]["harp_eligible"])
+        self.assertEqual(later[0]["end"], later[0]["segmen"]["payoff"]["end"] + 0.5)
+
     def test_hook_below_six_is_always_rejected_by_quality_gate(self):
         def weak_hook_scorer(text, category):
             if category == "HOOK":
