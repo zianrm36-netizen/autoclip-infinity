@@ -20,10 +20,12 @@ DEFAULT_VIDEO_FILTER = (
     "pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black"
 )
 FFMPEG_TIMEOUT_S = 300
-SUBTITLE_STYLE = (
-    "FontName=DejaVu Sans,FontSize=18,Outline=2,Shadow=1,"
-    "Alignment=2,MarginV=100"
-)
+SUBTITLE_STYLES = {
+    "default": "FontName=DejaVu Sans,FontSize=18,Outline=2,Shadow=1,Alignment=2,MarginV=100",
+    "bold": "FontName=DejaVu Sans,FontSize=20,Bold=1,Outline=3,Shadow=1,Alignment=2,MarginV=100",
+    "clean": "FontName=DejaVu Sans,FontSize=18,Outline=1,Shadow=0,Alignment=2,MarginV=90",
+    "compact": "FontName=DejaVu Sans,FontSize=16,Outline=2,Shadow=1,Alignment=2,MarginV=80",
+}
 
 
 def format_srt_timestamp(seconds: float) -> str:
@@ -83,32 +85,50 @@ def build_video_filter(
     subtitle_path: Path | None = None,
     overlay_text_path: Path | None = None,
     text_placement: str = "lower_third",
+    overlay_events: list[dict[str, Any]] | None = None,
+    subtitle_style: str = "default",
 ) -> str:
-    """Compose base video, subtitles, and optional safely file-backed title overlay."""
+    """Compose subtitles and bounded static/timed overlays from validated files."""
     filters = [video_filter]
+    if subtitle_style not in SUBTITLE_STYLES:
+        raise ValueError("unsupported subtitle style")
     if subtitle_path is not None:
         escaped = _escape_filter_path(subtitle_path)
         filters.append(
-            f"subtitles=filename='{escaped}':force_style='{SUBTITLE_STYLE}'"
+            f"subtitles=filename='{escaped}':force_style='{SUBTITLE_STYLES[subtitle_style]}'"
         )
+    y_positions = {
+        "top": "80", "upper_third": "h*0.22", "center": "(h-text_h)/2",
+        "lower_third": "h*0.62", "bottom": "h-text_h-150",
+        "dynamic_safe_area": "h*0.18",
+    }
     if overlay_text_path is not None:
-        if text_placement not in {
-            "top", "upper_third", "center", "lower_third", "bottom", "dynamic_safe_area"
-        }:
+        if text_placement not in y_positions:
             raise ValueError("unsupported text placement")
-        y_positions = {
-            "top": "80",
-            "upper_third": "h*0.22",
-            "center": "(h-text_h)/2",
-            "lower_third": "h*0.62",
-            "bottom": "h-text_h-150",
-            "dynamic_safe_area": "h*0.18",
-        }
         escaped = _escape_filter_path(overlay_text_path)
         filters.append(
             f"drawtext=textfile='{escaped}':fontcolor=white:fontsize=44:"
             f"borderw=3:bordercolor=black:box=1:boxcolor=black@0.45:"
             f"boxborderw=14:x=(w-text_w)/2:y={y_positions[text_placement]}"
+        )
+    for event in overlay_events or []:
+        if not isinstance(event, dict) or event.get("text_path") is None:
+            raise ValueError("invalid timed overlay event")
+        placement = event.get("text_placement")
+        start, end = event.get("start_seconds"), event.get("end_seconds")
+        if placement not in y_positions:
+            raise ValueError("unsupported timed overlay placement")
+        if (isinstance(start, bool) or not isinstance(start, (int, float))
+                or isinstance(end, bool) or not isinstance(end, (int, float))
+                or not math.isfinite(float(start)) or not math.isfinite(float(end))
+                or start < 0 or end <= start):
+            raise ValueError("invalid timed overlay interval")
+        escaped = _escape_filter_path(Path(event["text_path"]))
+        filters.append(
+            f"drawtext=textfile='{escaped}':fontcolor=white:fontsize=44:"
+            f"borderw=3:bordercolor=black:box=1:boxcolor=black@0.45:"
+            f"boxborderw=14:x=(w-text_w)/2:y={y_positions[placement]}:"
+            f"enable='between(t,{float(start):.3f},{float(end):.3f})'"
         )
     return ",".join(filters)
 
