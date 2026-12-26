@@ -49,8 +49,7 @@ ERRORS = {
 def _write_result(path: str, result: dict) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "
-", encoding="utf-8")
+    target.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
 def _safe_provider_error(body: bytes, status_code: int, model: str, latency_ms: int) -> dict:
