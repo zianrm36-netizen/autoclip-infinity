@@ -1,0 +1,84 @@
+import json
+import subprocess
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+from scripts.pipeline.visual_intelligence import (
+    VisualAnalysisError,
+    _parse_model_json,
+    analyze_video,
+    attach_visual_context,
+    sample_timestamps,
+)
+
+
+class FakeCompleted:
+    def __init__(self, stdout=b"", returncode=0):
+        self.stdout = stdout
+        self.returncode = returncode
+
+
+class VisualIntelligenceTests(unittest.TestCase):
+    def test_samples_are_bounded_and_inside_duration(self):
+        stamps = sample_timestamps(1000, 6)
+        self.assertEqual(len(stamps), 6)
+        self.assertTrue(all(0 < value < 1000 for value in stamps))
+        self.assertEqual(sample_timestamps(4), [2.0])
+
+    def test_rejects_invalid_sampling_arguments(self):
+        for duration in (0, -1, float("nan"), float("inf")):
+            with self.assertRaises(ValueError):
+                sample_timestamps(duration)
+        with self.assertRaises(ValueError):
+            sample_timestamps(10, 7)
+
+    def test_model_response_requires_exact_scene_count_and_fields(self):
+        valid = json.dumps({"scenes": [
+            {"description": "Motor terlihat dari samping", "action": "Diam", "objects": ["motor"], "text_regions": ["atas"]}
+        ]})
+        result = _parse_model_json(valid, [2.0])
+        self.assertEqual(result[0]["timestamp_seconds"], 2.0)
+        with self.assertRaises(VisualAnalysisError):
+            _parse_model_json('{"scenes":[]}', [2.0])
+
+    def test_attaches_only_nearby_frame_evidence(self):
+        candidates = [{"start_seconds": 10, "end_seconds": 20}]
+        scenes = [
+            {"timestamp_seconds": 15, "description": "panel motor"},
+            {"timestamp_seconds": 80, "description": "jauh"},
+        ]
+        result = attach_visual_context(candidates, scenes)
+        self.assertEqual(len(result[0]["visual_context"]), 1)
+        self.assertEqual(result[0]["visual_context"][0]["description"], "panel motor")
+
+    def test_missing_key_fails_closed_without_video_access(self):
+        result = analyze_video("missing.mp4", api_key="")
+        self.assertEqual(result["status"], "unavailable")
+        self.assertEqual(result["reason"], "missing_api_key")
+
+    def test_live_request_uses_bounded_frames_and_redacts_api_key(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"40.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"scenes": [
+                {"description": f"Frame {i}", "action": "terlihat", "objects": ["motor"], "text_regions": []}
+                for i in range(2)
+            ]})
+        }]}}]}
+        post = Mock(return_value=response)
+        result = analyze_video("video.mp4", api_key="secret-test", runner=runner, post=post)
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["frames_analyzed"], 2)
+        self.assertNotIn("secret-test", json.dumps(result))
+        payload = post.call_args.kwargs["json"]
+        self.assertLessEqual(len(payload["contents"][0]["parts"]), 1 + 2 * 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
