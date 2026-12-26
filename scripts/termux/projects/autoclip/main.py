@@ -541,7 +541,19 @@ def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int =
     if not bounded:
         return "Pesan terlalu panjang atau kosong. Coba kirim instruksi yang lebih singkat."
     conversation_json = json.dumps(bounded, ensure_ascii=False, separators=(",", ":"))
-    requested_at = datetime.now(timezone.utc).timestamp() - 5
+    list_args = [
+        "run", "list", "--repo", REPO, "--workflow", "ai-producer-chat.yml",
+        "--branch", DRIVE_REF, "--limit", "20",
+        "--json", "databaseId,status,conclusion,createdAt,headBranch,url",
+    ]
+    try:
+        before = json.loads(_gh(list_args, timeout=20).stdout or "[]")
+        previous_ids = {
+            item.get("databaseId") for item in before
+            if isinstance(item, dict) and isinstance(item.get("databaseId"), int)
+        }
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return "Belum bisa memeriksa riwayat AI Producer di GitHub Actions. Coba lagi."
     try:
         _gh([
             "workflow", "run", "ai-producer-chat.yml", "--repo", REPO,
@@ -558,25 +570,15 @@ def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int =
     run = None
     while time.monotonic() < deadline:
         try:
-            result = _gh([
-                "run", "list", "--repo", REPO, "--workflow", "ai-producer-chat.yml",
-                "--branch", DRIVE_REF, "--limit", "10",
-                "--json", "databaseId,status,conclusion,createdAt,headBranch,url",
-            ], timeout=20)
-            runs = json.loads(result.stdout or "[]")
+            runs = json.loads(_gh(list_args, timeout=20).stdout or "[]")
             for candidate in runs:
                 if not isinstance(candidate, dict) or candidate.get("headBranch") != DRIVE_REF:
                     continue
-                created = candidate.get("createdAt")
-                if not isinstance(created, str):
+                run_id = candidate.get("databaseId")
+                if not isinstance(run_id, int) or run_id in previous_ids:
                     continue
-                try:
-                    created_at = datetime.fromisoformat(created.replace("Z", "+00:00")).timestamp()
-                except ValueError:
-                    continue
-                if created_at >= requested_at:
-                    run = candidate
-                    break
+                run = candidate
+                break
             if run and run.get("status") == "completed":
                 break
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError):
