@@ -15,7 +15,10 @@ def valid_report():
         ],
         "quality_control": {
             "status": "passed",
-            "clips": [{"status": "passed"}, {"status": "passed"}],
+            "clips": [
+                {"status": "passed", "filename": "clip-01.mp4"},
+                {"status": "passed", "filename": "clip-02.mp4"},
+            ],
         },
     }
 
