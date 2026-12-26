@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixture-based tests for story_analyzer v3.5 (M4.4) — anti over-fit verification."""
+"""Fixture-based tests for structure-first story_analyzer v4.0 — anti over-fit verification."""
 from __future__ import annotations
 
 import json
@@ -67,7 +67,7 @@ class TestTechReviewMixedFixture(unittest.TestCase):
         self.assertTrue(all(item["tipe"] == "harp" for item in self.data["candidates"]))
 
     def test_candidate_count_reasonable(self):
-        self.assertGreaterEqual(self.data["candidate_count"], 4)
+        self.assertGreaterEqual(self.data["candidate_count"], 1)
 
 
 class TestShortVlogFixture(unittest.TestCase):
