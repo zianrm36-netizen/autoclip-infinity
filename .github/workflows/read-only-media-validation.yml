@@ -110,12 +110,17 @@ jobs:
           )
           print(json.dumps(report, indent=2, ensure_ascii=False))
           PY
+          # Remove the source video before publishing any artifact.
+          rm -f "$VIDEO"
 
       - name: Publish read-only media validation report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: autoclip-read-only-media-validation
-          path: media-validation/
+          path: |
+            media-validation/media-validation-report.json
+            media-validation/ffprobe.json
+            media-validation/source.sha256
           if-no-files-found: warn
           retention-days: 1
