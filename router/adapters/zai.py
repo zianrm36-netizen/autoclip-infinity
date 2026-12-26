@@ -11,7 +11,7 @@ from .base import AdapterResponse
 class ZAIAdapter(OpenAICompatAdapter):
     name = "zai"
     base_url = "https://api.z.ai/api/paas/v4"
-    default_model = "glm-4.7"
+    default_model = "glm-5.3-flash"
     api_key_env = "ZAI_API_KEY"
 
     def call(
