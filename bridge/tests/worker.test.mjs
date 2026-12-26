@@ -805,3 +805,102 @@ test("agent poll rejects malformed targeted task IDs without claiming work", asy
 });
 
 console.log("Bridge test harness: SQLite in-memory D1 adapter");
+
+
+test("retry lifecycle recovers twice, succeeds on final allowed attempt, and never double-claims", async (t) => {
+  const { sqlite, env } = await setup();
+  t.after(() => sqlite.close());
+
+  const created = await worker.fetch(
+    request("/v1/tasks", "POST", {
+      action: "process",
+      payload: { video: "retry-lifecycle-fixture.mp4" },
+    }), env
+  );
+  const taskId = (await created.json()).task.id;
+
+  async function claim(agentId) {
+    const response = await worker.fetch(
+      request("/v1/agent/poll", "POST", { agent_id: agentId, actions: ["process"] }), env
+    );
+    assert.equal(response.status, 200);
+    return (await response.json()).task;
+  }
+
+  async function report(status, leaseToken, retryable = false) {
+    return worker.fetch(
+      request(`/v1/agent/tasks/${taskId}/result`, "POST", {
+        status,
+        retryable,
+        error: status === "failed" ? "temporary provider timeout" : undefined,
+        result: status === "succeeded" ? { output_count: 3 } : undefined,
+        lease_token: leaseToken,
+      }), env
+    );
+  }
+
+  const first = await claim("lifecycle-agent-1");
+  assert.equal(first.id, taskId);
+  assert.equal(first.attempt_count, 1);
+
+  // A running task cannot be claimed by a second agent.
+  assert.equal(await claim("duplicate-agent"), null);
+
+  const firstFailure = await report("failed", first.lease_token, true);
+  const firstFailureBody = await firstFailure.json();
+  assert.equal(firstFailure.status, 200);
+  assert.equal(firstFailureBody.task.status, "queued");
+  assert.equal(firstFailureBody.retry_scheduled, true);
+
+  // A stale acknowledgement cannot schedule another retry.
+  const staleFirstReport = await report("failed", first.lease_token, true);
+  assert.equal(staleFirstReport.status, 409);
+
+  sqlite.prepare("UPDATE tasks SET next_retry_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1000).toISOString(), taskId);
+
+  const second = await claim("lifecycle-agent-2");
+  assert.equal(second.id, taskId);
+  assert.equal(second.attempt_count, 2);
+  assert.notEqual(second.lease_token, first.lease_token);
+
+  const secondFailure = await report("failed", second.lease_token, true);
+  const secondFailureBody = await secondFailure.json();
+  assert.equal(secondFailure.status, 200);
+  assert.equal(secondFailureBody.task.status, "queued");
+  assert.equal(secondFailureBody.retry_scheduled, true);
+
+  sqlite.prepare("UPDATE tasks SET next_retry_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1000).toISOString(), taskId);
+
+  const third = await claim("lifecycle-agent-3");
+  assert.equal(third.id, taskId);
+  assert.equal(third.attempt_count, 3);
+  assert.notEqual(third.lease_token, second.lease_token);
+
+  const success = await report("succeeded", third.lease_token);
+  const successBody = await success.json();
+  assert.equal(success.status, 200);
+  assert.equal(successBody.task.status, "succeeded");
+
+  // Terminal success cannot be claimed or overwritten by stale reports.
+  assert.equal(await claim("after-success-agent"), null);
+  const staleSecondReport = await report("failed", second.lease_token, true);
+  assert.equal(staleSecondReport.status, 409);
+
+  const finalRow = sqlite.prepare(
+    "SELECT status, attempt_count, max_attempts, lease_token, result_json FROM tasks WHERE id = ?"
+  ).get(taskId);
+  assert.equal(finalRow.status, "succeeded");
+  assert.equal(finalRow.attempt_count, 3);
+  assert.equal(finalRow.max_attempts, 3);
+  assert.equal(finalRow.lease_token, null);
+  assert.deepEqual(JSON.parse(finalRow.result_json), { output_count: 3 });
+
+  const recovery = sqlite.prepare(
+    "SELECT event, attempt_count FROM task_recovery_logs WHERE task_id = ? ORDER BY created_at, rowid"
+  ).all(taskId);
+  assert.equal(recovery.length, 2);
+  assert.deepEqual(recovery.map((entry) => entry.event), ["retry_scheduled", "retry_scheduled"]);
+  assert.deepEqual(recovery.map((entry) => entry.attempt_count), [1, 2]);
+});
