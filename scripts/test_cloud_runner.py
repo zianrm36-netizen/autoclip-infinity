@@ -1468,19 +1468,42 @@ class HarpStageCheckpointTests(unittest.TestCase):
             )
             old_checkpoint = root / "old-checkpoint" / "job-1"
             new_checkpoint = root / "new-checkpoint" / "job-1"
-            category = next(iter(pipeline.HARP_RULES))
             candidate = {
-                "category": category,
-                "start_seconds": 0,
-                "end_seconds": 2,
-                "duration_seconds": 2,
+                "tipe": "harp",
+                "harp_version": "4.0",
+                "harp_eligible": True,
+                "alasan_gugur": None,
+                "category": "HOOK",
+                "start": 0.0,
+                "end": 31.5,
+                "start_seconds": 0.0,
+                "end_seconds": 31.5,
+                "duration_seconds": 31.5,
                 "rule_score": 80,
                 "average_score": 80,
+                "skor_harp": 8.0,
+                "loop": False,
+                "attention_max_gap_seconds": 1.0,
+                "reveal_position_ratio": 14 / 31.5,
                 "confidence": "heuristic",
-                "evidence": "Halo dunia",
+                "evidence": "Kali ini kita bandingkan hasil restorasi ini. Tapi kondisinya masih rusak. Inilah hasil pengecatan motor. Hasil akhirnya keren banget.",
+                "segmen": {
+                    "hook": {"start": 0.0, "end": 2.0, "teks": "Kali ini kita bandingkan hasil restorasi ini.", "skor": 8.0, "sentence_boundary": True},
+                    "attention": {"start": 2.0, "end": 14.0, "teks": "Tapi kondisinya masih rusak. Apa yang sebenarnya terjadi?", "skor": 8.0},
+                    "reveal": {"start": 14.0, "end": 16.0, "teks": "Inilah hasil pengecatan motor.", "skor": 8.0, "sentence_boundary": True},
+                    "payoff": {"start": 29.0, "end": 31.0, "teks": "Hasil akhirnya keren banget.", "skor": 8.0, "sentence_boundary": True},
+                },
             }
+            valid_segments = [
+                {"index": 1, "start": 0.0, "end": 2.0, "text": "Kali ini kita bandingkan hasil restorasi ini."},
+                {"index": 2, "start": 2.5, "end": 5.0, "text": "Tapi kondisinya masih rusak."},
+                {"index": 3, "start": 6.0, "end": 9.0, "text": "Apa yang sebenarnya terjadi?"},
+                {"index": 4, "start": 9.0, "end": 13.0, "text": "Kita belum tahu bagaimana hasil akhirnya."},
+                {"index": 5, "start": 14.0, "end": 16.0, "text": "Inilah hasil pengecatan motor."},
+                {"index": 6, "start": 29.0, "end": 31.0, "text": "Hasil akhirnya keren banget."},
+            ]
             sequence = {"title": "opening", "candidate_count": 1}
-            with patch.object(pipeline, "parse_srt", return_value=[{"start": 0, "end": 2, "text": "Halo dunia"}]):
+            with patch.object(pipeline, "parse_srt", return_value=valid_segments):
                 with patch.object(pipeline, "analyze_segments", return_value=[candidate]) as analyze:
                     with patch.object(pipeline, "build_story_sequences", return_value=[sequence]):
                         with patch.object(pipeline, "render_all", return_value=[{"ok": True, "file": "clip_01.mp4"}]):
@@ -1494,7 +1517,7 @@ class HarpStageCheckpointTests(unittest.TestCase):
             self.assertFalse(first["harp_checkpoint_restored"])
             self.assertEqual(analyze.call_count, 1)
 
-            with patch.object(pipeline, "parse_srt", return_value=[{"start": 0, "end": 2, "text": "Halo dunia"}]):
+            with patch.object(pipeline, "parse_srt", return_value=valid_segments):
                 with patch.object(pipeline, "analyze_segments", side_effect=AssertionError("HARP should be restored")):
                     with patch.object(pipeline, "build_story_sequences", return_value=[sequence]):
                         with patch.object(pipeline, "render_all", return_value=[{"ok": True, "file": "clip_01.mp4"}]):
