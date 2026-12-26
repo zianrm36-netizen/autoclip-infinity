@@ -67,7 +67,14 @@ def analyze_campaign(
 ) -> dict[str, Any]:
     """Classify campaign intent and create bounded strategy; fail closed on uncertainty."""
     transcript = []
-    for item in segments[:36]:
+    if len(segments) > 36:
+        sample_indices = {
+            round(index * (len(segments) - 1) / 35) for index in range(36)
+        }
+        sampled_segments = [segments[index] for index in sorted(sample_indices)]
+    else:
+        sampled_segments = segments
+    for item in sampled_segments:
         if isinstance(item, dict):
             value = item.get("text")
             if isinstance(value, str) and value.strip():
