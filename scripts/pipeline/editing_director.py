@@ -91,7 +91,7 @@ def direct_candidates(candidates: list[dict[str, Any]], router: Any) -> dict[str
             "execution_authorized": False,
             "drive_write_authorized": False,
         }
-    except (AllProvidersExhausted, ValueError, TypeError, KeyError):
+    except Exception:
         return {
             "status": "unavailable",
             "directions": [],
