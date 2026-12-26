@@ -203,7 +203,7 @@ class AIProducerChatTests(unittest.TestCase):
             self.assertEqual(completed.returncode, 0, completed.stderr)
             payload = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(payload["status"], "unavailable")
-            self.assertIn("API key provider gratis", payload["message"])
+            self.assertIn("API key AI provider", payload["message"])
 
     def test_writes_response_artifact_as_json(self):
         with tempfile.TemporaryDirectory() as temp:
