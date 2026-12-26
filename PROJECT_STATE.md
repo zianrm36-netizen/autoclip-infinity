@@ -1,10 +1,11 @@
-## AI Producer Studio — Phase 9 final integration hardening (in progress)
+## AI Producer Studio — Phase 9 final integration hardening (engineering complete)
 
-- Final synthetic end-to-end integration test now passes the persisted full-pipeline report into the actual Drive upload eligibility validator after real FFmpeg rendering and Adaptive QC.
-- The test asserts a completed, AI-verified, QC-passed output is eligible, and downgrading QC to review is rejected. No Google Drive upload is performed.
+- **Merged:** [PR #135](https://github.com/zianrm36-netizen/autoclip-infinity/pull/135), commit `ada69c92ce44ac99d3ef7b8bfa5141267068da15`; staging branch verified identical to the merge commit.
+- **CI:** AUTOCLIP Pipeline Tests [run #51995647299](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51995647299) SUCCESS. Phase 8 Workspace Hub/AI Studio Tests [run #51995341960](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51995341960) and Pipeline Tests [run #51995341968](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51995341968) SUCCESS.
+- Final synthetic integration creates a local test video, performs a real FFmpeg 720x1280 render and full decode, runs Adaptive QC with deterministic test vision/AI, and validates the persisted report with the real Drive upload eligibility gate.
+- The test confirms a completed, AI-verified, QC-passed result is eligible and downgrading QC to review is rejected. It does not write to Google Drive.
 - Release integration guide: [docs/AI_PRODUCER_STUDIO_RELEASE_1_0.md](docs/AI_PRODUCER_STUDIO_RELEASE_1_0.md).
-- Remaining Phase 9 work: run CI, fix any integration failures, finalize release documentation and verify staging merge.
-- External checks remain separate: live public RSS/provider round-trip, Android UI, real-source Gemini Vision/QC, and separately approved Drive OUTPUT publication. Production readiness is not claimed.
+- **Engineering phases 1–9 are complete and merged to staging.** External checks remain: live public RSS/provider round-trip, Android UI, real-source Gemini Vision/QC, and separately approved Drive OUTPUT publication. Production readiness is not claimed.
 
 ## AI Producer Studio — Phase 8 implementation (2026-12-27)
 
