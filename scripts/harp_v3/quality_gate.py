@@ -115,12 +115,21 @@ def validate_candidates(
                         payoff = stages.get("payoff", {})
                         reveal = stages.get("reveal", {})
                         ratio = candidate.get("reveal_position_ratio")
+                        attention_gap = candidate.get("attention_max_gap_seconds")
                         if not isinstance(hook, dict) or not _number(hook.get("skor")) or hook["skor"] < 6:
                             reason = "hook_score_below_6"
+                        elif hook.get("sentence_boundary") is not True:
+                            reason = "hook_not_at_sentence_boundary"
+                        elif not _number(attention_gap) or attention_gap > 2:
+                            reason = "attention_dead_gap_over_2_seconds"
                         elif not isinstance(payoff, dict) or not _number(payoff.get("skor")) or payoff["skor"] < 6:
                             reason = "payoff_score_below_6"
                         elif not isinstance(reveal, dict):
                             reason = "missing_reveal_segment"
+                        elif reveal.get("sentence_boundary") is not True:
+                            reason = "reveal_not_at_sentence_boundary"
+                        elif payoff.get("sentence_boundary") is not True:
+                            reason = "payoff_not_at_sentence_boundary"
                         elif not _number(ratio) or not 0.40 <= ratio <= 0.75:
                             reason = "reveal_outside_40_75_percent"
                         elif start != hook.get("start"):
@@ -148,6 +157,10 @@ def validate_candidates(
                         reason = "moment_emotion_score_below_6"
                     elif not isinstance(hook, dict) or not _number(hook.get("skor")) or hook["skor"] < 6:
                         reason = "hook_score_below_6"
+                    elif hook.get("sentence_boundary") is not True:
+                        reason = "moment_not_at_sentence_boundary"
+                    elif not _number(hook.get("end")) or hook["end"] - hook.get("start", start) > 3:
+                        reason = "moment_hook_exceeds_3_seconds"
                     elif start != hook.get("start"):
                         reason = "clip_does_not_start_at_hook"
                     elif not 25 <= end - start <= 60:
