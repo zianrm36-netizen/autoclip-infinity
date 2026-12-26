@@ -63,6 +63,25 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertEqual(candidate["segmen"]["payoff"]["teks"],payload()["candidates"][0]["stages"]["payoff"]["text"])
         self.assertFalse(candidate["ai_verified"])
 
+
+    def test_ai_can_choose_a_standalone_moment_without_forcing_four_story_stages(self):
+        segments=[dict(x) for x in SEGMENTS]
+        segments.append({"start":5.0,"end":7.0,"text":"Wah, hasilnya keren banget!"})
+        moment={"candidates":[{
+            "type":"moment","start_seconds":5.0,"end_seconds":35.0,"category":"HOOK",
+            "moment":{"start_seconds":5.0,"end_seconds":7.0,
+                      "text":"Wah, hasilnya keren banget!","score":8,
+                      "sentence_boundary":True},
+            "editorial_score":8,"reason":"reaksi spontan yang kuat",
+        }]}
+        result=parse_response(json.dumps(moment,ensure_ascii=False),segments,35.0)
+        self.assertEqual(len(result["candidates"]),1)
+        candidate=result["candidates"][0]
+        self.assertEqual(candidate["tipe"],"moment")
+        self.assertEqual(list(candidate["segmen"]),["hook"])
+        self.assertEqual(candidate["start_seconds"],5.0)
+        self.assertEqual(candidate["end_seconds"],35.0)
+
     def test_ai_can_return_no_candidates_without_fabrication(self):
         result=parse_response('{"candidates":[]}',SEGMENTS,35.0)
         self.assertEqual(result["status"],"success")
