@@ -13,8 +13,8 @@ on:
       - "scripts/cloud_runner.py"
       - "scripts/ai_supervisor.py"
       - "scripts/test_ai_supervisor.py"
-      - "scripts/ai_supervisor.py"
-      - "scripts/test_ai_supervisor.py"
+      - "scripts/provider_intelligence.py"
+      - "scripts/test_provider_intelligence.py"
       - "scripts/test_cloud_runner.py"
       - "scripts/test_supervisor_cloud_runner_simulation.py"
       - "scripts/source_preflight.py"
@@ -43,6 +43,8 @@ on:
       - "scripts/harp_v3/**"
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
+      - "scripts/provider_intelligence.py"
+      - "scripts/test_provider_intelligence.py"
       - "scripts/test_cloud_runner.py"
       - "scripts/test_supervisor_cloud_runner_simulation.py"
       - "scripts/source_preflight.py"
@@ -104,6 +106,9 @@ jobs:
 
       - name: Test AI Supervisor policy and advisory fallback
         run: python -m unittest scripts.test_ai_supervisor -v
+
+      - name: Test AI Supervisor provider intelligence
+        run: python -m unittest scripts.test_provider_intelligence -v
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
