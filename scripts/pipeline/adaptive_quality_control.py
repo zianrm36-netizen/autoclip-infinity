@@ -1,0 +1,374 @@
+"""Adaptive post-render quality control for technical and evidence-led clip review.
+
+Technical checks are deterministic. Gemini Vision provides bounded frame snapshots;
+the existing AI Router reviews those snapshots against HARP/campaign evidence.
+Unavailable or malformed AI evidence fails closed to human review.
+"""
+from __future__ import annotations
+
+import json
+import math
+import os
+import subprocess
+from pathlib import Path
+from typing import Any, Callable
+
+from scripts.pipeline.visual_intelligence import analyze_video
+
+MAX_REVIEW_CLIPS = 5
+VISION_FRAMES_PER_CLIP = 2
+MIN_PASS_SCORE = 7
+MAX_PROMPT_CHARS = 18_000
+
+
+def _finite_number(value: Any) -> bool:
+    return (
+        not isinstance(value, bool)
+        and isinstance(value, (int, float))
+        and math.isfinite(float(value))
+    )
+
+
+def inspect_rendered_clip(
+    clip: dict[str, Any],
+    runner: Callable[..., Any] = subprocess.run,
+) -> dict[str, Any]:
+    """Probe and fully decode one rendered MP4; never modifies the file."""
+    path_value = clip.get("output_path")
+    path = Path(path_value) if isinstance(path_value, str) and path_value else None
+    checks: dict[str, Any] = {
+        "file_exists": bool(path and path.is_file()),
+        "non_empty": False,
+        "probe_valid": False,
+        "video_h264": False,
+        "portrait_720x1280": False,
+        "duration_valid": False,
+        "full_decode": False,
+        "audio_present": False,
+    }
+    reasons: list[str] = []
+    if path is None or not path.is_file():
+        return {"status": "rejected", "checks": checks, "reasons": ["rendered_file_missing"]}
+    try:
+        size = path.stat().st_size
+    except OSError:
+        size = 0
+    checks["non_empty"] = size > 0
+    if not checks["non_empty"]:
+        return {"status": "rejected", "checks": checks, "reasons": ["rendered_file_empty"]}
+
+    try:
+        probe = runner(
+            [
+                "ffprobe", "-v", "error", "-show_entries",
+                "format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate",
+                "-of", "json", str(path),
+            ],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        return {
+            "status": "rejected", "checks": checks,
+            "reasons": [f"ffprobe_unavailable:{type(exc).__name__}"],
+        }
+    if getattr(probe, "returncode", 1) != 0:
+        return {"status": "rejected", "checks": checks, "reasons": ["ffprobe_failed"]}
+    try:
+        payload = json.loads(probe.stdout)
+        streams = payload.get("streams", [])
+        fmt = payload.get("format", {})
+        if not isinstance(streams, list) or not isinstance(fmt, dict):
+            raise ValueError("invalid ffprobe structure")
+        video = next(
+            (item for item in streams if isinstance(item, dict) and item.get("codec_type") == "video"),
+            None,
+        )
+        audio = next(
+            (item for item in streams if isinstance(item, dict) and item.get("codec_type") == "audio"),
+            None,
+        )
+        if video is None:
+            raise ValueError("video stream missing")
+        checks["probe_valid"] = True
+        checks["video_h264"] = video.get("codec_name") == "h264"
+        checks["portrait_720x1280"] = video.get("width") == 720 and video.get("height") == 1280
+        checks["audio_present"] = audio is not None
+        actual_duration = float(fmt.get("duration"))
+        expected_duration = float(clip.get("duration_seconds"))
+        checks["duration_valid"] = (
+            math.isfinite(actual_duration)
+            and math.isfinite(expected_duration)
+            and expected_duration > 0
+            and abs(actual_duration - expected_duration) <= max(1.0, expected_duration * 0.04)
+        )
+    except (ValueError, TypeError, KeyError, StopIteration, json.JSONDecodeError):
+        return {"status": "rejected", "checks": checks, "reasons": ["ffprobe_metadata_invalid"]}
+
+    if not checks["video_h264"]:
+        reasons.append("video_codec_not_h264")
+    if not checks["portrait_720x1280"]:
+        reasons.append("resolution_not_720x1280")
+    if not checks["duration_valid"]:
+        reasons.append("duration_mismatch")
+    if not checks["audio_present"]:
+        reasons.append("audio_stream_missing")
+
+    try:
+        decoded = runner(
+            ["ffmpeg", "-hide_banner", "-v", "error", "-i", str(path), "-f", "null", "-"],
+            capture_output=True, text=True, timeout=120, check=False,
+        )
+        checks["full_decode"] = getattr(decoded, "returncode", 1) == 0
+    except (OSError, subprocess.SubprocessError):
+        checks["full_decode"] = False
+    if not checks["full_decode"]:
+        reasons.append("full_decode_failed")
+
+    hard_fail = (
+        not checks["probe_valid"]
+        or not checks["video_h264"]
+        or not checks["portrait_720x1280"]
+        or not checks["duration_valid"]
+        or not checks["full_decode"]
+    )
+    if hard_fail:
+        status = "rejected"
+    elif reasons:
+        status = "review"
+    else:
+        status = "passed"
+    return {"status": status, "checks": checks, "reasons": reasons}
+
+
+def _candidate_for_clip(clip: dict[str, Any], candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        try:
+            if (
+                abs(float(candidate.get("start_seconds")) - float(clip.get("start_seconds"))) <= 0.05
+                and abs(float(candidate.get("end_seconds")) - float(clip.get("end_seconds"))) <= 0.05
+            ):
+                return candidate
+        except (TypeError, ValueError):
+            continue
+    return {}
+
+
+def _candidate_evidence(candidate: dict[str, Any]) -> dict[str, Any]:
+    segments = candidate.get("segmen", {})
+    normalized_segments = {}
+    if isinstance(segments, dict):
+        for stage in ("hook", "attention", "reveal", "payoff"):
+            item = segments.get(stage)
+            if isinstance(item, dict):
+                normalized_segments[stage] = {
+                    "start": item.get("start"),
+                    "end": item.get("end"),
+                    "text": str(item.get("teks", ""))[:240],
+                    "score": item.get("skor"),
+                }
+    events = candidate.get("overlay_events", [])
+    normalized_events = [
+        {
+            "stage": event.get("stage"),
+            "text": str(event.get("on_screen_text", ""))[:100],
+            "placement": event.get("text_placement"),
+        }
+        for event in events[:4]
+        if isinstance(event, dict)
+    ] if isinstance(events, list) else []
+    return {
+        "candidate_type": candidate.get("tipe", candidate.get("category")),
+        "harp_score": candidate.get("skor_harp"),
+        "segments": normalized_segments,
+        "overlay_events": normalized_events,
+        "subtitle_style": candidate.get("subtitle_style", "default"),
+        "ai_reason": str(candidate.get("ai_reason", ""))[:180],
+    }
+
+
+def _parse_ai_review(content: str, expected_count: int) -> dict[int, dict[str, Any]]:
+    if not isinstance(content, str) or len(content) > MAX_PROMPT_CHARS:
+        raise ValueError("AI quality response missing or oversized")
+    try:
+        payload = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise ValueError("AI quality response is not valid JSON") from exc
+    rows = payload.get("results") if isinstance(payload, dict) else None
+    if not isinstance(rows, list) or len(rows) != expected_count:
+        raise ValueError("AI quality response count mismatch")
+    parsed: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError("AI quality result must be an object")
+        index, score, decision = row.get("index"), row.get("score"), row.get("decision")
+        if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < expected_count:
+            raise ValueError("AI quality result index invalid")
+        if index in parsed:
+            raise ValueError("AI quality result index duplicated")
+        if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 10:
+            raise ValueError("AI quality score invalid")
+        if decision not in {"pass", "review", "reject"}:
+            raise ValueError("AI quality decision invalid")
+        flags = {}
+        for key in ("campaign_alignment", "story_coherence", "text_evidence_alignment", "visual_alignment"):
+            value = row.get(key)
+            if not isinstance(value, bool):
+                raise ValueError(f"AI quality flag {key} invalid")
+            flags[key] = value
+        lists = {}
+        for key in ("issues", "recommendations"):
+            value = row.get(key, [])
+            if not isinstance(value, list) or len(value) > 5 or not all(
+                isinstance(item, str) and len(item) <= 180 for item in value
+            ):
+                raise ValueError(f"AI quality {key} invalid")
+            lists[key] = [item.strip() for item in value if item.strip()]
+        parsed[index] = {
+            "score": score, "decision": decision, "checks": flags,
+            "issues": lists["issues"], "recommendations": lists["recommendations"],
+        }
+    if set(parsed) != set(range(expected_count)):
+        raise ValueError("AI quality results incomplete")
+    return parsed
+
+
+def _build_review_prompt(items: list[dict[str, Any]], campaign: dict[str, Any]) -> str:
+    payload = {"campaign": campaign, "clips": items}
+    return (
+        "You are a conservative post-render quality reviewer for short-form video clips. "
+        "Review ONLY the supplied HARP v4 transcript evidence, campaign strategy, editing "
+        "directions, and sampled rendered-frame descriptions. Do not invent unseen details. "
+        "Do not propose changing clip boundaries, timestamps, HARP eligibility, or cutting "
+        "the payoff. Judge whether the actual sampled visuals support the stated content, "
+        "whether the overlay text is evidence-aligned, and whether the narrative fulfills "
+        "its hook/payoff. A sparse frame sample is not proof of continuous visual quality. "
+        "Return JSON only: {results:[{index,score,decision,campaign_alignment,story_coherence,"
+        "text_evidence_alignment,visual_alignment,issues,recommendations}]}. score is integer "
+        "0-10; decision is pass/review/reject. Use review if evidence is insufficient. "
+        "Pass only if all four flags are true and score >= 7. "
+        + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    )[:MAX_PROMPT_CHARS]
+
+
+def assess_rendered_clips(
+    render_results: list[dict[str, Any]],
+    candidates: list[dict[str, Any]],
+    campaign_result: dict[str, Any] | None,
+    router: Any | None,
+    enable_visual_review: bool | None = None,
+    vision_analyzer: Callable[..., dict[str, Any]] = analyze_video,
+    runner: Callable[..., Any] = subprocess.run,
+) -> dict[str, Any]:
+    """Inspect all rendered outputs and apply a fail-closed AI evidence review."""
+    if enable_visual_review is None:
+        enable_visual_review = os.environ.get("AUTOCLIP_ENABLE_POST_RENDER_VISION", "false").lower() == "true"
+    if not isinstance(render_results, list) or not render_results:
+        return {
+            "status": "rejected", "reason": "no_rendered_clips", "clips": [],
+            "execution_authorized": False, "drive_write_authorized": False,
+        }
+    if len(render_results) > MAX_REVIEW_CLIPS:
+        return {
+            "status": "rejected", "reason": "clip_count_exceeds_review_budget", "clips": [],
+            "execution_authorized": False, "drive_write_authorized": False,
+        }
+
+    inspected: list[dict[str, Any]] = []
+    prompt_items: list[dict[str, Any]] = []
+    for index, clip in enumerate(render_results):
+        if not isinstance(clip, dict) or clip.get("ok") is not True:
+            inspected.append({
+                "index": index, "filename": clip.get("filename") if isinstance(clip, dict) else None,
+                "status": "rejected", "technical": {"status": "rejected", "reasons": ["render_not_successful"]},
+                "vision": {"status": "unavailable", "scenes": []}, "ai_review": None,
+            })
+            continue
+        technical = inspect_rendered_clip(clip, runner=runner)
+        vision: dict[str, Any] = {"status": "disabled", "scenes": []}
+        if technical["status"] != "rejected" and enable_visual_review:
+            path = clip.get("output_path")
+            vision = vision_analyzer(path, max_frames=VISION_FRAMES_PER_CLIP)
+        candidate = _candidate_for_clip(clip, candidates)
+        inspected.append({
+            "index": index, "filename": clip.get("filename"),
+            "status": technical["status"], "technical": technical,
+            "vision": {
+                "status": vision.get("status", "unavailable"),
+                "provider": vision.get("provider"),
+                "frames_analyzed": vision.get("frames_analyzed", 0),
+                "scenes": vision.get("scenes", [])[:VISION_FRAMES_PER_CLIP],
+            },
+            "ai_review": None,
+        })
+        prompt_items.append({
+            "index": index,
+            "clip": {
+                "filename": clip.get("filename"),
+                "category": clip.get("category"),
+                "duration_seconds": clip.get("duration_seconds"),
+                "rule_score": clip.get("rule_score"),
+                "evidence": str(clip.get("evidence", ""))[:240],
+            },
+            "harp_and_editing": _candidate_evidence(candidate),
+            "technical_status": technical["status"],
+            "vision_status": vision.get("status", "disabled"),
+            "visual_evidence": vision.get("scenes", [])[:VISION_FRAMES_PER_CLIP],
+        })
+
+    if any(item["status"] == "rejected" for item in inspected):
+        overall = "rejected"
+        ai_reason = "technical_quality_gate_failed"
+    elif router is None:
+        overall = "review"
+        ai_reason = "ai_router_unavailable"
+    elif any(item["vision"]["status"] != "success" for item in inspected):
+        overall = "review"
+        ai_reason = "rendered_visual_review_unavailable"
+    else:
+        try:
+            response = router.route_call([{
+                "role": "user", "content": _build_review_prompt(
+                    prompt_items,
+                    (campaign_result or {}).get("strategy") or {},
+                ),
+            }])
+            if not getattr(response, "ok", False):
+                raise ValueError("AI Router did not return a successful response")
+            ai_results = _parse_ai_review(response.content or "", len(inspected))
+            for item in inspected:
+                review = ai_results[item["index"]]
+                item["ai_review"] = review
+                if review["decision"] == "reject" or review["score"] < 5:
+                    item["status"] = "rejected"
+                elif (
+                    review["decision"] != "pass"
+                    or review["score"] < MIN_PASS_SCORE
+                    or not all(review["checks"].values())
+                    or item["technical"]["status"] != "passed"
+                ):
+                    item["status"] = "review"
+                else:
+                    item["status"] = "passed"
+            overall = (
+                "rejected" if any(item["status"] == "rejected" for item in inspected)
+                else "review" if any(item["status"] != "passed" for item in inspected)
+                else "passed"
+            )
+            ai_reason = None
+        except Exception as exc:
+            overall = "review"
+            ai_reason = f"ai_quality_review_unavailable:{type(exc).__name__}"
+
+    return {
+        "status": overall,
+        "reason": ai_reason,
+        "clips_reviewed": len(inspected),
+        "clips_passed": sum(item["status"] == "passed" for item in inspected),
+        "clips_review": sum(item["status"] == "review" for item in inspected),
+        "clips_rejected": sum(item["status"] == "rejected" for item in inspected),
+        "clips": inspected,
+        "execution_authorized": False,
+        "drive_write_authorized": False,
+    }
