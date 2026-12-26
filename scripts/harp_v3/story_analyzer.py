@@ -15,6 +15,7 @@ HARP_RULES = {
     "HOOK": {
         "phrases": [
             "kalian gak salah denger",
+            "akan menentukan",
             "kali ini kita bandingkan",
             "hari ini kita bandingkan",
             "review kali ini",
@@ -44,7 +45,7 @@ HARP_RULES = {
         "keywords": [
             "challenge", "tantangan", "rahasia",
             "review", "unboxing", "kamera", "produk", "motor", "mobil",
-            "laptop", "smartphone", "gadget", "perbandingan",
+            "laptop", "smartphone", "gadget", "perbandingan", "vintage",
             "mustahil", "mengejutkan",
         ],
     },
@@ -52,6 +53,11 @@ HARP_RULES = {
         "phrases": [
             "kondisi motornya",
             "apa perbedaan",
+            "menentukan mana",
+            "mana yang paling bisa menghasilkan",
+            "mereka akan lihat hasil fotonya",
+            "lebih bagus dibanding",
+            "foto alam sih dia juara",
             "yang membedakan",
             "kelebihan dan kekurangan",
             "dibandingkan dengan",
@@ -82,6 +88,7 @@ HARP_RULES = {
         "keywords": [
             "rusak", "retak", "patah", "baret",
             "fitur", "spesifikasi", "harga", "kualitas", "performa",
+            "vintage", "waterproof", "shockproof", "traveling", "adventure", "outdoor",
             "baterai", "kamera", "lensa", "mesin", "material",
             "lecet", "kusam", "terbengkalai",
             "kendala", "masalah",
@@ -385,7 +392,7 @@ def build_story_sequences(candidates, beam_width=64):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="AUTOCLIP INFINITY HARP Story Analyzer v3.3"
+        description="AUTOCLIP INFINITY HARP Story Analyzer v3.5"
     )
 
     parser.add_argument("srt", help="Input SRT file")
@@ -417,7 +424,7 @@ def main():
     }
 
     report = {
-        "analyzer_version": "3.4",
+        "analyzer_version": "3.5",
         "source": Path(args.srt).name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
@@ -453,7 +460,7 @@ def main():
         encoding="utf-8"
     )
 
-    print("HARP STORY ANALYZER V3.3 COMPLETED")
+    print("HARP STORY ANALYZER V3.5 COMPLETED")
     print("Segments:", len(segments))
     print("Candidates:", len(candidates))
     print("Sequences:", len(sequences))
