@@ -47,6 +47,12 @@ class UploadEligibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(UploadEligibilityError, "every rendered clip"):
             validate_upload_report(report)
 
+    def test_blocks_quality_result_for_different_filename(self):
+        report = valid_report()
+        report["quality_control"]["clips"][0]["filename"] = "other.mp4"
+        with self.assertRaisesRegex(UploadEligibilityError, "identity"):
+            validate_upload_report(report)
+
     def test_blocks_partial_pipeline(self):
         report = valid_report()
         report["status"] = "completed_partial"
