@@ -11,7 +11,7 @@ if str(THIS_DIR) not in sys.path:
 from quality_gate import validate_candidates
 
 
-def candidate(start=0, end=20, score=80, category="HOOK", evidence="real transcript"):
+def candidate(start=0, end=30, score=80, category="HARP", evidence="real transcript"):
     return {
         "tipe": "harp",
         "harp_eligible": True,
@@ -24,7 +24,7 @@ def candidate(start=0, end=20, score=80, category="HOOK", evidence="real transcr
         "segmen": {
             "hook": {"start": start, "end": start + 2, "skor": 8},
             "attention": {"start": start + 2, "end": start + 10, "skor": 8},
-            "reveal": {"start": start + 10, "end": start + 12, "skor": 8},
+            "reveal": {"start": start + 15, "end": start + 17, "skor": 8},
             "payoff": {"start": end - 2.5, "end": end - 0.5, "skor": 8},
         },
         "reveal_position_ratio": 0.5,
@@ -98,18 +98,18 @@ class TestQualityGate(unittest.TestCase):
         )
 
     def test_keeps_strongest_same_category_overlap(self):
-        weak = candidate(start=0, end=20, score=55)
-        strong = candidate(start=2, end=22, score=95)
+        weak = candidate(start=0, end=30, score=55)
+        strong = candidate(start=2, end=32, score=95)
         accepted, rejected = validate_candidates([weak, strong], 120)
         self.assertEqual(accepted, [strong])
         self.assertEqual(rejected[0]["reason"], "same_category_overlap")
 
-    def test_allows_different_categories_to_overlap(self):
-        hook = candidate(category="HOOK")
-        reveal = candidate(category="REVEAL", score=70)
-        accepted, rejected = validate_candidates([hook, reveal], 120)
-        self.assertEqual(len(accepted), 2)
-        self.assertEqual(rejected, [])
+    def test_suppresses_overlapping_harp_clips(self):
+        first = candidate(start=0, end=30, score=80)
+        second = candidate(start=2, end=32, score=70)
+        accepted, rejected = validate_candidates([first, second], 120)
+        self.assertEqual(accepted, [first])
+        self.assertEqual(rejected[0]["reason"], "same_category_overlap")
 
     def test_rejects_excessive_duration(self):
         accepted, rejected = validate_candidates(
