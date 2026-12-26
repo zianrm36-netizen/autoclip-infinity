@@ -22,7 +22,7 @@ class TestOpenAICompatAdapters(unittest.TestCase):
         (OpenRouterAdapter, "https://openrouter.ai/api/v1/chat/completions",
          "openrouter/free", "OPENROUTER_API_KEY"),
         (ZAIAdapter, "https://api.z.ai/api/paas/v4/chat/completions",
-         "glm-4.7-flash", "ZAI_API_KEY"),
+         "glm-4.5-flash", "ZAI_API_KEY"),
     ]
 
     def test_200_ok_for_all(self):
@@ -46,8 +46,8 @@ class TestOpenAICompatAdapters(unittest.TestCase):
     def test_zai_text_model_can_be_overridden_with_an_approved_free_model(self):
         with patch("router.adapters.openai_compat.requests.post") as post:
             post.return_value = mk_resp(200, {"choices": [{"message": {"content": "ok"}}]})
-            ZAIAdapter().call([{"role": "user", "content": "x"}], model="glm-4.5-flash")
-            self.assertEqual(post.call_args_list[0].kwargs["json"]["model"], "glm-4.5-flash")
+            ZAIAdapter().call([{"role": "user", "content": "x"}], model="glm-4.7-flash")
+            self.assertEqual(post.call_args_list[0].kwargs["json"]["model"], "glm-4.7-flash")
 
     def test_zai_falls_back_once_to_other_free_text_model_on_overload(self):
         with patch("router.adapters.openai_compat.requests.post") as post:
@@ -59,9 +59,9 @@ class TestOpenAICompatAdapters(unittest.TestCase):
         self.assertTrue(result.ok)
         self.assertEqual(result.content, "fallback-ok")
         self.assertEqual(post.call_count, 2)
-        self.assertEqual(post.call_args_list[0].kwargs["json"]["model"], "glm-4.7-flash")
-        self.assertEqual(post.call_args_list[1].kwargs["json"]["model"], "glm-4.5-flash")
-        self.assertIn("fallback_from_glm-4.7-flash", result.reason)
+        self.assertEqual(post.call_args_list[0].kwargs["json"]["model"], "glm-4.5-flash")
+        self.assertEqual(post.call_args_list[1].kwargs["json"]["model"], "glm-4.7-flash")
+        self.assertIn("fallback_from_glm-4.5-flash", result.reason)
 
     def test_zai_does_not_fallback_for_auth_or_billing_errors(self):
         for status in (401, 402, 403):
