@@ -14,6 +14,7 @@ from quality_gate import validate_candidates
 def candidate(start=0, end=30, score=80, category="HARP", evidence="real transcript"):
     return {
         "tipe": "harp",
+        "harp_version": "4.0",
         "harp_eligible": True,
         "alasan_gugur": None,
         "category": "HOOK",
@@ -53,6 +54,13 @@ class TestQualityGate(unittest.TestCase):
         accepted, rejected = validate_candidates([weak], 120)
         self.assertEqual(accepted, [])
         self.assertEqual(rejected[0]["reason"], "reveal_outside_40_75_percent")
+
+    def test_rejects_wrong_harp_version(self):
+        old = candidate()
+        old["harp_version"] = "3.5"
+        accepted, rejected = validate_candidates([old], 120)
+        self.assertEqual(accepted, [])
+        self.assertEqual(rejected[0]["reason"], "unsupported_harp_version")
 
     def test_requires_structured_harp_schema(self):
         legacy = {
