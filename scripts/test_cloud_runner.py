@@ -22,6 +22,8 @@ from scripts.cloud_runner import (
     verify_drive_upload,
     verify_local_clips,
     probe_source_media,
+    set_active_stage,
+    write_supervisor_failure_report,
 )
 
 
@@ -1600,3 +1602,55 @@ class DestinationPreflightOrderTests(unittest.TestCase):
         self.assertIn("python scripts/configure_rclone_from_secrets.py", workflow)
         self.assertNotIn("EXPIRED_PLACEHOLDER", workflow)
         self.assertIn("python scripts/verify_drive_root.py", workflow)
+
+
+class CloudRunnerSupervisorReportTests(unittest.TestCase):
+    def test_transient_failure_writes_bounded_advisory_report_without_recovery(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with (
+                patch("scripts.cloud_runner.WORK", root),
+                patch("scripts.cloud_runner.CHECKPOINTS", root / "checkpoints"),
+                patch("scripts.cloud_runner.CHECKPOINT_RESTORE", root / "restore"),
+                patch.dict(os.environ, {
+                    "GROQ_API_KEY": "", "GEMINI_API_KEY": "", "OPENROUTER_API_KEY": "",
+                }),
+            ):
+                set_active_stage("whisper_transcription")
+                result = write_supervisor_failure_report(
+                    {"id": "task-1", "attempt_count": 1},
+                    TimeoutError("temporary network timeout"),
+                )
+                report = json.loads((root / "reports" / "supervisor_report.json").read_text())
+        self.assertEqual(report["stage"], "whisper_transcription")
+        self.assertEqual(report["action"], "retry_stage")
+        self.assertTrue(report["bridge_retryable"])
+        self.assertFalse(report["automatic_recovery_executed"])
+        self.assertFalse(report["execution_authorized"])
+        self.assertFalse(report["drive_write_authorized"])
+        self.assertEqual(result["assistant_provider"], "local_fallback")
+
+    def test_permanent_failure_stops_and_redacts_credentials_in_report(self):
+        secret = "ghp_abcdefghijklmnopqrstuvwxyz1234567890"
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            with (
+                patch("scripts.cloud_runner.WORK", root),
+                patch("scripts.cloud_runner.CHECKPOINTS", root / "checkpoints"),
+                patch("scripts.cloud_runner.CHECKPOINT_RESTORE", root / "restore"),
+                patch.dict(os.environ, {
+                    "GROQ_API_KEY": "", "GEMINI_API_KEY": "", "OPENROUTER_API_KEY": "",
+                }),
+            ):
+                set_active_stage("drive_upload")
+                result = write_supervisor_failure_report(
+                    {"id": "task-2", "attempt_count": 0},
+                    RuntimeError(f"Authorization: Bearer {secret}"),
+                )
+                raw_report = (root / "reports" / "supervisor_report.json").read_text()
+                report = json.loads(raw_report)
+        self.assertEqual(report["action"], "stop_and_report")
+        self.assertFalse(report["bridge_retryable"])
+        self.assertNotIn(secret, raw_report)
+        self.assertIn("[REDACTED]", raw_report)
+        self.assertFalse(result["automatic_recovery_executed"])
