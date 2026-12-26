@@ -1,3 +1,13 @@
+## AI Editorial Engine migration — implementation in review
+
+- User approved replacing the standalone HARP candidate generator with AI-owned editorial discovery; HARP v4 Hook/Attention/Reveal/Payoff standards are retained as AI policy.
+- Implementation branch: feat/ai-editorial-engine; PR #138 is open against cloud-agent-integration-staging. Latest PR CI on head e0a4bbe60ea564ed0129b0055e43c923bf555131 passed: AUTOCLIP Pipeline Tests [run #52005653543](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52005653543) SUCCESS and AUTOCLIP Bridge Tests [run #52005653525](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52005653525) SUCCESS. PR #138 remains open and unmerged; these are PR checks, not post-merge validation.
+- New runtime order: Visual Intelligence → Campaign Intelligence → AI Editorial candidate discovery → AI verification → Editing Director → FFmpeg Renderer → Adaptive QC.
+- The previous zero-candidate HARP early return is removed. AI may choose a complete story, a self-contained moment, or no candidate; AI/provider failure does not fall back to lexical candidate generation.
+- Technical FFprobe/FFmpeg validation, upload eligibility, separate processing/upload consents, and read-only/owner-only boundaries remain unchanged.
+- No live video processing, rendering, Drive write, deployment, or queue claim is part of this code migration.
+- Design and safety contract: [docs/AI_EDITORIAL_ENGINE.md](docs/AI_EDITORIAL_ENGINE.md).
+
 ## AI Producer Studio — Phase 9 final integration hardening (engineering complete)
 
 - **Merged:** [PR #135](https://github.com/zianrm36-netizen/autoclip-infinity/pull/135), commit `ada69c92ce44ac99d3ef7b8bfa5141267068da15`; staging branch verified identical to the merge commit.

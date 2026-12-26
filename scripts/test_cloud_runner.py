@@ -1455,82 +1455,57 @@ class HarpStageCheckpointTests(unittest.TestCase):
                 analyzer_version="3.2",
             ))
 
-    def test_pipeline_reuses_prior_harp_checkpoint_without_reanalyzing(self):
+    def test_pipeline_ignores_legacy_harp_checkpoint_arguments(self):
         from scripts.pipeline import full_pipeline as pipeline
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             video = root / "source.mp4"
             transcript = root / "transcript.srt"
             video.write_bytes(b"fake-video-for-unit-test")
-            transcript.write_text(
-                "1\\n00:00:00,000 --> 00:00:02,000\\nHalo dunia\\n",
-                encoding="utf-8",
-            )
+            transcript.write_text("synthetic transcript", encoding="utf-8")
             old_checkpoint = root / "old-checkpoint" / "job-1"
             new_checkpoint = root / "new-checkpoint" / "job-1"
-            candidate = {
-                "tipe": "harp",
-                "harp_version": "4.0",
-                "harp_eligible": True,
-                "alasan_gugur": None,
-                "category": "HOOK",
-                "start": 0.0,
-                "end": 31.5,
-                "start_seconds": 0.0,
-                "end_seconds": 31.5,
-                "duration_seconds": 31.5,
-                "rule_score": 80,
-                "average_score": 80,
-                "skor_harp": 8.0,
-                "loop": False,
-                "attention_max_gap_seconds": 1.0,
-                "reveal_position_ratio": 14 / 31.5,
-                "confidence": "heuristic",
-                "evidence": "Kali ini kita bandingkan hasil restorasi ini. Tapi kondisinya masih rusak. Inilah hasil pengecatan motor. Hasil akhirnya keren banget.",
-                "segmen": {
-                    "hook": {"start": 0.0, "end": 2.0, "teks": "Kali ini kita bandingkan hasil restorasi ini.", "skor": 8.0, "sentence_boundary": True},
-                    "attention": {"start": 2.0, "end": 14.0, "teks": "Tapi kondisinya masih rusak. Apa yang sebenarnya terjadi?", "skor": 8.0},
-                    "reveal": {"start": 14.0, "end": 16.0, "teks": "Inilah hasil pengecatan motor.", "skor": 8.0, "sentence_boundary": True},
-                    "payoff": {"start": 29.0, "end": 31.0, "teks": "Hasil akhirnya keren banget.", "skor": 8.0, "sentence_boundary": True},
-                },
-            }
             valid_segments = [
-                {"index": 1, "start": 0.0, "end": 2.0, "text": "Kali ini kita bandingkan hasil restorasi ini."},
-                {"index": 2, "start": 2.5, "end": 5.0, "text": "Tapi kondisinya masih rusak."},
-                {"index": 3, "start": 6.0, "end": 9.0, "text": "Apa yang sebenarnya terjadi?"},
-                {"index": 4, "start": 9.0, "end": 13.0, "text": "Kita belum tahu bagaimana hasil akhirnya."},
-                {"index": 5, "start": 14.0, "end": 16.0, "text": "Inilah hasil pengecatan motor."},
-                {"index": 6, "start": 29.0, "end": 31.0, "text": "Hasil akhirnya keren banget."},
+                {"index": 1, "start": 0.0, "end": 2.0, "text": "Halo dunia"},
             ]
-            sequence = {"title": "opening", "candidate_count": 1}
-            with patch.object(pipeline, "parse_srt", return_value=valid_segments):
-                with patch.object(pipeline, "analyze_segments", return_value=[candidate]) as analyze:
-                    with patch.object(pipeline, "build_story_sequences", return_value=[sequence]):
-                        with patch.object(pipeline, "render_all", return_value=[{"ok": True, "file": "clip_01.mp4"}]):
-                            first = pipeline.run_pipeline(
-                                video, transcript, root / "first-output",
-                                job_id="job-1", max_clips=1,
-                                checkpoint_dir=old_checkpoint,
-                                checkpoint_identity={"task_id": "task-1", "source_sha256": "a" * 64},
-                            )
-            self.assertEqual(first["status"], "completed_no_verified_candidates")
-            self.assertFalse(first["harp_checkpoint_restored"])
-            self.assertEqual(analyze.call_count, 1)
-
-            with patch.object(pipeline, "parse_srt", return_value=valid_segments):
-                with patch.object(pipeline, "analyze_segments", side_effect=AssertionError("HARP should be restored")):
-                    with patch.object(pipeline, "build_story_sequences", return_value=[sequence]):
-                        with patch.object(pipeline, "render_all", return_value=[{"ok": True, "file": "clip_01.mp4"}]):
-                            second = pipeline.run_pipeline(
-                                video, transcript, root / "second-output",
-                                job_id="job-1", max_clips=1,
-                                checkpoint_dir=new_checkpoint,
-                                checkpoint_restore_dir=old_checkpoint,
-                                checkpoint_identity={"task_id": "task-1", "source_sha256": "a" * 64},
-                            )
-            self.assertEqual(second["status"], "completed_no_verified_candidates")
-            self.assertTrue(second["harp_checkpoint_restored"])
-            self.assertTrue((new_checkpoint / "harp_analysis.json").is_file())
+            discovery = {
+                "status": "success", "ai_verified": True, "candidates": [],
+                "rejected_candidates": [], "candidates_before": 0, "candidates_after": 0,
+                "ai_provider_used": "groq", "fallback_reason": None,
+            }
+            campaign = {
+                "status": "unavailable", "strategy": None,
+                "execution_authorized": False, "drive_write_authorized": False,
+            }
+            with patch.object(pipeline, "parse_srt", return_value=valid_segments), \
+                 patch.object(pipeline, "analyze_campaign", return_value=campaign), \
+                 patch.object(pipeline, "discover_candidates", return_value=discovery) as discover, \
+                 patch.object(pipeline, "verify_candidates") as verify, \
+                 patch.object(pipeline, "render_all") as render:
+                first = pipeline.run_pipeline(
+                    video, transcript, root / "first-output",
+                    job_id="job-1", max_clips=1, router=object(),
+                    enable_visual_analysis=False,
+                    checkpoint_dir=old_checkpoint,
+                    checkpoint_identity={"task_id": "task-1", "source_sha256": "a" * 64},
+                )
+                second = pipeline.run_pipeline(
+                    video, transcript, root / "second-output",
+                    job_id="job-1", max_clips=1, router=object(),
+                    enable_visual_analysis=False,
+                    checkpoint_dir=new_checkpoint,
+                    checkpoint_restore_dir=old_checkpoint,
+                    checkpoint_identity={"task_id": "task-1", "source_sha256": "a" * 64},
+                )
+            self.assertEqual(first["status"], "completed_no_candidates")
+            self.assertEqual(second["status"], "completed_no_candidates")
+            self.assertTrue(first["legacy_harp_checkpoint_ignored"])
+            self.assertTrue(second["legacy_harp_checkpoint_ignored"])
+            self.assertEqual(discover.call_count, 2)
+            verify.assert_not_called()
+            render.assert_not_called()
+            self.assertFalse((old_checkpoint / "harp_analysis.json").exists())
+            self.assertFalse((new_checkpoint / "harp_analysis.json").exists())
 
     def test_refuses_to_overwrite_existing_harp_checkpoint(self):
         from scripts.pipeline.stage_checkpoint import save_harp_checkpoint

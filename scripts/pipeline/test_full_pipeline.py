@@ -109,9 +109,9 @@ class TestBuildStoryReport(unittest.TestCase):
         cands = [{"category": "HOOK", "rule_score": 35}]
         seqs = [{"stages": {}, "completed_stages": [], "sequence_complete": False}]
         report = FP.build_story_report(segs, cands, seqs, "test.srt")
-        self.assertEqual(report["analyzer_version"], "4.0")
-        self.assertEqual(report["quality_gate"]["status"], "applied")
-        self.assertEqual(report["quality_gate"]["accepted"], 1)
+        self.assertEqual(report["analyzer_version"], "AI_EDITORIAL_1.0")
+        self.assertEqual(report["editorial_policy"]["status"], "ai_decided_with_deterministic_safety_validation")
+        self.assertEqual(report["editorial_policy"]["accepted"], 1)
         self.assertEqual(report["source"], "test.srt")
         self.assertEqual(report["segment_count"], 1)
         self.assertEqual(report["candidate_count"], 1)
@@ -146,11 +146,11 @@ class TestPipelineOptionValidation(unittest.TestCase):
                     make_video(root), make_srt(root), root / "out",
                     max_clips=3, min_confidence=8,
                 )
-            self.assertEqual(report["status"], "completed_no_verified_candidates")
+            self.assertEqual(report["status"], "completed_ai_unavailable")
             self.assertEqual(report["min_confidence"], 8)
 
 
-class TestHarpCheckpointReuse(unittest.TestCase):
+class TestLegacyHarpCheckpointRetirement(unittest.TestCase):
     def test_same_checkpoint_directory_reuses_without_overwrite_error(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -174,10 +174,10 @@ class TestHarpCheckpointReuse(unittest.TestCase):
                     checkpoint_dir=checkpoint_dir,
                     checkpoint_identity=identity,
                 )
-            self.assertEqual(first["status"], "completed_no_verified_candidates")
-            self.assertEqual(second["status"], "completed_no_verified_candidates")
-            self.assertTrue(second["harp_checkpoint_restored"])
-            self.assertTrue((checkpoint_dir / "harp_analysis.json").is_file())
+            self.assertEqual(first["status"], "completed_ai_unavailable")
+            self.assertEqual(second["status"], "completed_ai_unavailable")
+            self.assertTrue(second["legacy_harp_checkpoint_ignored"])
+            self.assertFalse((checkpoint_dir / "harp_analysis.json").exists())
 
 
 class TestRunPipelineEarlyFailures(unittest.TestCase):
@@ -278,6 +278,29 @@ def _fake_render(results_ok: list[bool]):
     return out
 
 
+def _fake_discovery_result(candidates=None):
+    if candidates is None:
+        candidates = [{
+            "tipe": "ai_editorial", "category": "HOOK",
+            "start_seconds": 0.0, "end_seconds": 30.0,
+            "duration_seconds": 30.0, "rule_score": 80.0,
+            "editorial_score": 8.0, "evidence": "synthetic editorial evidence",
+            "segmen": {
+                "hook": {"start": 0.0, "end": 2.5, "teks": "Hook", "skor": 8, "sentence_boundary": True},
+                "attention": {"start": 2.5, "end": 14.0, "teks": "Attention", "skor": 8, "sentence_boundary": True},
+                "reveal": {"start": 14.0, "end": 22.0, "teks": "Reveal", "skor": 8, "sentence_boundary": True},
+                "payoff": {"start": 22.0, "end": 29.5, "teks": "Payoff", "skor": 9, "sentence_boundary": True},
+            },
+        }]
+    return {
+        "status": "success", "ai_verified": True,
+        "candidates": candidates, "rejected_candidates": [],
+        "candidates_before": len(candidates), "candidates_after": len(candidates),
+        "ai_provider_used": "groq", "fallback_reason": None,
+        "execution_authorized": False, "drive_write_authorized": False,
+    }
+
+
 class TestRunPipelineFlow(unittest.TestCase):
     def test_happy_path_with_router(self):
         with tempfile.TemporaryDirectory() as td:
@@ -285,7 +308,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             video = make_video(td_p)
             srt = make_srt(td_p)
             out = td_p / "out"
-            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+            with patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
                  patch.object(FP, "render_all", return_value=_fake_render([True, True])) as render_mock, \
                  patch.object(FP, "assess_rendered_clips", side_effect=lambda clips, *args, **kwargs: _fake_quality_control(clips)):
                 report = FP.run_pipeline(video, srt, out, router=object(), job_id="TEST-001")
@@ -345,8 +369,9 @@ class TestRunPipelineFlow(unittest.TestCase):
                 "execution_authorized": False, "drive_write_authorized": False,
             }
             with patch.object(FP, "analyze_video", return_value=visual_result) as vision, \
-                 patch.object(FP, "verify_candidates", return_value=verified) as verify, \
                  patch.object(FP, "analyze_campaign", return_value=campaign_result) as campaign, \
+                 patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=verified) as verify, \
                  patch.object(FP, "direct_candidates", return_value=director_result) as director, \
                  patch.object(FP, "render_all", return_value=_fake_render([True])) as render, \
                  patch.object(FP, "assess_rendered_clips", side_effect=lambda clips, *args, **kwargs: _fake_quality_control(clips)):
@@ -386,9 +411,9 @@ class TestRunPipelineFlow(unittest.TestCase):
             with patch.object(FP, "render_all", return_value=_fake_render([True])) as render_mock:
                 report = FP.run_pipeline(video, srt, out, router=None)
             self.assertFalse(report["ai_verified"])
-            self.assertEqual(report["fallback_reason"], "no_router_provided")
-            self.assertEqual(report["status"], "completed_no_verified_candidates")
-            self.assertEqual(report["counts"]["verified"], 0)
+            self.assertEqual(report["ai_editorial_fallback_reason"], "no_router_provided")
+            self.assertEqual(report["status"], "completed_ai_unavailable")
+            self.assertEqual(report["counts"].get("verified", 0), 0)
             render_mock.assert_not_called()
 
     def test_verify_exception_fallback(self):
@@ -397,12 +422,13 @@ class TestRunPipelineFlow(unittest.TestCase):
             video = make_video(td_p)
             srt = make_srt(td_p)
             out = td_p / "out"
-            with patch.object(FP, "verify_candidates", side_effect=RuntimeError("boom")) as verify_mock:
+            with patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", side_effect=RuntimeError("boom")) as verify_mock:
                 with patch.object(FP, "render_all", return_value=_fake_render([True])) as render_mock:
                     report = FP.run_pipeline(video, srt, out, router=object())
             self.assertFalse(report["ai_verified"])
             self.assertIn("verify_exception", report["fallback_reason"])
-            self.assertEqual(report["status"], "completed_no_verified_candidates")
+            self.assertEqual(report["status"], "completed_ai_unavailable")
             self.assertEqual(report["counts"]["verified"], 0)
             verify_mock.assert_called_once()
             render_mock.assert_not_called()
@@ -413,21 +439,68 @@ class TestRunPipelineFlow(unittest.TestCase):
             srt = make_srt(td_p)
             out = td_p / "out"
             zero = _fake_verify_result(before=3, after=0, ai_verified=True)
-            with patch.object(FP, "verify_candidates", return_value=zero):
+            with patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=zero):
                 report = FP.run_pipeline(video, srt, out, router=object())
             self.assertEqual(report["status"], "completed_no_verified_candidates")
             self.assertEqual(report["counts"]["verified"], 0)
 
-    def test_empty_candidates_early_exit(self):
+    def test_no_router_does_not_use_heuristic_candidate_fallback(self):
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
             video = make_video(td_p)
             srt = make_srt(td_p, content=EMPTY_MATCH_SRT)
             out = td_p / "out"
             report = FP.run_pipeline(video, srt, out)
-            self.assertEqual(report["status"], "completed_no_candidates")
+            self.assertEqual(report["status"], "completed_ai_unavailable")
             self.assertEqual(report["counts"]["candidates"], 0)
             self.assertTrue((out / "story_candidates.json").exists())
+
+
+    def test_visual_and_campaign_run_before_ai_discovery_even_when_no_candidate_exists(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            video, srt, out = make_video(root), make_srt(root), root / "out"
+            order = []
+            visual = {
+                "status": "success", "provider": "gemini", "frames_analyzed": 2,
+                "scenes": [{"timestamp_seconds": 10.0, "description": "camera close-up"}],
+            }
+            campaign = {
+                "status": "success",
+                "strategy": {"campaign_type": "product_review", "confidence": 8},
+                "execution_authorized": False, "drive_write_authorized": False,
+            }
+            empty = {
+                "status": "success", "ai_verified": True, "candidates": [],
+                "rejected_candidates": [], "candidates_before": 0, "candidates_after": 0,
+                "ai_provider_used": "groq", "fallback_reason": None,
+            }
+            def run_visual(*args, **kwargs):
+                order.append("visual")
+                return visual
+            def run_campaign(*args, **kwargs):
+                order.append("campaign")
+                return campaign
+            def run_discovery(*args, **kwargs):
+                order.append("discovery")
+                return empty
+            with patch.object(FP, "analyze_video", side_effect=run_visual), \
+                 patch.object(FP, "analyze_campaign", side_effect=run_campaign), \
+                 patch.object(FP, "discover_candidates", side_effect=run_discovery), \
+                 patch.object(FP, "verify_candidates") as verify, \
+                 patch.object(FP, "render_all") as render:
+                report = FP.run_pipeline(
+                    video, srt, out, router=object(), enable_visual_analysis=True
+                )
+            self.assertEqual(order, ["visual", "campaign", "discovery"])
+            self.assertEqual(report["status"], "completed_no_candidates")
+            self.assertEqual(report["visual_analysis_status"], "success")
+            self.assertEqual(report["campaign_strategy_status"], "success")
+            self.assertTrue((out / "visual_analysis.json").is_file())
+            self.assertTrue((out / "campaign_strategy.json").is_file())
+            verify.assert_not_called()
+            render.assert_not_called()
 
     def test_quality_review_is_reported_and_blocks_completed_state(self):
         with tempfile.TemporaryDirectory() as td:
@@ -435,7 +508,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             video, srt, out = make_video(root), make_srt(root), root / "out"
             verified = _fake_verify_result(before=1, after=1)
             render_results = _fake_render([True])
-            with patch.object(FP, "verify_candidates", return_value=verified), \
+            with patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=verified), \
                  patch.object(FP, "analyze_campaign", return_value={
                      "status": "unavailable", "strategy": None,
                  }), \
@@ -457,7 +531,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             video = make_video(td_p)
             srt = make_srt(td_p)
             out = td_p / "out"
-            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+            with patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
                  patch.object(FP, "render_all", return_value=_fake_render([True, False])):
                 report = FP.run_pipeline(video, srt, out, router=object())
             self.assertEqual(report["status"], "completed_partial")
@@ -470,7 +545,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             video = make_video(td_p)
             srt = make_srt(td_p)
             out = td_p / "out"
-            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+            with patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
                  patch.object(FP, "render_all", return_value=_fake_render([False, False])):
                 report = FP.run_pipeline(video, srt, out, router=object())
             self.assertEqual(report["status"], "failed_render")
@@ -482,7 +558,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             video = make_video(td_p)
             srt = make_srt(td_p)
             out = td_p / "out"
-            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+            with patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
                  patch.object(FP, "render_all", side_effect=RuntimeError("ffmpeg exploded")):
                 report = FP.run_pipeline(video, srt, out, router=object())
             self.assertEqual(report["status"], "failed")
@@ -494,7 +571,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             video = make_video(td_p)
             srt = make_srt(td_p)
             out = td_p / "out"
-            with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
+            with patch.object(FP, "discover_candidates", return_value=_fake_discovery_result()), \
+                 patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
                  patch.object(FP, "render_all", return_value=_fake_render([True])), \
                  patch.object(FP, "assess_rendered_clips", side_effect=lambda clips, *args, **kwargs: _fake_quality_control(clips)):
                 FP.run_pipeline(video, srt, out, router=object(), job_id="MY-JOB")

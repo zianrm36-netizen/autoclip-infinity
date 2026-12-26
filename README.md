@@ -2,6 +2,8 @@
 
 Automated video clipping pipeline — cloud-operated, free-AI only. Termux is an optional project-control surface through the `workspace` launcher, not a video-processing runtime.
 
+**AI Editorial Engine migration (staging PR):** the active pipeline is being changed from lexical HARP candidate generation to AI-first editorial discovery. Visual Intelligence and Campaign Intelligence run before the AI discovers clips; HARP v4's Hook/Attention/Reveal/Payoff standards become policy inside AI Editorial, with an AI-selected standalone moment path when a full story arc is not present. FFmpeg/FFprobe checks and post-render AI QC remain. Provider failure does not fall back to heuristic candidates. No render or Drive write is enabled by this migration. See [docs/AI_EDITORIAL_ENGINE.md](docs/AI_EDITORIAL_ENGINE.md).
+
 **Release baseline:** v1.0.0 (historical release baseline; current integration status is recorded below).
 **Operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive remains the INPUT/OUTPUT store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare are not required or part of the active operating path. Video processing runs only on cloud runners.
 **AI Producer Studio:** Phase 2 visual intelligence, Phase 3 evidence-led campaign intelligence, and Phase 4 adaptive HARP-stage editing are implemented in staging through [PR #127](https://github.com/zianrm36-netizen/autoclip-infinity/pull/127) and [PR #128](https://github.com/zianrm36-netizen/autoclip-infinity/pull/128). Phase 4 adds separate Hook/Attention/Reveal/Payoff or moment directions, HARP-derived timed overlays, visual-safe placement, and renderer-owned subtitle presets. Live real-video provider and Android UI validation remain pending. Phase 2 was delivered through [PR #119](https://github.com/zianrm36-netizen/autoclip-infinity/pull/119), [PR #121](https://github.com/zianrm36-netizen/autoclip-infinity/pull/121), and [PR #122](https://github.com/zianrm36-netizen/autoclip-infinity/pull/122).
@@ -29,10 +31,11 @@ Use the Termux `workspace` launcher as an optional mobile control surface, or op
 
 Pipeline stages (all in cloud):
 1. **Whisper Large-v3-Turbo** — extract audio + transcribe → transcript.srt
-2. **Story Analyzer v3.3 + Quality Gate** — heuristic candidate detection (HOOK/ATTENTION/REVEAL/PAYOFF/CTA)
-3. **AI Verifier** — batch verify candidates via free AI providers with failover (Groq → Gemini → OpenRouter)
-4. **Renderer** — ffmpeg clip cuts (720x1280 vertical, H.264 + AAC)
-5. **Output** — uploads to Drive `OUTPUT/{job_id}/PIPELINE/`
+2. **Visual + Campaign Intelligence** — understand scenes, transcript, and campaign intent before candidate discovery
+3. **AI Editorial Intelligence** — discover story candidates and apply Hook/Attention/Reveal/Payoff standards semantically
+4. **AI Verifier + Editing Director** — independently verify evidence and create bounded editing directions
+5. **Renderer + Adaptive QC** — FFmpeg renders 720x1280; deterministic media checks and AI review assess outputs
+6. **Output** — publication to Drive OUTPUT remains separately consent-gated
 
 ## Quick Start (Cloud — no Termux required)
 

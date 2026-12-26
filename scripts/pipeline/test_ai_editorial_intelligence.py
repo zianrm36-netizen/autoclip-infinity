@@ -1,0 +1,169 @@
+import json
+import unittest
+from types import SimpleNamespace
+
+from scripts.pipeline.ai_editorial_intelligence import (
+    build_prompt, discover_candidates, parse_response,
+)
+
+SEGMENTS = [
+    {"start":0.0,"end":2.5,"text":"Kali ini kita bandingkan lima kamera Kodak."},
+    {"start":2.5,"end":5.0,"text":"Kondisi pertama punya warna yang sangat vintage."},
+    {"start":5.0,"end":8.0,"text":"Tapi hasil fotonya berbeda ketika digunakan."},
+    {"start":8.0,"end":11.0,"text":"Kita lihat detail gambar dari setiap kamera."},
+    {"start":11.0,"end":14.5,"text":"Hasil kamera kedua lebih terang."},
+    {"start":15.0,"end":18.0,"text":"Inilah hasil foto dari kamera ketiga."},
+    {"start":18.0,"end":21.0,"text":"Warna yang dihasilkan terlihat lebih hangat."},
+    {"start":21.0,"end":24.0,"text":"Detail objek masih terlihat jelas."},
+    {"start":24.0,"end":27.0,"text":"Menurut saya kamera kedua paling menarik."},
+    {"start":27.0,"end":30.0,"text":"Hasil akhirnya punya karakter vintage."},
+    {"start":30.0,"end":34.5,"text":"Kalau harus memilih saya pilih kamera kedua."},
+]
+
+def payload():
+    return {"candidates":[{
+        "start_seconds":0.0,"end_seconds":35.0,"category":"HOOK",
+        "stages":{
+            "hook":{"start_seconds":0.0,"end_seconds":2.5,
+                    "text":"Kali ini kita bandingkan lima kamera Kodak.","score":8,
+                    "sentence_boundary":True},
+            "attention":{"start_seconds":2.5,"end_seconds":14.5,
+                         "text":"Kondisi pertama punya warna yang sangat vintage. Tapi hasil fotonya berbeda ketika digunakan. Kita lihat detail gambar dari setiap kamera. Hasil kamera kedua lebih terang.",
+                         "score":8,"sentence_boundary":True},
+            "reveal":{"start_seconds":15.0,"end_seconds":24.0,
+                      "text":"Inilah hasil foto dari kamera ketiga. Warna yang dihasilkan terlihat lebih hangat. Detail objek masih terlihat jelas.",
+                      "score":8,"sentence_boundary":True},
+            "payoff":{"start_seconds":24.0,"end_seconds":34.5,
+                      "text":"Menurut saya kamera kedua paling menarik. Hasil akhirnya punya karakter vintage. Kalau harus memilih saya pilih kamera kedua.",
+                      "score":9,"sentence_boundary":True},
+        },
+        "editorial_score":8.35,"loop_connected":False,
+        "reason":"Perbandingan memiliki pembuka, proses evaluasi, hasil dan pilihan akhir."
+    }]}
+
+class FakeRouter:
+    def __init__(self, content=None, ok=True):
+        self.content=json.dumps(content if content is not None else payload(),ensure_ascii=False)
+        self.ok=ok
+        self.calls=[]
+        self.states={}
+    def route_call(self,messages):
+        self.calls.append(messages)
+        return SimpleNamespace(ok=self.ok,content=self.content,reason="provider unavailable")
+
+class EditorialDiscoveryTests(unittest.TestCase):
+    def test_valid_ai_story_becomes_renderer_compatible_candidate(self):
+        result=parse_response(json.dumps(payload(),ensure_ascii=False),SEGMENTS,35.0)
+        self.assertEqual(result["status"],"success")
+        self.assertEqual(len(result["candidates"]),1)
+        candidate=result["candidates"][0]
+        self.assertEqual(candidate["tipe"],"ai_editorial")
+        self.assertEqual(candidate["start_seconds"],0.0)
+        self.assertEqual(candidate["end_seconds"],35.0)
+        self.assertEqual(candidate["segmen"]["payoff"]["teks"],payload()["candidates"][0]["stages"]["payoff"]["text"])
+        self.assertFalse(candidate["ai_verified"])
+
+
+    def test_ai_can_choose_a_standalone_moment_without_forcing_four_story_stages(self):
+        segments=[dict(x) for x in SEGMENTS]
+        segments.append({"start":5.0,"end":7.0,"text":"Wah, hasilnya keren banget!"})
+        moment={"candidates":[{
+            "type":"moment","start_seconds":5.0,"end_seconds":35.0,"category":"HOOK",
+            "moment":{"start_seconds":5.0,"end_seconds":7.0,
+                      "text":"Wah, hasilnya keren banget!","score":8,
+                      "sentence_boundary":True},
+            "editorial_score":8,"reason":"reaksi spontan yang kuat",
+        }]}
+        result=parse_response(json.dumps(moment,ensure_ascii=False),segments,35.0)
+        self.assertEqual(len(result["candidates"]),1)
+        candidate=result["candidates"][0]
+        self.assertEqual(candidate["tipe"],"moment")
+        self.assertEqual(list(candidate["segmen"]),["hook"])
+        self.assertEqual(candidate["start_seconds"],5.0)
+        self.assertEqual(candidate["end_seconds"],35.0)
+
+    def test_ai_can_return_no_candidates_without_fabrication(self):
+        result=parse_response('{"candidates":[]}',SEGMENTS,35.0)
+        self.assertEqual(result["status"],"success")
+        self.assertEqual(result["candidates"],[])
+        self.assertEqual(result["candidates_before"],0)
+
+    def test_rejects_unverifiable_transcript_evidence(self):
+        data=payload()
+        data["candidates"][0]["stages"]["hook"]["text"]="Kamera ini harganya paling murah."
+        result=parse_response(json.dumps(data),SEGMENTS,35.0)
+        self.assertEqual(result["candidates"],[])
+        self.assertIn("verbatim",result["rejected_candidates"][0]["reason"])
+
+    def test_rejects_hook_payoff_below_six(self):
+        data=payload()
+        data["candidates"][0]["stages"]["payoff"]["score"]=5
+        result=parse_response(json.dumps(data),SEGMENTS,35.0)
+        self.assertEqual(result["candidates"],[])
+        self.assertIn("score below 6",result["rejected_candidates"][0]["reason"])
+
+    def test_rejects_reveal_outside_required_window(self):
+        data=payload()
+        data["candidates"][0]["end_seconds"]=40.0
+        result=parse_response(json.dumps(data),SEGMENTS,40.0)
+        self.assertEqual(result["candidates"],[])
+        self.assertIn("reveal outside 40-75 percent",result["rejected_candidates"][0]["reason"])
+
+    def test_rejects_payoff_cut_without_breath(self):
+        data=payload()
+        data["candidates"][0]["end_seconds"]=34.5
+        result=parse_response(json.dumps(data),SEGMENTS,35.0)
+        self.assertEqual(result["candidates"],[])
+        self.assertIn("breathing room",result["rejected_candidates"][0]["reason"])
+
+    def test_rejects_attention_gap_over_two_seconds(self):
+        segments=[dict(x) for x in SEGMENTS]
+        segments[2]["start"]=8.0
+        segments[2]["end"]=11.0
+        result=parse_response(json.dumps(payload()),segments,35.0)
+        self.assertEqual(result["candidates"],[])
+        self.assertIn("gap exceeds 2",result["rejected_candidates"][0]["reason"])
+
+
+    def test_overlapping_story_candidates_are_deduplicated(self):
+        data=payload()
+        duplicate=json.loads(json.dumps(data["candidates"][0]))
+        duplicate["end_seconds"]=34.0
+        duplicate["stages"]["payoff"]["end_seconds"]=33.5
+        duplicate["editorial_score"]=8.0
+        data["candidates"].append(duplicate)
+        result=parse_response(json.dumps(data),SEGMENTS,35.0)
+        self.assertEqual(len(result["candidates"]),1)
+        self.assertEqual(len(result["rejected_candidates"]),1)
+        self.assertIn("overlaps",result["rejected_candidates"][0]["reason"])
+
+    def test_prompt_uses_full_story_visual_and_campaign_context(self):
+        prompt=build_prompt(SEGMENTS,[{"timestamp_seconds":15,"description":"close-up camera","action":"kamera dipegang"}],
+                            {"strategy":{"campaign_type":"product_review"}},35.0)
+        self.assertIn("product_review",prompt)
+        self.assertIn("close-up camera",prompt)
+        self.assertIn("Payoff",prompt)
+        self.assertIn("candidates kosong",prompt)
+
+    def test_discovery_calls_router_and_returns_advisory_only(self):
+        router=FakeRouter()
+        result=discover_candidates(SEGMENTS,[],{"strategy":{"campaign_type":"product_review"}},router,35.0)
+        self.assertEqual(result["status"],"success")
+        self.assertEqual(len(result["candidates"]),1)
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+        self.assertEqual(len(router.calls),1)
+
+    def test_provider_failure_fails_closed(self):
+        result=discover_candidates(SEGMENTS,[],{},FakeRouter(ok=False),35.0)
+        self.assertEqual(result["status"],"unavailable")
+        self.assertEqual(result["candidates"],[])
+        self.assertFalse(result["ai_verified"])
+
+    def test_no_router_never_uses_heuristic_fallback(self):
+        result=discover_candidates(SEGMENTS,[],{},None,35.0)
+        self.assertEqual(result["fallback_reason"],"no_router_provided")
+        self.assertEqual(result["candidates"],[])
+
+if __name__=="__main__":
+    unittest.main()

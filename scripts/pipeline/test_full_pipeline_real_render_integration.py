@@ -1,4 +1,4 @@
-"""End-to-end integration test for HARP -> AI verification -> real FFmpeg render.
+"""End-to-end integration test for AI editorial discovery -> verification -> real FFmpeg render.
 
 Uses a generated local fixture and a deterministic verifier stub. No network,
 Google Drive, Bridge, queue, or production resources are accessed.
@@ -23,7 +23,7 @@ from scripts.pipeline.upload_eligibility import UploadEligibilityError, validate
     "FFmpeg and FFprobe are required for the real-render integration test",
 )
 class TestFullPipelineRealRenderIntegration(unittest.TestCase):
-    def test_harp_verified_candidate_renders_and_passes_media_probe(self):
+    def test_ai_editorial_candidate_renders_and_passes_media_probe(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             video = root / "synthetic-source.mp4"
@@ -61,10 +61,8 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             )
 
             candidate = {
-                "tipe": "harp",
-                "harp_version": "4.0",
-                "harp_eligible": True,
-                "alasan_gugur": None,
+                "tipe": "ai_editorial",
+                "editorial_framework": "AI_EDITORIAL_1.0",
                 "category": "HOOK",
                 "start": 1.0,
                 "end": 31.5,
@@ -73,14 +71,14 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                 "duration_seconds": 30.5,
                 "rule_score": 80,
                 "average_score": 80,
-                "skor_harp": 8.0,
-                "loop": False,
+                "editorial_score": 8.0,
+                "loop_connected": False,
                 "attention_max_gap_seconds": 1.0,
                 "reveal_position_ratio": 13 / 30.5,
                 "evidence": "Kali ini kita bandingkan hasil restorasi ini. Tapi kondisinya masih rusak. Apa yang sebenarnya terjadi? Kita belum tahu bagaimana hasil akhirnya. Inilah hasil pengecatan motor. Hasil akhirnya keren banget.",
                 "segmen": {
                     "hook": {"start": 1.0, "end": 3.0, "teks": "Kali ini kita bandingkan hasil restorasi ini.", "skor": 8.0, "sentence_boundary": True},
-                    "attention": {"start": 3.0, "end": 14.0, "teks": "Tapi kondisinya masih rusak. Apa yang sebenarnya terjadi? Kita belum tahu bagaimana hasil akhirnya.", "skor": 8.0},
+                    "attention": {"start": 3.0, "end": 14.0, "teks": "Tapi kondisinya masih rusak. Apa yang sebenarnya terjadi? Kita belum tahu bagaimana hasil akhirnya.", "skor": 8.0, "sentence_boundary": True},
                     "reveal": {"start": 14.0, "end": 16.0, "teks": "Inilah hasil pengecatan motor.", "skor": 8.0, "sentence_boundary": True},
                     "payoff": {"start": 29.0, "end": 31.0, "teks": "Hasil akhirnya keren banget.", "skor": 8.0, "sentence_boundary": True},
                 },
@@ -130,7 +128,13 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     },
                 )
 
-            with patch.object(FP, "analyze_segments", return_value=[candidate]), patch.object(
+            discovery = {
+                "status": "success", "ai_verified": True, "candidates": [candidate],
+                "rejected_candidates": [], "candidates_before": 1, "candidates_after": 1,
+                "ai_provider_used": "integration-test", "fallback_reason": None,
+                "execution_authorized": False, "drive_write_authorized": False,
+            }
+            with patch.object(FP, "discover_candidates", return_value=discovery), patch.object(
                 FP, "verify_candidates", side_effect=verify
             ), patch.object(FP, "assess_rendered_clips", side_effect=quality_review):
                 report = FP.run_pipeline(

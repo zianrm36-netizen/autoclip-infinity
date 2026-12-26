@@ -1,4 +1,4 @@
-"""Full pipeline orchestrator — SRT -> Story Analyzer -> AI Verify -> Render."""
+"""Full pipeline orchestrator — source intelligence -> AI editorial -> render -> AI QC."""
 from __future__ import annotations
 
 import hashlib
@@ -13,17 +13,8 @@ PIPELINE_DIR = Path(__file__).resolve().parent
 if str(PIPELINE_DIR) not in sys.path:
     sys.path.insert(0, str(PIPELINE_DIR))
 
-HARP_V3_DIR = PIPELINE_DIR.parent / "harp_v3"
-if str(HARP_V3_DIR) not in sys.path:
-    sys.path.insert(0, str(HARP_V3_DIR))
-
-from srt_parser import parse_srt  # noqa: E402
-from quality_gate import validate_candidates  # noqa: E402
-from story_analyzer import (  # noqa: E402
-    HARP_RULES,
-    analyze_segments,
-    build_story_sequences,
-)
+from scripts.harp_v3.srt_parser import parse_srt  # noqa: E402
+from ai_editorial_intelligence import discover_candidates  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
 from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
@@ -31,7 +22,7 @@ from editing_director import direct_candidates  # noqa: E402
 from campaign_intelligence import analyze_campaign  # noqa: E402
 from adaptive_quality_control import assess_rendered_clips  # noqa: E402
 
-ANALYZER_VERSION = "4.0"
+ANALYZER_VERSION = "AI_EDITORIAL_1.0"
 DEFAULT_JOB_ID = "PIPELINE-001"
 
 
@@ -56,31 +47,37 @@ def build_story_report(
     source_name: str,
     rejected_candidates: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Build story analyzer report (mirrors story_analyzer.main() output)."""
+    """Build AI editorial discovery report."""
     rejected_candidates = rejected_candidates or []
+    categories = ("HOOK", "ATTENTION", "REVEAL", "PAYOFF", "CTA", "MOMENT")
     summary = {
-        category: sum(1 for c in candidates if c["category"] == category)
-        for category in HARP_RULES
+        category: sum(1 for c in candidates if c.get("category") == category)
+        for category in categories
     }
     return {
         "analyzer_version": ANALYZER_VERSION,
         "source": source_name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
-        "quality_gate": {
-            "status": "applied",
+        "editorial_policy": {
+            "status": "ai_decided_with_deterministic_safety_validation",
             "accepted": len(candidates),
             "rejected": len(rejected_candidates),
-            "max_candidate_duration_seconds": 90,
-            "max_same_category_overlap_ratio": 0.30,
+            "framework": "AI_EDITORIAL_1.0",
+            "standards": {
+                "clip_duration_seconds": [25, 60],
+                "hook_max_seconds": 3,
+                "reveal_position_ratio": [0.40, 0.75],
+                "attention_max_gap_seconds": 2,
+                "payoff_breath_seconds": 0.5,
+                "minimum_stage_score": 6,
+                "weights": {"hook": 0.35, "payoff": 0.30, "reveal": 0.20, "attention": 0.15},
+            },
         },
         "rejected_candidates": rejected_candidates,
         "sequence_count": len(sequences),
-        "method": (
-            "Indonesian contextual lexical heuristics, "
-            "bounded timestamp grouping and story sequencing"
-        ),
-        "semantic_status": "heuristic_not_ai_verified",
+        "method": "AI semantic editorial discovery using transcript and bounded visual evidence",
+        "semantic_status": "ai_editorial_decision",
         "category_summary": summary,
         "story_sequences": sequences,
         "candidates": candidates,
@@ -111,7 +108,7 @@ def run_pipeline(
     checkpoint_identity: dict[str, str] | None = None,
     enable_visual_analysis: bool | None = None,
 ) -> dict[str, Any]:
-    """Run full pipeline: analyze -> verify (optional) -> render.
+    """Run visual/campaign intelligence -> AI editorial -> verify -> render -> AI QC.
 
     Returns pipeline report dict (also written to output_dir/pipeline_report.json).
     """
@@ -141,6 +138,7 @@ def run_pipeline(
         "max_clips": max_clips,
         "min_confidence": min_confidence,
         "router_provided": router is not None,
+        "editorial_engine": "AI_EDITORIAL_1.0",
         "status": "in_progress",
         "errors": [],
         "files": {},
@@ -173,105 +171,7 @@ def run_pipeline(
 
     report["counts"]["segments"] = len(segments)
 
-    # 3. Story analyze (reuse only an identity- and checksum-matched HARP cache).
-    harp_started = time.perf_counter()
-    cached_harp = None
-    harp_checkpoint_path = None
-    if checkpoint_dir is not None and checkpoint_identity is not None:
-        from scripts.pipeline.stage_checkpoint import load_harp_checkpoint
-        harp_checkpoint_path = Path(checkpoint_dir) / "harp_analysis.json"
-        restore_harp_path = (
-            Path(checkpoint_restore_dir) / "harp_analysis.json"
-            if checkpoint_restore_dir is not None
-            else harp_checkpoint_path
-        )
-        transcript_sha256 = hashlib.sha256(
-            transcript_srt_path.read_bytes()
-        ).hexdigest()
-        cached_harp = load_harp_checkpoint(
-            restore_harp_path,
-            task_id=checkpoint_identity["task_id"],
-            job_id=job_id,
-            source_sha256=checkpoint_identity["source_sha256"],
-            transcript_sha256=transcript_sha256,
-            analyzer_version=ANALYZER_VERSION,
-        )
-
-    if cached_harp is not None:
-        candidates, rejected_candidates = validate_candidates(
-            cached_harp["candidates"], max(segment["end"] for segment in segments)
-        )
-        sequences = build_story_sequences(candidates)
-        story_report = build_story_report(
-            segments, candidates, sequences, transcript_srt_path.name, rejected_candidates
-        )
-        report["harp_checkpoint_restored"] = True
-        if (
-            harp_checkpoint_path is not None
-            and checkpoint_identity is not None
-            and restore_harp_path.resolve() != harp_checkpoint_path.resolve()
-        ):
-            # Copy a restored artifact into this run's checkpoint directory only
-            # when source and destination differ. Re-saving to the same path
-            # would correctly fail because checkpoint writes never overwrite.
-            from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
-            save_harp_checkpoint(
-                harp_checkpoint_path,
-                cached_harp,
-                task_id=checkpoint_identity["task_id"],
-                job_id=job_id,
-                source_sha256=checkpoint_identity["source_sha256"],
-                transcript_sha256=transcript_sha256,
-                analyzer_version=ANALYZER_VERSION,
-            )
-    else:
-        try:
-            candidates = analyze_segments(segments)
-            candidates, rejected_candidates = validate_candidates(
-                candidates, max(segment["end"] for segment in segments)
-            )
-            sequences = build_story_sequences(candidates)
-        except Exception as exc:
-            report["status"] = "failed"
-            report["errors"].append(f"story_analyze_error: {type(exc).__name__}: {exc}")
-            _write_report(output_dir, report, started_ts)
-            return report
-
-        story_report = build_story_report(
-            segments, candidates, sequences, transcript_srt_path.name, rejected_candidates
-        )
-        report["harp_checkpoint_restored"] = False
-        if harp_checkpoint_path is not None and checkpoint_identity is not None:
-            from scripts.pipeline.stage_checkpoint import save_harp_checkpoint
-            save_harp_checkpoint(
-                harp_checkpoint_path,
-                {
-                    "candidates": candidates,
-                    "sequences": sequences,
-                    "story_report": story_report,
-                },
-                task_id=checkpoint_identity["task_id"],
-                job_id=job_id,
-                source_sha256=checkpoint_identity["source_sha256"],
-                transcript_sha256=transcript_sha256,
-                analyzer_version=ANALYZER_VERSION,
-            )
-    story_path = output_dir / "story_candidates.json"
-    story_path.write_text(
-        json.dumps(story_report, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
-    report["stage_timings_seconds"]["harp_analysis"] = round(time.perf_counter() - harp_started, 3)
-    report["files"]["story_candidates"] = str(story_path)
-    report["counts"]["candidates"] = len(candidates)
-    report["counts"]["sequences"] = len(sequences)
-
-    if not candidates:
-        report["status"] = "completed_no_candidates"
-        _write_report(output_dir, report, started_ts)
-        return report
-
-    # 4. Optional visual intelligence. It is enabled only by an explicit
-    # workflow setting and fails open for availability, never for evidence claims.
+    # 3. Visual Intelligence runs before editorial candidate discovery.
     visual_started = time.perf_counter()
     if enable_visual_analysis is None:
         import os
@@ -282,13 +182,69 @@ def run_pipeline(
         else {"status": "disabled", "provider": None, "scenes": []}
     )
     visual_path = output_dir / "visual_analysis.json"
-    visual_path.write_text(
-        json.dumps(visual_result, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
+    visual_path.write_text(json.dumps(visual_result, indent=2, ensure_ascii=False), encoding="utf-8")
     report["files"]["visual_analysis"] = str(visual_path)
     report["visual_analysis_status"] = visual_result.get("status", "unavailable")
     report["visual_frames_analyzed"] = visual_result.get("frames_analyzed", 0)
     report["stage_timings_seconds"]["visual_analysis"] = round(time.perf_counter() - visual_started, 3)
+
+    # 4. Campaign Intelligence understands the source before clip discovery.
+    campaign_started = time.perf_counter()
+    if router is not None:
+        campaign_result = analyze_campaign(segments, visual_result.get("scenes", []), [], router)
+    else:
+        campaign_result = {
+            "status": "unavailable", "reason": "no_router_provided", "strategy": None,
+            "execution_authorized": False, "drive_write_authorized": False,
+        }
+    campaign_path = output_dir / "campaign_strategy.json"
+    campaign_path.write_text(json.dumps(campaign_result, indent=2, ensure_ascii=False), encoding="utf-8")
+    report["files"]["campaign_strategy"] = str(campaign_path)
+    report["campaign_strategy_status"] = campaign_result.get("status", "unavailable")
+    report["campaign_type"] = (
+        campaign_result.get("strategy", {}).get("campaign_type")
+        if isinstance(campaign_result.get("strategy"), dict) else None
+    )
+    report["stage_timings_seconds"]["campaign_intelligence"] = round(
+        time.perf_counter() - campaign_started, 3
+    )
+
+    # 5. AI Editorial Intelligence discovers and scores story candidates.
+    editorial_started = time.perf_counter()
+    source_duration = max(float(segment["end"]) for segment in segments)
+    discovery_result = discover_candidates(
+        segments, visual_result.get("scenes", []), campaign_result, router,
+        source_duration=source_duration, max_candidates=max_clips,
+    )
+    candidates = discovery_result.get("candidates", [])
+    rejected_candidates = discovery_result.get("rejected_candidates", [])
+    report["ai_editorial_status"] = discovery_result.get("status", "unavailable")
+    report["ai_editorial_provider_used"] = discovery_result.get("ai_provider_used")
+    report["ai_editorial_fallback_reason"] = discovery_result.get("fallback_reason")
+    report["ai_verified"] = discovery_result.get("ai_verified") is True
+    report["legacy_harp_checkpoint_ignored"] = any(value is not None for value in (checkpoint_dir, checkpoint_restore_dir, checkpoint_identity))
+    report["stage_timings_seconds"]["ai_editorial_discovery"] = round(
+        time.perf_counter() - editorial_started, 3
+    )
+    report["counts"]["candidates"] = len(candidates)
+    report["counts"]["editorial_rejected"] = len(rejected_candidates)
+    story_report = build_story_report(
+        segments, candidates, [], transcript_srt_path.name, rejected_candidates
+    )
+    story_path = output_dir / "story_candidates.json"
+    story_path.write_text(json.dumps(story_report, indent=2, ensure_ascii=False), encoding="utf-8")
+    report["files"]["story_candidates"] = str(story_path)
+
+    if discovery_result.get("status") != "success":
+        report["status"] = "completed_ai_unavailable"
+        report["errors"].append("AI editorial discovery unavailable; no heuristic fallback was used")
+        _write_report(output_dir, report, started_ts)
+        return report
+    if not candidates:
+        report["status"] = "completed_no_candidates"
+        _write_report(output_dir, report, started_ts)
+        return report
+
     candidates_for_verification = attach_visual_context(
         candidates, visual_result.get("scenes", [])
     )
@@ -346,7 +302,11 @@ def run_pipeline(
     report["fallback_reason"] = verify_result.get("fallback_reason")
 
     if not verify_result["ai_verified"]:
-        report["status"] = "completed_no_verified_candidates"
+        report["status"] = (
+            "completed_ai_unavailable"
+            if verify_result.get("fallback_reason")
+            else "completed_no_verified_candidates"
+        )
         _write_report(output_dir, report, started_ts)
         return report
 
@@ -355,31 +315,6 @@ def run_pipeline(
         report["status"] = "completed_no_verified_candidates"
         _write_report(output_dir, report, started_ts)
         return report
-
-    # 6. Campaign intelligence: infer creative intent from source evidence.
-    campaign_started = time.perf_counter()
-    if router is not None:
-        campaign_result = analyze_campaign(
-            segments, visual_result.get("scenes", []), candidates_for_render, router
-        )
-    else:
-        campaign_result = {
-            "status": "unavailable", "reason": "no_router_provided", "strategy": None,
-            "execution_authorized": False, "drive_write_authorized": False,
-        }
-    campaign_path = output_dir / "campaign_strategy.json"
-    campaign_path.write_text(
-        json.dumps(campaign_result, indent=2, ensure_ascii=False), encoding="utf-8"
-    )
-    report["files"]["campaign_strategy"] = str(campaign_path)
-    report["campaign_strategy_status"] = campaign_result["status"]
-    report["campaign_type"] = (
-        campaign_result.get("strategy", {}).get("campaign_type")
-        if campaign_result.get("strategy") else None
-    )
-    report["stage_timings_seconds"]["campaign_intelligence"] = round(
-        time.perf_counter() - campaign_started, 3
-    )
 
     # 7. AI editing direction adapts each verified clip to the campaign brief.
     director_started = time.perf_counter()
