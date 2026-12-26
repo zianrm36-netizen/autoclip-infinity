@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import math
+from fractions import Fraction
 import os
 import subprocess
 from pathlib import Path
@@ -34,6 +35,7 @@ def inspect_rendered_clip(
         "probe_valid": False,
         "video_h264": False,
         "portrait_720x1280": False,
+        "frame_rate_valid": False,
         "duration_valid": False,
         "full_decode": False,
         "audio_present": False,
@@ -84,7 +86,13 @@ def inspect_rendered_clip(
         checks["probe_valid"] = True
         checks["video_h264"] = video.get("codec_name") == "h264"
         checks["portrait_720x1280"] = video.get("width") == 720 and video.get("height") == 1280
+        try:
+            frame_rate = float(Fraction(str(video.get("avg_frame_rate", "0/0"))))
+        except (ValueError, ZeroDivisionError):
+            frame_rate = 0.0
+        checks["frame_rate_valid"] = math.isfinite(frame_rate) and 23.5 <= frame_rate <= 60.0
         checks["audio_present"] = audio is not None
+        checks["audio_aac"] = audio is not None and audio.get("codec_name") == "aac"
         actual_duration = float(fmt.get("duration"))
         expected_duration = float(clip.get("duration_seconds"))
         checks["duration_valid"] = (
@@ -100,14 +108,18 @@ def inspect_rendered_clip(
         reasons.append("video_codec_not_h264")
     if not checks["portrait_720x1280"]:
         reasons.append("resolution_not_720x1280")
+    if not checks["frame_rate_valid"]:
+        reasons.append("frame_rate_out_of_range")
     if not checks["duration_valid"]:
         reasons.append("duration_mismatch")
     if not checks["audio_present"]:
         reasons.append("audio_stream_missing")
+    elif not checks["audio_aac"]:
+        reasons.append("audio_codec_not_aac")
 
     try:
         decoded = runner(
-            ["ffmpeg", "-hide_banner", "-v", "error", "-i", str(path), "-f", "null", "-"],
+            ["ffmpeg", "-hide_banner", "-v", "error", "-xerror", "-i", str(path), "-f", "null", "-"],
             capture_output=True, text=True, timeout=120, check=False,
         )
         checks["full_decode"] = getattr(decoded, "returncode", 1) == 0
@@ -120,6 +132,7 @@ def inspect_rendered_clip(
         not checks["probe_valid"]
         or not checks["video_h264"]
         or not checks["portrait_720x1280"]
+        or not checks["frame_rate_valid"]
         or not checks["duration_valid"]
         or not checks["full_decode"]
     )
