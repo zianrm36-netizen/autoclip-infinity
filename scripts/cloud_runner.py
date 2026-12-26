@@ -743,6 +743,9 @@ def ensure_local_space_for_source(
         raise RuntimeError("Could not read source video size from Drive; refusing download") from None
     if isinstance(source_size, bool) or not isinstance(source_size, int) or source_size < 0:
         raise RuntimeError("Source video size unavailable; refusing download")
+    # The runner workspace may not exist on a fresh GitHub-hosted runner.
+    # Create it before querying disk usage so read-only preflight can run safely.
+    WORK.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(WORK).free
     required = source_size + reserve
     print(
