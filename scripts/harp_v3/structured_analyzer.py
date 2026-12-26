@@ -145,7 +145,7 @@ def _candidate(
         "harp_eligible": eligible,
         # Backwards-compatible fields consumed by the existing quality gate,
         # verifier, renderer and reporting pipeline.
-        "category": "HARP",
+        "category": "HOOK",
         "start_seconds": round(start, 3),
         "end_seconds": round(end, 3),
         "duration_seconds": duration,
