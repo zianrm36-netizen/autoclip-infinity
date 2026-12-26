@@ -13,7 +13,8 @@ if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
 import story_analyzer as sa
-from srt_parser import parse_srt, timestamp_to_seconds\nfrom structured_analyzer import analyze_structured_candidates
+from srt_parser import parse_srt, timestamp_to_seconds
+from structured_analyzer import analyze_structured_candidates
 
 
 class TestSrtParser(unittest.TestCase):
