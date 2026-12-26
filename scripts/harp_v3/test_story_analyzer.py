@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit + integration tests for story_analyzer v3.5 (M4.5)."""
+"""Unit + integration tests for structure-first story_analyzer v4.0."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,7 @@ if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
 import story_analyzer as sa
-from srt_parser import parse_srt, timestamp_to_seconds
+from srt_parser import parse_srt, timestamp_to_seconds\nfrom structured_analyzer import analyze_structured_candidates
 
 
 class TestSrtParser(unittest.TestCase):
@@ -199,14 +199,18 @@ class TestMainIntegration(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             srt = Path(td) / "test.srt"
             srt.write_text(
-                "1\n00:00:00,000 --> 00:00:03,000\n"
-                "Kalian gak salah denger, ini cerita gue.\n\n"
-                "2\n00:00:04,000 --> 00:00:07,000\n"
-                "Awalnya motor ini rusak parah.\n\n"
-                "3\n00:00:08,000 --> 00:00:11,000\n"
-                "Tahapan pertama proses pengecatan.\n\n"
-                "4\n00:00:12,000 --> 00:00:15,000\n"
-                "Untuk hasil akhirnya, keren banget.\n"
+                "1\n00:00:00,000 --> 00:00:02,000\n"
+                "Kali ini kita bandingkan hasil restorasi ini.\n\n"
+                "2\n00:00:02,500 --> 00:00:05,000\n"
+                "Tapi kondisinya masih rusak.\n\n"
+                "3\n00:00:06,000 --> 00:00:09,000\n"
+                "Apa yang sebenarnya terjadi?\n\n"
+                "4\n00:00:09,000 --> 00:00:13,000\n"
+                "Kita belum tahu bagaimana hasil akhirnya.\n\n"
+                "5\n00:00:14,000 --> 00:00:16,000\n"
+                "Inilah hasil pengecatan motor.\n\n"
+                "6\n00:00:29,000 --> 00:00:31,000\n"
+                "Hasil akhirnya keren banget.\n"
             )
             out = Path(td) / "out.json"
             old_argv = sys.argv
@@ -218,7 +222,7 @@ class TestMainIntegration(unittest.TestCase):
             self.assertTrue(out.exists())
             data = json.loads(out.read_text())
             self.assertEqual(data["analyzer_version"], "4.0")
-            self.assertEqual(data["segment_count"], 4)
+            self.assertEqual(data["segment_count"], 6)
             self.assertGreater(data["candidate_count"], 0)
             self.assertTrue(all(item["tipe"] in {"harp", "moment"} for item in data["candidates"]))
             self.assertIn("story_sequences", data)
