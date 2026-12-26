@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import urllib.error
-import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
@@ -50,7 +49,7 @@ def _safe_public_url(value: str | None) -> str | None:
 def parse_google_trends_rss(xml_bytes: bytes, *, fetched_at: str | None = None) -> dict[str, Any]:
     if not isinstance(xml_bytes, bytes) or not xml_bytes or len(xml_bytes) > MAX_FEED_BYTES:
         raise PublicTrendError("RSS kosong atau melewati batas ukuran.")
-    upper = xml_bytes[:4096].upper()
+    upper = xml_bytes.upper()
     if b"<!DOCTYPE" in upper or b"<!ENTITY" in upper:
         raise PublicTrendError("Deklarasi XML eksternal tidak diizinkan.")
     try:
