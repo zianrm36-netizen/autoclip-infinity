@@ -463,6 +463,7 @@ def run_pipeline(
         json.dumps(quality_result, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     report["files"]["quality_control"] = str(quality_path)
+    report["quality_control"] = quality_result
     report["quality_control_status"] = quality_result["status"]
     report["quality_control_reason"] = quality_result.get("reason")
     report["counts"]["quality_passed"] = quality_result.get("clips_passed", 0)
