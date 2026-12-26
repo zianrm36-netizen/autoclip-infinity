@@ -17,22 +17,29 @@ on:
         required: true
         default: "id"
         type: string
+      confirm_processing:
+        description: "Explicitly approve downloading and processing this real video"
+        required: true
+        default: false
+        type: boolean
+      confirm_drive_upload:
+        description: "Separately approve writing generated output to Google Drive"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: autoclip-full-pipeline-${{ inputs.job_id }}
+  group: autoclip-full-pipeline
   cancel-in-progress: false
 
 jobs:
   full-pipeline:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    env:
-      RCLONE_CLIENT_ID: ${{ secrets.RCLONE_CLIENT_ID }}
-      RCLONE_CLIENT_SECRET: ${{ secrets.RCLONE_CLIENT_SECRET }}
-      RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
 
     steps:
       - name: Checkout repository
@@ -41,7 +48,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
 
@@ -49,7 +56,9 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y ffmpeg rclone
+          sudo apt-get install -y ffmpeg curl
+          curl -fsS https://rclone.org/install.sh | sudo bash
+          rclone version
 
       - name: Install Python dependencies
         run: |
@@ -57,122 +66,85 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --upgrade faster-whisper av requests
 
-      - name: Validate job ID
+      - name: Configure Google Drive
         env:
-          JOB_ID: ${{ inputs.job_id }}
-        shell: bash
+          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
         run: |
           set -euo pipefail
-          SAFE_ID="$(printf '%s' "$JOB_ID" | tr -cd 'A-Za-z0-9._-')"
-          if [ -z "$SAFE_ID" ] || [ "$SAFE_ID" != "$JOB_ID" ] || [ "$SAFE_ID" = "." ] || [ "$SAFE_ID" = ".." ]; then
-            echo "Invalid job ID; use only letters, numbers, dot, underscore, and hyphen."
-            exit 1
-          fi
-
-      - name: Configure protected Google Drive access
-        shell: bash
-        run: |
-          set -euo pipefail
-          python - <<'PY'
-          import configparser
-          import json
-          import os
-          from pathlib import Path
-
-          names = ("RCLONE_CLIENT_ID", "RCLONE_CLIENT_SECRET", "RCLONE_REFRESH_TOKEN")
-          values = {name: os.environ.get(name, "").strip() for name in names}
-          missing = [name for name, value in values.items() if not value]
-          if missing:
-              raise SystemExit("Missing required repository secrets: " + ", ".join(missing))
-
-          token = {
-              "access_token": "EXPIRED_PLACEHOLDER",
-              "token_type": "Bearer",
-              "refresh_token": values["RCLONE_REFRESH_TOKEN"],
-              "expiry": "2000-01-01T00:00:00Z",
-          }
-          config = configparser.RawConfigParser(interpolation=None)
-          config["gdrive"] = {
-              "type": "drive",
-              "client_id": values["RCLONE_CLIENT_ID"],
-              "client_secret": values["RCLONE_CLIENT_SECRET"],
-              "scope": "drive",
-              "root_folder_id": "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8",
-              "token": json.dumps(token, separators=(",", ":")),
-          }
-          directory = Path.home() / ".config" / "rclone"
-          directory.mkdir(parents=True, exist_ok=True)
-          path = directory / "rclone.conf"
-          with path.open("w", encoding="utf-8") as handle:
-              config.write(handle)
-          path.chmod(0o600)
-          directory.chmod(0o700)
-
-          check = configparser.RawConfigParser(interpolation=None)
-          check.read(path, encoding="utf-8")
-          saved = json.loads(check.get("gdrive", "token"))
-          assert saved.get("refresh_token")
-          assert check.get("gdrive", "root_folder_id") == "1kpLTiZm7e60aoBs-sFRKKup6WKjcwsz8"
-          print("RCLONE_CONFIG_READY: dedicated AUTOCLIP_INFINITY root is configured.")
-          PY
+          python scripts/configure_rclone_from_secrets.py
+          python scripts/verify_drive_root.py
           rclone listremotes
 
-      - name: Preflight Drive quota, folders, and output collision (read-only)
+      - name: Validate job and source before processing
         env:
           JOB_ID: ${{ inputs.job_id }}
+          VIDEO_FILE: ${{ inputs.video_file }}
+          CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
         shell: bash
         run: |
           set -euo pipefail
-          rclone about gdrive: --json > "$RUNNER_TEMP/drive_quota.json"
-          python - "$RUNNER_TEMP/drive_quota.json" <<'PY'
-          import json
-          import sys
-          from pathlib import Path
-
-          quota = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
-          free_bytes = int(quota.get("free") or 0)
-          minimum_free_bytes = 1024 ** 3
-          if free_bytes < minimum_free_bytes:
-              raise SystemExit(
-                  f"Insufficient Drive space: {free_bytes} bytes free; "
-                  f"minimum required is {minimum_free_bytes} bytes."
-              )
-          print(f"Drive free space preflight passed: {free_bytes} bytes.")
-          PY
-          rclone lsjson gdrive:INPUT
-          rclone lsf gdrive:OUTPUT --dirs-only
-          if rclone lsf "gdrive:OUTPUT" --dirs-only | sed 's:/*$::' | grep -Fxq "$JOB_ID"; then
-            echo "Refusing to process: OUTPUT job folder already exists: $JOB_ID"
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to process."
             exit 1
           fi
-          echo "DRIVE_PREFLIGHT_PASSED"
+          if [[ -z "$VIDEO_FILE" || "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" || "$VIDEO_FILE" == "." || "$VIDEO_FILE" == ".." ]]; then
+            echo "Only an exact source filename is allowed."
+            exit 1
+          fi
+          if ! rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$VIDEO_FILE" >/dev/null; then
+            echo "Exact source file not found in INPUT; refusing to select another file."
+            exit 1
+          fi
+          if [[ "$CONFIRM_DRIVE_UPLOAD" == "true" ]]; then
+            OUTPUT_DIRS="$(rclone lsf "gdrive:OUTPUT" --dirs-only)"
+            if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
+              echo "Output job directory already exists; refusing to overwrite it."
+              exit 1
+            fi
+          fi
+
+      - name: Check source size and local disk reserve
+        env:
+          VIDEO_FILE: ${{ inputs.video_file }}
+        run: |
+          set -euo pipefail
+          python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE"
 
       - name: Download source video
         env:
           VIDEO_FILE: ${{ inputs.video_file }}
-        shell: bash
         run: |
           set -euo pipefail
           if [ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]; then
             echo "Only a filename is allowed."
             exit 1
           fi
-          case "${VIDEO_FILE##*.}" in
-            mp4|MP4|mov|MOV|mkv|MKV|webm|WEBM|m4v|M4V) ;;
-            *) echo "Unsupported video extension."; exit 1 ;;
-          esac
           mkdir -p input out/PIPELINE
+          DOWNLOAD_START=$SECONDS
           rclone copyto \
             "gdrive:INPUT/$VIDEO_FILE" \
             "input/$VIDEO_FILE"
+          echo "Download duration: $((SECONDS - DOWNLOAD_START)) seconds"
           echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
+
+      - name: Validate downloaded source and record provenance
+        env:
+          VIDEO_PATH: input/${{ inputs.video_file }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/PIPELINE
+          python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json
 
       - name: Extract audio
         run: |
           set -euo pipefail
+          EXTRACT_START=$SECONDS
           ffmpeg -y -i "$VIDEO_PATH" \
             -vn -ac 1 -ar 16000 \
             -c:a pcm_s16le input/audio.wav
+          echo "Audio extraction duration: $((SECONDS - EXTRACT_START)) seconds"
 
       - name: Transcribe with Whisper Large v3 Turbo
         env:
@@ -182,8 +154,11 @@ jobs:
           python - <<'PY'
           import os
           import json
+          import time
           from pathlib import Path
           from faster_whisper import WhisperModel
+
+          whisper_started = time.perf_counter()
 
           def stamp(seconds):
               ms = round(seconds * 1000)
@@ -226,10 +201,13 @@ jobs:
               "language": info.language,
               "language_probability": info.language_probability,
               "segment_count": len(segments),
+              "audio_duration_seconds": round(float(info.duration), 3) if info.duration is not None else None,
+              "inference_runtime_seconds": round(time.perf_counter() - whisper_started, 3),
               "status": "success",
           }
           Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
           print(json.dumps(report, indent=2))
+          print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
           PY
 
       - name: Run full pipeline
@@ -241,6 +219,7 @@ jobs:
         run: |
           set -euo pipefail
           python - <<'PY'
+          import json
           import os
           import sys
           from pathlib import Path
@@ -281,40 +260,64 @@ jobs:
               router=router,
               job_id=job_id,
           )
+          provenance_path = output_dir / "source_provenance.json"
+          if provenance_path.is_file():
+              report["source_provenance"] = json.loads(provenance_path.read_text(encoding="utf-8"))
+              (output_dir / "pipeline_report.json").write_text(
+                  json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+              )
           print("Pipeline status:", report["status"])
           print("Counts:", report["counts"])
           print("AI verified:", report.get("ai_verified"))
           print("Fallback reason:", report.get("fallback_reason"))
-          status = str(report.get("status", ""))
-          if status != "completed":
-              print(f"PIPELINE_NOT_COMPLETE: status={status!r}; refusing to upload non-final output to Drive.")
-              sys.exit(1)
+
+          successful_states = {
+              "completed",
+              "completed_partial",
+              "completed_no_candidates",
+              "completed_no_verified_candidates",
+          }
+          if report.get("status") not in successful_states:
+              raise SystemExit(
+                  f"Pipeline did not reach a successful terminal state: {report.get('status')!r}; refusing Drive upload."
+              )
           PY
 
-      - name: Upload PIPELINE output to protected Google Drive
-        env:
-          JOB_ID: ${{ inputs.job_id }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          SAFE_ID="$(printf '%s' "$JOB_ID" | tr -cd 'A-Za-z0-9._-')"
-          if [ -z "$SAFE_ID" ] || [ "$SAFE_ID" != "$JOB_ID" ]; then
-            echo "Invalid job ID."
-            exit 1
-          fi
-          if rclone lsf "gdrive:OUTPUT" --dirs-only | sed 's:/*$::' | grep -Fxq "$SAFE_ID"; then
-            echo "Refusing to overwrite existing OUTPUT job folder: $SAFE_ID"
-            exit 1
-          fi
-          DEST="gdrive:OUTPUT/$SAFE_ID/PIPELINE"
-          rclone copy out/PIPELINE "$DEST" --stats 10s
-          echo "Uploaded files:"
-          rclone lsf "gdrive:OUTPUT/$SAFE_ID" --recursive
-
-      - name: Save cloud artifacts
+      - name: Save cloud artifacts before optional Drive upload
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: autoclip-full-pipeline-result
           path: out/PIPELINE/
+          if-no-files-found: warn
           retention-days: 7
+
+      - name: Upload PIPELINE output to Google Drive
+        if: inputs.confirm_drive_upload == true
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to upload."
+            exit 1
+          fi
+          # Publish only a fully AI-verified, complete clip set. Partial or empty
+          # pipeline reports remain available in the Actions artifact for diagnosis.
+          python scripts/pipeline/upload_eligibility.py out/PIPELINE/pipeline_report.json
+          DEST="gdrive:OUTPUT/$JOB_ID/PIPELINE"
+          OUTPUT_DIRS="$(rclone lsf "gdrive:OUTPUT" --dirs-only)"
+          if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
+            echo "Output job directory already exists; refusing to overwrite it."
+            exit 1
+          fi
+          UPLOAD_BYTES="$(du -sb out/PIPELINE | cut -f1)"
+          FREE_BYTES="$(rclone about gdrive: --json | python -c 'import json,sys; d=json.load(sys.stdin); print(int(d["free"]))')"
+          REQUIRED_BYTES=$((UPLOAD_BYTES + 268435456))
+          if (( FREE_BYTES < REQUIRED_BYTES )); then
+            echo "Insufficient Drive space; refusing upload (free=$FREE_BYTES required=$REQUIRED_BYTES)."
+            exit 1
+          fi
+          rclone copy out/PIPELINE "$DEST" --stats 10s
+          echo "Uploaded files:"
+          rclone lsf "$DEST" --recursive
