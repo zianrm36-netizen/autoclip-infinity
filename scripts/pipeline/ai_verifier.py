@@ -36,7 +36,16 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
     for i, c in enumerate(candidates):
         cat = c.get("category", "?")
         text = (c.get("evidence", "") or "")[:EVIDENCE_MAX_CHARS]
-        lines.append(f"[{i}] {cat} | {text}")
+        lines.append(f"[{i}] {cat} | transcript: {text}")
+        visual = c.get("visual_context", [])
+        if isinstance(visual, list) and visual:
+            for scene in visual[:3]:
+                if not isinstance(scene, dict):
+                    continue
+                description = str(scene.get("description", ""))[:250]
+                action = str(scene.get("action", ""))[:120]
+                stamp = scene.get("timestamp_seconds")
+                lines.append(f"    visual_frame@{stamp}s: {description}; action: {action}")
     lines.append("")
     lines.append("Return ONLY JSON (no markdown, no prose):")
     lines.append('{"results":[{"index":0,"verified":true,"confidence":8,"reason":"evidence supports category"}]}')
