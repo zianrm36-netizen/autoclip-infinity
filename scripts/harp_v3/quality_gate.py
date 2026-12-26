@@ -70,6 +70,12 @@ def validate_candidates(
         reason = None
         if not isinstance(candidate, dict):
             reason = "candidate_not_object"
+        elif candidate.get("harp_eligible") is not True or candidate.get("tipe") not in {"harp", "moment"}:
+            detail = candidate.get("alasan_gugur")
+            reason = (
+                f"harp_structure_rejected:{detail}"
+                if detail else "missing_or_rejected_structured_harp_decision"
+            )
         else:
             start = candidate.get("start_seconds")
             end = candidate.get("end_seconds")
@@ -89,6 +95,32 @@ def validate_candidates(
                 reason = "missing_category"
             elif not isinstance(evidence, str) or not evidence.strip():
                 reason = "missing_evidence"
+            elif candidate.get("tipe") == "harp":
+                stages = candidate.get("segmen")
+                if not isinstance(stages, dict):
+                    reason = "missing_harp_segments"
+                else:
+                    hook = stages.get("hook", {})
+                    payoff = stages.get("payoff", {})
+                    reveal = stages.get("reveal", {})
+                    if not isinstance(hook, dict) or hook.get("skor", 0) < 6:
+                        reason = "hook_score_below_6"
+                    elif not isinstance(payoff, dict) or payoff.get("skor", 0) < 6:
+                        reason = "payoff_score_below_6"
+                    elif not isinstance(reveal, dict):
+                        reason = "missing_reveal_segment"
+                    elif not 0.40 <= candidate.get("reveal_position_ratio", -1) <= 0.75:
+                        reason = "reveal_outside_40_75_percent"
+                    elif start != hook.get("start"):
+                        reason = "clip_does_not_start_at_hook"
+                    elif end + 1e-6 < float(payoff.get("end", end)) + 0.5:
+                        reason = "payoff_breath_cut"
+                    elif not 25 <= end - start <= 60:
+                        reason = "duration_outside_25_60_seconds"
+            elif candidate.get("tipe") == "moment":
+                emotion = candidate.get("emosi")
+                if not isinstance(emotion, dict) or emotion.get("skor", 0) < 6:
+                    reason = "moment_emotion_score_below_6"
 
         if reason is None:
             duplicate = next(
