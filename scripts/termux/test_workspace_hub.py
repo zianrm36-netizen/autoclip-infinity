@@ -206,6 +206,43 @@ jobs:
         self.assertIn("threading.Thread(target=worker, daemon=True).start()", panel)
         self.assertIn("lambda: refresh_drive_inventory()[:12000]", panel)
         self.assertIn("Memeriksa Drive (read-only)...", panel)
+    def test_ai_chat_reads_only_the_newly_dispatched_workflow_run(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import json
+        import subprocess
+        calls = []
+        def fake_gh(args, timeout=30):
+            calls.append(args)
+            if args[:2] == ["run", "list"]:
+                runs = [
+                    {"databaseId": 100, "status": "completed", "conclusion": "success",
+                     "headBranch": panel.DRIVE_REF, "createdAt": "2026-12-26T10:00:00Z"},
+                ]
+                if len([call for call in calls if call[:2] == ["run", "list"]]) > 1:
+                    runs.insert(0, {
+                        "databaseId": 101, "status": "completed", "conclusion": "success",
+                        "headBranch": panel.DRIVE_REF, "createdAt": "2026-12-26T10:00:01Z",
+                        "url": "https://github.com/example/run/101",
+                    })
+                return subprocess.CompletedProcess(args, 0, json.dumps(runs), "")
+            if args[:2] == ["workflow", "run"]:
+                return subprocess.CompletedProcess(args, 0, "", "")
+            if args[:2] == ["run", "download"]:
+                output_dir = Path(args[args.index("--dir") + 1])
+                (output_dir / "ai-producer-chat-result.json").write_text(
+                    json.dumps({"status": "ok", "reply": "Jawaban terbaru"}),
+                    encoding="utf-8",
+                )
+                return subprocess.CompletedProcess(args, 0, "", "")
+            raise AssertionError(f"Unexpected command: {args}")
+        with patch.object(panel, "_gh", side_effect=fake_gh), patch.object(panel.time, "sleep", return_value=None):
+            reply = panel.request_ai_producer_reply([{"role": "user", "content": "Halo"}], wait_seconds=30)
+        self.assertEqual(reply, "Jawaban terbaru")
+        download_call = next(call for call in calls if call[:2] == ["run", "download"])
+        self.assertEqual(download_call[2], "101")
+        dispatch_call = next(call for call in calls if call[:2] == ["workflow", "run"])
+        self.assertTrue(any("conversation_json=" in value for value in dispatch_call))
+
     def test_autoclip_gui_uses_six_nonredundant_controls(self):
         panel = (Path(__file__).parent / 'projects' / 'autoclip' / 'main.py').read_text(encoding='utf-8')
         self.assertIn('("PROJECT", "DRIVE ↻", "STATUS")', panel)
