@@ -104,7 +104,7 @@ class EditingDirectorTests(unittest.TestCase):
             [(event["stage"], event["start_seconds"], event["end_seconds"])
              for event in enriched["overlay_events"]],
             [
-                ("hook", 10.0, 12.5),
+                ("hook", 10.0, 12.0),
                 ("attention", 12.0, 14.5),
                 ("reveal", 24.0, 26.5),
                 ("payoff", 30.0, 32.5),
