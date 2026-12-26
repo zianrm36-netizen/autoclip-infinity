@@ -164,10 +164,6 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                         self.assertIn("timeout", r.reason)
                         self.assertEqual(post.call_count, 2)
                     else:
-                        if cls is ZAIAdapter:
-                        self.assertIn("timeout", r.reason)
-                        self.assertEqual(post.call_count, 2)
-                    else:
                         self.assertEqual(r.reason, "timeout")
 
     def test_network_error(self):
@@ -179,8 +175,6 @@ class TestOpenAICompatAdapters(unittest.TestCase):
                     r = cls().call([{"role": "user", "content": "x"}])
                     self.assertFalse(r.ok)
                     self.assertIn("network_error", r.reason)
-                    if cls is ZAIAdapter:
-                        self.assertEqual(post.call_count, 2)
                     if cls is ZAIAdapter:
                         self.assertEqual(post.call_count, 2)
 
