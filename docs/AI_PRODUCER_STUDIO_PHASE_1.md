@@ -1,6 +1,6 @@
 # AUTOCLIP AI Studio — Fase 1
 
-Status: implementasi fase 1 pada branch fitur, menunggu pemeriksaan CI dan integrasi.
+Status: implementasi kode dan tes kontrak Fase 1 lulus CI pada 2026-12-26. Penggabungan ke staging dan publikasi workflow ke default branch masih menjadi gate integrasi.
 
 ## Tujuan fase
 
@@ -39,4 +39,4 @@ Perintah harian: `workspace` → pilih AUTOCLIP INFINITY → langsung masuk AI P
 - `python -m py_compile scripts/termux/workspace_hub.py scripts/termux/projects/autoclip/main.py scripts/ai_producer_chat.py`
 - `python -m unittest scripts.termux.test_workspace_hub scripts.test_termux_drive_inventory scripts.test_ai_producer_chat -v`
 
-Pengujian Android nyata tetap diperlukan untuk memastikan plugin Termux:GUI, keyboard, layout, dan handoff activity berfungsi di perangkat pengguna.
+CI Workspace Hub/AI Studio pada run 51968053155 dan PR run 51968058429 lulus. Workflow Quality/Security PR masih diperiksa. Pengujian Android nyata tetap diperlukan untuk memastikan plugin Termux:GUI, keyboard, layout, dan handoff activity berfungsi di perangkat pengguna. Chat live baru dapat dipanggil setelah PR staging digabung dan PR workflow default-branch digabung.
