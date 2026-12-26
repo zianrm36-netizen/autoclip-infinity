@@ -11,7 +11,7 @@ A normal HARP clip contains four independently scored segments:
 - **Reveal:** must begin between 40% and 75% of final clip duration.
 - **Payoff:** must be complete at a sentence boundary. The output end is always payoff end + 0.5 seconds; HARP never shortens the payoff to fit the 60-second ceiling.
 
-Final HARP duration is 25–60 seconds. If a candidate exceeds 60 seconds, it is rejected intact. A later detected hook is evaluated as a separate candidate, which may produce a shorter clip without cutting the payoff. If reveal is too early or too late, the candidate is explicitly rejected; later reveal anchors may be evaluated using the intervening original transcript as attention.
+Final HARP duration is 25–60 seconds. If a candidate exceeds 60 seconds, it is rejected intact. A later detected hook is evaluated as a separate candidate, which may produce a shorter clip without cutting the payoff. If no later hook can satisfy the duration, the original candidate is rejected intact. If reveal is too early or too late, the candidate is explicitly rejected; later reveal anchors may be evaluated using the intervening original transcript as attention.
 
 ## Scoring
 
@@ -23,7 +23,7 @@ A hook/payoff loop adds 0.5, capped at 10. Hook below 6 or payoff below 6 always
 
 ## Standalone moments
 
-Spontaneous funny, emotional, or reaction moments are emitted as `tipe: "moment"` when no plausible reveal follows. They are not forced to invent a reveal or payoff. Moment scoring uses only hook and emotion. The same 25–60 second output-duration gate applies; the clip starts at the moment sentence and extends only to a later sentence boundary in the source.
+Spontaneous funny, emotional, or reaction moments are emitted as `tipe: "moment"` when no plausible reveal follows. They are not forced to invent a reveal or payoff. Moment scoring uses only hook and emotion; the hook/emotion mean determines the moment score. The compatibility `category` field remains `HOOK` so the existing verifier can still consume it; `tipe` is the authoritative HARP/moment distinction. The same 25–60 second output-duration gate applies; the clip starts at the moment sentence and extends only to a later sentence boundary in the source.
 
 ## JSON and audit trail
 
