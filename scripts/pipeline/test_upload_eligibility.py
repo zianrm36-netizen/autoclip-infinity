@@ -1,7 +1,7 @@
 """Fail-closed tests for full-pipeline Google Drive publication eligibility."""
 import unittest
 
-from upload_eligibility import UploadEligibilityError, validate_upload_report
+from scripts.pipeline.upload_eligibility import UploadEligibilityError, validate_upload_report
 
 
 def valid_report():
