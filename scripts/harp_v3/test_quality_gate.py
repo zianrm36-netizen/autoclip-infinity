@@ -22,12 +22,13 @@ def candidate(start=0, end=30, score=80, category="HARP", evidence="real transcr
         "rule_score": score,
         "evidence": evidence,
         "segmen": {
-            "hook": {"start": start, "end": start + 2, "skor": 8},
+            "hook": {"start": start, "end": start + 2, "skor": 8, "sentence_boundary": True},
             "attention": {"start": start + 2, "end": start + 10, "skor": 8},
-            "reveal": {"start": start + 15, "end": start + 17, "skor": 8},
-            "payoff": {"start": end - 2.5, "end": end - 0.5, "skor": 8},
+            "reveal": {"start": start + 15, "end": start + 17, "skor": 8, "sentence_boundary": True},
+            "payoff": {"start": end - 2.5, "end": end - 0.5, "skor": 8, "sentence_boundary": True},
         },
         "reveal_position_ratio": 0.5,
+        "attention_max_gap_seconds": 1.0,
     }
 
 
