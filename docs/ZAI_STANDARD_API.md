@@ -21,7 +21,7 @@ No other Z.AI model ID is permitted. In particular, paid models such as `glm-5.3
 - Chat completions endpoint: `/chat/completions`
 - Authentication: HTTP Bearer token
 
-The adapter automatically selects `glm-4.6v-flash` when a multimodal message contains an image. It rejects image requests using text-only models and rejects vision-model calls for text-only messages. The direct connectivity workflow is a text-only check and is pinned to `glm-4.7-flash`.
+The adapter automatically selects `glm-4.6v-flash` when a multimodal message contains an image. It rejects image requests using text-only models and rejects vision-model calls for text-only messages. The direct connectivity workflow is a text-only check and is pinned to `glm-4.7-flash`. The video Visual Intelligence stage also prefers `glm-4.6v-flash` through Z.AI when `ZAI_API_KEY` is available; if no Z.AI key is configured, its existing Gemini path remains available.
 
 The API key is read only from the process environment and is never written to source files or logs.
 
