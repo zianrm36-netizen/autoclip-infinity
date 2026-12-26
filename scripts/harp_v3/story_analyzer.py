@@ -15,6 +15,14 @@ HARP_RULES = {
     "HOOK": {
         "phrases": [
             "kalian gak salah denger",
+            "kali ini kita bandingkan",
+            "hari ini kita bandingkan",
+            "review kali ini",
+            "mana yang lebih bagus",
+            "lebih bagus mana",
+            "gue coba",
+            "saya coba",
+            "kita coba",
             "kurang dari satu minggu",
             "harus cepet dan effortless",
             "kenapa akhirnya",
@@ -35,12 +43,21 @@ HARP_RULES = {
         ],
         "keywords": [
             "challenge", "tantangan", "rahasia",
+            "review", "unboxing", "kamera", "produk", "motor", "mobil",
+            "laptop", "smartphone", "gadget", "perbandingan",
             "mustahil", "mengejutkan",
         ],
     },
     "ATTENTION": {
         "phrases": [
             "kondisi motornya",
+            "apa perbedaan",
+            "yang membedakan",
+            "kelebihan dan kekurangan",
+            "dibandingkan dengan",
+            "di sisi lain",
+            "masalah yang muncul",
+            "namun ternyata",
             "setelah lama dipinjemin",
             "kondisi terakhir",
             "sebelum gua rapin",
@@ -64,6 +81,8 @@ HARP_RULES = {
         ],
         "keywords": [
             "rusak", "retak", "patah", "baret",
+            "fitur", "spesifikasi", "harga", "kualitas", "performa",
+            "baterai", "kamera", "lensa", "mesin", "material",
             "lecet", "kusam", "terbengkalai",
             "kendala", "masalah",
         ],
@@ -71,6 +90,13 @@ HARP_RULES = {
     "REVEAL": {
         "phrases": [
             "kenapa akhirnya gua pilih",
+            "hasil pengujian",
+            "saat digunakan",
+            "ketika dipakai",
+            "hasil fotonya",
+            "hasil videonya",
+            "fitur ini",
+            "cara kerjanya",
             "tahapan pertama",
             "proses pengecatan",
             "setelah itu",
@@ -100,6 +126,9 @@ HARP_RULES = {
         ],
         "keywords": [
             "pilox", "primer", "amplas", "dempul",
+            "zoom", "sensor", "resolusi", "stabilisasi", "autofocus",
+            "mode", "lensa", "kamera", "foto", "video", "audio",
+            "display", "layar", "baterai", "performa", "fitur",
             "coating", "semprot", "pengecatan",
             "repair", "grafis", "nozzle",
         ],
@@ -107,6 +136,15 @@ HARP_RULES = {
     "PAYOFF": {
         "phrases": [
             "hasil akhirnya",
+            "menurut gue",
+            "menurut saya",
+            "kesimpulannya",
+            "paling worth it",
+            "lebih layak",
+            "saya rekomendasikan",
+            "gue rekomendasikan",
+            "kalau harus memilih",
+            "jadi pilihan",
             "hasilnya gokil banget",
             "di luar ekspektasi",
             "selesai sudah pengerjaan",
@@ -124,6 +162,8 @@ HARP_RULES = {
         ],
         "keywords": [
             "kinclong", "glossy", "mengkilap",
+            "rekomendasi", "terbaik", "unggul", "pemenang",
+            "pilihan", "worth", "worthwhile", "memuaskan",
             "ganteng", "sempurna",
             "selesai", "keren", "mantap",
             "berhasil", "puas",
@@ -377,7 +417,7 @@ def main():
     }
 
     report = {
-        "analyzer_version": "3.3",
+        "analyzer_version": "3.4",
         "source": Path(args.srt).name,
         "segment_count": len(segments),
         "candidate_count": len(candidates),
