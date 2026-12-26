@@ -1,4 +1,4 @@
-name: AUTOCLIP Z.AI Direct Connectivity Test
+name: AUTOCLIP Z.AI Free Model Connectivity Test
 
 on:
   workflow_dispatch:
@@ -14,7 +14,11 @@ jobs:
   direct-zai-probe:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [glm-4.7-flash, glm-4.5-flash]
     steps:
       - name: Checkout staging source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -32,14 +36,14 @@ jobs:
       - name: Run one direct Z.AI Standard API request
         env:
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
-          ZAI_MODEL: glm-4.7-flash
+          ZAI_MODEL: ${{ matrix.model }}
         run: python scripts/zai_connectivity_probe.py "$RUNNER_TEMP/zai-connectivity-result.json"
 
       - name: Publish sanitized connectivity result
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: zai-connectivity-result
+          name: zai-connectivity-result-${{ matrix.model }}
           path: ${{ runner.temp }}/zai-connectivity-result.json
           if-no-files-found: ignore
           retention-days: 1
