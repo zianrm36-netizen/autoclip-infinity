@@ -187,6 +187,21 @@ class TestSupervisorRuntimeProviderBudget(unittest.TestCase):
         self.assertEqual(len(groq.calls), 1)
         self.assertEqual(len(gemini.calls), 1)
 
+    def test_fourth_provider_is_reachable_with_one_attempt_each(self):
+        groq = MockAdapter("groq", [error_response(503, "unavailable")])
+        gemini = MockAdapter("gemini", [error_response(503, "unavailable")])
+        openrouter = MockAdapter("openrouter", [error_response(503, "unavailable")])
+        zai = MockAdapter("zai", [ok_response("zai fallback", 5)])
+        router = mk_router(
+            ["groq", "gemini", "openrouter", "zai"],
+            {"groq": groq, "gemini": gemini, "openrouter": openrouter, "zai": zai},
+            max_retries=0,
+        )
+        result = router.route_call([{"role": "user", "content": "fourth provider"}])
+        self.assertTrue(result.ok)
+        self.assertEqual(result.content, "zai fallback")
+        self.assertEqual([len(x.calls) for x in (groq, gemini, openrouter, zai)], [1, 1, 1, 1])
+
 
 if __name__ == "__main__":
     unittest.main()
