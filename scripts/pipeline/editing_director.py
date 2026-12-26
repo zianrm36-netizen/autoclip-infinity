@@ -160,7 +160,14 @@ def direct_candidates(
     if not candidates:
         return {"status": "skipped", "directions": [], "candidates": []}
     bounded = candidates[:5]
-    specs_by_index = [_stage_specs(candidate) for candidate in bounded]
+    try:
+        specs_by_index = [_stage_specs(candidate) for candidate in bounded]
+    except (TypeError, ValueError, OverflowError):
+        return {
+            "status": "unavailable", "directions": [],
+            "candidates": [dict(candidate) for candidate in candidates],
+            "execution_authorized": False, "drive_write_authorized": False,
+        }
     compact = []
     for index, (candidate, specs) in enumerate(zip(bounded, specs_by_index)):
         visual = []
