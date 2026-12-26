@@ -2,7 +2,7 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from scripts.pipeline.visual_intelligence import (
     VisualAnalysisError,
@@ -72,7 +72,7 @@ class VisualIntelligenceTests(unittest.TestCase):
             ]
         })}}]}
         post = Mock(return_value=response)
-        with __import__("unittest").mock.patch.dict("os.environ", {"ZAI_API_KEY": "zai-secret"}, clear=True):
+        with patch.dict("os.environ", {"ZAI_API_KEY": "zai-secret"}, clear=True):
             result = analyze_video("video.mp4", runner=runner, post=post)
 
         self.assertEqual(result["status"], "success")
