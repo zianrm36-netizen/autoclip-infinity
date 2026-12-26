@@ -44,6 +44,17 @@ PIPELINE_TIMEOUT_SECONDS = int(os.environ.get("CLOUD_PIPELINE_TIMEOUT_SECONDS", 
 # Only a fully completed render is eligible for Drive publication or reuse.
 SUCCESS_PIPELINE_STATES = {"completed"}
 
+ACTIVE_STAGE = "startup"
+ACTIVE_STAGE_STARTED = time.monotonic()
+
+
+def set_active_stage(name: str) -> None:
+    """Track the current coarse pipeline stage for failure diagnosis."""
+    global ACTIVE_STAGE, ACTIVE_STAGE_STARTED
+    ACTIVE_STAGE = str(name)[:80] or "unknown"
+    ACTIVE_STAGE_STARTED = time.monotonic()
+
+
 
 class LeaseLost(RuntimeError):
     pass
@@ -1174,7 +1185,87 @@ def report_failure_with_retry(task_id: str, token: str, message: str, retries: i
     return False
 
 
+
+def write_supervisor_failure_report(task: dict, exc: Exception) -> dict:
+    """Write a bounded advisory report; never execute its recommended action."""
+    from scripts.ai_supervisor import supervise_event
+
+    retryable = is_retryable_failure(exc)
+    task_id = str(task.get("id") or "unknown")
+    attempt_count = task.get("attempt_count", 0)
+    if isinstance(attempt_count, bool) or not isinstance(attempt_count, int) or attempt_count < 0:
+        attempt_count = 0
+
+    checkpoint_available = (
+        (CHECKPOINTS / task_id).is_dir()
+        or (CHECKPOINT_RESTORE / task_id).is_dir()
+    )
+    event = {
+        "stage": ACTIVE_STAGE,
+        "status": "transient_error" if retryable else "fatal",
+        "error": f"{type(exc).__name__}: {exc}",
+        "retry_count": attempt_count,
+        "max_retries": 2,
+        "checkpoint_available": checkpoint_available,
+    }
+
+    advisory_router = None
+    provider_keys = ("GROQ_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY")
+    if any(os.environ.get(key, "").strip() for key in provider_keys):
+        # Keep this diagnostic-only call bounded and separate from pipeline AI calls.
+        old_retries = os.environ.get("AI_ROUTER_MAX_RETRIES")
+        old_timeout = os.environ.get("AI_ROUTER_TIMEOUT_S")
+        try:
+            os.environ["AI_ROUTER_MAX_RETRIES"] = "0"
+            os.environ["AI_ROUTER_TIMEOUT_S"] = "8"
+            advisory_router = build_router()
+        except Exception as router_exc:
+            print(
+                "AI Supervisor router unavailable; using local fallback: "
+                + type(router_exc).__name__,
+                file=sys.stderr,
+                flush=True,
+            )
+        finally:
+            if old_retries is None:
+                os.environ.pop("AI_ROUTER_MAX_RETRIES", None)
+            else:
+                os.environ["AI_ROUTER_MAX_RETRIES"] = old_retries
+            if old_timeout is None:
+                os.environ.pop("AI_ROUTER_TIMEOUT_S", None)
+            else:
+                os.environ["AI_ROUTER_TIMEOUT_S"] = old_timeout
+
+    decision = supervise_event(event, router=advisory_router)
+    decision["stage_elapsed_seconds"] = round(
+        max(0.0, time.monotonic() - ACTIVE_STAGE_STARTED), 3
+    )
+    decision["bridge_retryable"] = retryable
+    decision["automatic_recovery_executed"] = False
+
+    reports_dir = WORK / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    report_path = reports_dir / "supervisor_report.json"
+    report_path.write_text(
+        json.dumps(decision, ensure_ascii=False, indent=2) + "\\n",
+        encoding="utf-8",
+    )
+    print(
+        "AI Supervisor advisory:",
+        json.dumps({
+            "stage": decision["stage"],
+            "action": decision["action"],
+            "reason_code": decision["reason_code"],
+            "assistant_provider": decision.get("assistant_provider", "local_fallback"),
+            "report": str(report_path),
+        }, ensure_ascii=False),
+        flush=True,
+    )
+    return decision
+
+
 def process(task: dict, heartbeat: Heartbeat) -> dict:
+    set_active_stage("task_validation")
     video_name, job_id, language, max_clips = validate_task_payload(task)
 
     INPUT.mkdir(parents=True, exist_ok=True)
@@ -1194,6 +1285,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     # can be reused. Recheck after download to catch an external writer race.
     output_preexisting = remote_output_exists(job_id, heartbeat)
     heartbeat.check()
+    set_active_stage("source_download")
     ensure_local_space_for_source(remote_source, heartbeat=heartbeat)
     heartbeat.check()
     run_command([
@@ -1209,9 +1301,11 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
             str(task.get("id")), job_id, source_sha256, remote_output, heartbeat,
         )
 
+    set_active_stage("source_validation")
     source_media = probe_source_media(video_path, heartbeat)
     print("Source media preflight:", json.dumps(source_media), flush=True)
 
+    set_active_stage("transcription_checkpoint")
     from scripts.transcription_checkpoint import (
         restore_transcription_checkpoint, write_transcription_checkpoint,
     )
@@ -1238,6 +1332,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
             "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(audio_path),
         ], heartbeat=heartbeat)
         heartbeat.check()
+        set_active_stage("whisper_transcription")
         whisper_report = transcribe(audio_path, srt_path, txt_path, language, heartbeat)
         write_transcription_checkpoint(
             CHECKPOINTS, str(task.get("id")), job_id, source_sha256,
@@ -1250,6 +1345,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     )
     heartbeat.check()
 
+    set_active_stage("analysis_and_render")
     router = build_router()
     from scripts.pipeline.full_pipeline import run_pipeline
     with stage_timeout("Clip analysis and rendering", PIPELINE_TIMEOUT_SECONDS, heartbeat):
@@ -1271,12 +1367,14 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
 
     # Refuse to upload failed/incomplete results; only successful final outputs
     # may consume Drive storage.
+    set_active_stage("output_quality_control")
     status = require_successful_pipeline(report)
     heartbeat.check()
     expected_clips = report["counts"]["clips_rendered"]
     verified_local_clips = verify_local_clips(out_dir, expected_clips, heartbeat)
     heartbeat.check()
 
+    set_active_stage("drive_publication_preflight")
     # Recheck the destination immediately before upload. The initial check
     # avoids wasted compute; this second check narrows the external-writer race.
     if remote_output_exists(job_id, heartbeat):
@@ -1287,6 +1385,7 @@ def process(task: dict, heartbeat: Heartbeat) -> dict:
     # Check quota immediately before writing anything to Drive. Never delete
     # existing INPUT or OUTPUT files to make room automatically.
     ensure_drive_space(out_dir, heartbeat=heartbeat)
+    set_active_stage("drive_upload")
     run_command_with_heartbeat(
         ["rclone", "copy", str(out_dir), remote_output, "--stats", "10s"],
         heartbeat,
@@ -1351,6 +1450,7 @@ def main() -> int:
     heartbeat = Heartbeat(task_id, token)
     heartbeat.start()
     try:
+        set_active_stage("runtime_setup")
         prepare_runtime(heartbeat)
         result = process(task, heartbeat)
         heartbeat.close()
@@ -1368,6 +1468,15 @@ def main() -> int:
         print("Lease lost; task result was not submitted.", file=sys.stderr)
         return 2
     except Exception as exc:
+        try:
+            write_supervisor_failure_report(task, exc)
+        except Exception as supervisor_exc:
+            print(
+                "AI Supervisor report failed; preserving original task failure: "
+                + type(supervisor_exc).__name__,
+                file=sys.stderr,
+                flush=True,
+            )
         try:
             heartbeat.close()
         except LeaseLost:
