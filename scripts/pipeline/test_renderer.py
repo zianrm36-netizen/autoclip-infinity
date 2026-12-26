@@ -597,6 +597,7 @@ class TestFFmpegSubtitleIntegration(unittest.TestCase):
             ok, error = R.render_clip(
                 source, 0, 2, timed_output, subtitle_path=subtitle,
                 overlay_events=[{
+                    "stage": "reveal",
                     "text_path": str(overlay),
                     "text_placement": "upper_third",
                     "start_seconds": 0.25,
