@@ -6,6 +6,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from router.adapters.base import ok_response
+from scripts.pipeline.public_trend_intelligence import PublicTrendError, parse_google_trends_rss
+
 from scripts.ai_producer_chat import (
     configured_provider_order,
     extract_reply,
@@ -13,6 +15,7 @@ from scripts.ai_producer_chat import (
     validate_conversation,
     write_result,
     _extract_performance_command,
+    _extract_public_trends_command,
 )
 
 
@@ -141,6 +144,38 @@ class AIProducerChatTests(unittest.TestCase):
         cleaned, context, error = _extract_performance_command(conversation)
         self.assertIsNone(context)
         self.assertIn("Data performa ditolak", error)
+
+    def test_public_trends_command_only_accepts_exact_explicit_request(self):
+        conversation = [{"role": "user", "content": "/public-trends please"}]
+        cleaned, context, error = _extract_public_trends_command(conversation)
+        self.assertIsNone(context)
+        self.assertIsNone(error)
+        self.assertEqual(cleaned, conversation)
+
+    def test_public_trends_command_adds_fresh_public_evidence(self):
+        rss = b"""<rss xmlns:ht="https://trends.google.com/trending/rss"><channel>
+        <item><title>motor listrik</title><ht:approx_traffic>5000+</ht:approx_traffic></item>
+        </channel></rss>"""
+        report = parse_google_trends_rss(rss, fetched_at="2026-12-27T00:00:00Z")
+        fake = FakeRouter(ok_response("Ada sinyal minat pada motor listrik; validasi relevansinya.", 5))
+        raw = json.dumps([{"role": "user", "content": "/public-trends"}])
+        with patch("scripts.pipeline.public_trend_intelligence.fetch_public_trends", return_value=report):
+            result = generate_reply(raw, router_factory=lambda: fake)
+        self.assertEqual(result["status"], "ok")
+        prompt = fake.messages[0]["content"]
+        self.assertIn("motor listrik", prompt)
+        self.assertIn("Google Trends", prompt)
+        self.assertIn("TikTok Creative Center", prompt)
+        self.assertIn("bukan view", prompt)
+        self.assertNotIn("posting_authorized", prompt)
+
+    def test_public_trends_feed_failure_does_not_call_provider(self):
+        raw = json.dumps([{"role": "user", "content": "/public-trends"}])
+        with patch("scripts.pipeline.public_trend_intelligence.fetch_public_trends",
+                   side_effect=PublicTrendError("feed offline")):
+            result = generate_reply(raw, router_factory=lambda: self.fail("provider must not be called"))
+        self.assertEqual(result["status"], "unavailable")
+        self.assertIn("TikTok Creative Center", result["message"])
 
     def test_writes_response_artifact_as_json(self):
         with tempfile.TemporaryDirectory() as temp:
