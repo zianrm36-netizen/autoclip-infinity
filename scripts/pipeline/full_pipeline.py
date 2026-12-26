@@ -27,7 +27,7 @@ from story_analyzer import (  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
 from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
-from editing_director import direct_candidates  # noqa: E402
+from editing_director import direct_candidates  # noqa: E402\nfrom campaign_intelligence import analyze_campaign  # noqa: E402
 
 ANALYZER_VERSION = "3.5"
 DEFAULT_JOB_ID = "PIPELINE-001"
