@@ -13,6 +13,13 @@ def valid_report():
             {"ok": True, "filename": "clip-01.mp4"},
             {"ok": True, "filename": "clip-02.mp4"},
         ],
+        "quality_control": {
+            "status": "passed",
+            "clips": [
+                {"status": "passed", "filename": "clip-01.mp4"},
+                {"status": "passed", "filename": "clip-02.mp4"},
+            ],
+        },
     }
 
 
@@ -22,6 +29,32 @@ class UploadEligibilityTests(unittest.TestCase):
         self.assertEqual(result["status"], "completed")
         self.assertEqual(result["clips_rendered"], 2)
         self.assertTrue(result["eligible"])
+
+    def test_blocks_missing_quality_control(self):
+        report = valid_report()
+        report.pop("quality_control")
+        with self.assertRaisesRegex(UploadEligibilityError, "quality control"):
+            validate_upload_report(report)
+
+    def test_blocks_quality_review_or_rejection(self):
+        for status in ("review", "rejected"):
+            with self.subTest(status=status):
+                report = valid_report()
+                report["quality_control"]["status"] = status
+                with self.assertRaisesRegex(UploadEligibilityError, "quality control"):
+                    validate_upload_report(report)
+
+    def test_blocks_any_clip_without_quality_pass(self):
+        report = valid_report()
+        report["quality_control"]["clips"][1]["status"] = "review"
+        with self.assertRaisesRegex(UploadEligibilityError, "every rendered clip"):
+            validate_upload_report(report)
+
+    def test_blocks_quality_result_for_different_filename(self):
+        report = valid_report()
+        report["quality_control"]["clips"][0]["filename"] = "other.mp4"
+        with self.assertRaisesRegex(UploadEligibilityError, "identity"):
+            validate_upload_report(report)
 
     def test_blocks_partial_pipeline(self):
         report = valid_report()

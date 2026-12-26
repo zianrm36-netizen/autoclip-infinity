@@ -246,6 +246,24 @@ def _fake_verify_result(before=3, after=2, ai_verified=True, fallback=None, prov
     }
 
 
+def _fake_quality_control(render_results, status="passed"):
+    clips = [
+        {"index": index, "filename": clip.get("filename"), "status": status}
+        for index, clip in enumerate(render_results)
+    ]
+    return {
+        "status": status,
+        "reason": None if status == "passed" else "synthetic_review",
+        "clips_reviewed": len(clips),
+        "clips_passed": len(clips) if status == "passed" else 0,
+        "clips_review": len(clips) if status == "review" else 0,
+        "clips_rejected": len(clips) if status == "rejected" else 0,
+        "clips": clips,
+        "execution_authorized": False,
+        "drive_write_authorized": False,
+    }
+
+
 def _fake_render(results_ok: list[bool]):
     out = []
     for i, ok in enumerate(results_ok, 1):
@@ -268,7 +286,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             srt = make_srt(td_p)
             out = td_p / "out"
             with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
-                 patch.object(FP, "render_all", return_value=_fake_render([True, True])) as render_mock:
+                 patch.object(FP, "render_all", return_value=_fake_render([True, True])) as render_mock, \
+                 patch.object(FP, "assess_rendered_clips", side_effect=lambda clips, *args, **kwargs: _fake_quality_control(clips)):
                 report = FP.run_pipeline(video, srt, out, router=object(), job_id="TEST-001")
             self.assertEqual(report["status"], "completed")
             self.assertEqual(report["counts"]["clips_rendered"], 2)
@@ -329,7 +348,8 @@ class TestRunPipelineFlow(unittest.TestCase):
                  patch.object(FP, "verify_candidates", return_value=verified) as verify, \
                  patch.object(FP, "analyze_campaign", return_value=campaign_result) as campaign, \
                  patch.object(FP, "direct_candidates", return_value=director_result) as director, \
-                 patch.object(FP, "render_all", return_value=_fake_render([True])) as render:
+                 patch.object(FP, "render_all", return_value=_fake_render([True])) as render, \
+                 patch.object(FP, "assess_rendered_clips", side_effect=lambda clips, *args, **kwargs: _fake_quality_control(clips)):
                 report = FP.run_pipeline(
                     video, srt, out, router=object(), enable_visual_analysis=True
                 )
@@ -409,6 +429,28 @@ class TestRunPipelineFlow(unittest.TestCase):
             self.assertEqual(report["counts"]["candidates"], 0)
             self.assertTrue((out / "story_candidates.json").exists())
 
+    def test_quality_review_is_reported_and_blocks_completed_state(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            video, srt, out = make_video(root), make_srt(root), root / "out"
+            verified = _fake_verify_result(before=1, after=1)
+            render_results = _fake_render([True])
+            with patch.object(FP, "verify_candidates", return_value=verified), \
+                 patch.object(FP, "analyze_campaign", return_value={
+                     "status": "unavailable", "strategy": None,
+                 }), \
+                 patch.object(FP, "direct_candidates", return_value={
+                     "status": "unavailable", "directions": [],
+                     "candidates": verified["verified_candidates"],
+                 }), \
+                 patch.object(FP, "render_all", return_value=render_results), \
+                 patch.object(FP, "assess_rendered_clips", return_value=_fake_quality_control(render_results, "review")):
+                report = FP.run_pipeline(video, srt, out, router=object())
+            self.assertEqual(report["status"], "completed_qc_review")
+            self.assertEqual(report["quality_control_status"], "review")
+            self.assertTrue((out / "quality_control.json").is_file())
+            self.assertEqual(report["counts"]["quality_review"], 1)
+
     def test_render_partial_failure(self):
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
@@ -453,7 +495,8 @@ class TestRunPipelineFlow(unittest.TestCase):
             srt = make_srt(td_p)
             out = td_p / "out"
             with patch.object(FP, "verify_candidates", return_value=_fake_verify_result()), \
-                 patch.object(FP, "render_all", return_value=_fake_render([True])):
+                 patch.object(FP, "render_all", return_value=_fake_render([True])), \
+                 patch.object(FP, "assess_rendered_clips", side_effect=lambda clips, *args, **kwargs: _fake_quality_control(clips)):
                 FP.run_pipeline(video, srt, out, router=object(), job_id="MY-JOB")
             report_file = out / "pipeline_report.json"
             self.assertTrue(report_file.exists())
