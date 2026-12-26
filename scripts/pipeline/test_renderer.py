@@ -509,8 +509,11 @@ class TestFFmpegSubtitleIntegration(unittest.TestCase):
                 "1\n00:00:00,200 --> 00:00:01,700\nAUTOCLIP SUBTITLE SMOKE TEST\n",
                 encoding="utf-8",
             )
+            overlay = root / "synthetic-overlay.txt"
+            overlay.write_text("AI PRODUCER OVERLAY SMOKE TEST", encoding="utf-8")
             ok, error = R.render_clip(
                 source, 0, 2, output, subtitle_path=subtitle,
+                overlay_text_path=overlay, text_placement="upper_third",
             )
             self.assertTrue(ok, error)
             self.assertTrue(output.is_file())
