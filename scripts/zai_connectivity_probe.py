@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from router.zai_models import ZAI_DEFAULT_TEXT_MODEL, ZAI_TEXT_MODELS
+from router.zai_models import ZAI_DEFAULT_TEXT_MODEL, ZAI_TEXT_MODELS  # noqa: E402
 
 ENDPOINT = "https://api.z.ai/api/paas/v4/chat/completions"
 DEFAULT_MODEL = ZAI_DEFAULT_TEXT_MODEL
