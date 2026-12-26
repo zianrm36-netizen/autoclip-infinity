@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit + integration tests for story_analyzer v3.2 (M4.3)."""
+"""Unit + integration tests for story_analyzer v3.5 (M4.5)."""
 from __future__ import annotations
 
 import json
@@ -99,6 +99,26 @@ class TestAnalyzeSegments(unittest.TestCase):
              "text": "Kita coba fitur zoom dan mode malam untuk melihat hasil fotonya."},
             {"index": 4, "start": 75.0, "end": 79.0, "duration": 4.0,
              "text": "Menurut saya, kamera ini paling worth it dan jadi rekomendasi."},
+        ]
+        candidates = sa.analyze_segments(segments)
+        candidates, rejected = sa.validate_candidates(candidates, 216.8)
+        sequences = sa.build_story_sequences(candidates)
+        categories = {item["category"] for item in candidates}
+        self.assertEqual(rejected, [])
+        self.assertTrue({"HOOK", "ATTENTION", "REVEAL", "PAYOFF"}.issubset(categories))
+        self.assertTrue(any(item["sequence_complete"] for item in sequences))
+
+    def test_real_kodak_review_excerpt_builds_complete_story_sequence(self):
+        # Representative, verbatim segments from the approved Kodak source transcript.
+        segments = [
+            {"index": 3, "start": 6.24, "end": 11.06, "duration": 4.82,
+             "text": "10 orang yang ada di belakang akan menentukan kamera Kodak Fix Pro mana yang hasil fotonya paling vintage"},
+            {"index": 5, "start": 15.92, "end": 20.90, "duration": 4.98,
+             "text": "Tapi itu menurut pendapat gue, mereka akan lihat hasil fotonya dan menentukan mana yang paling bisa menghasilkan foto vintage"},
+            {"index": 9, "start": 31.70, "end": 33.26, "duration": 1.56,
+             "text": "Ini hasil fotonya ya, kita lihat ya"},
+            {"index": 14, "start": 40.82, "end": 44.62, "duration": 3.80,
+             "text": "Menurut gue yang gedung lagi"},
         ]
         candidates = sa.analyze_segments(segments)
         candidates, rejected = sa.validate_candidates(candidates, 216.8)
@@ -234,7 +254,7 @@ class TestMainIntegration(unittest.TestCase):
                 sys.argv = old_argv
             self.assertTrue(out.exists())
             data = json.loads(out.read_text())
-            self.assertEqual(data["analyzer_version"], "3.4")
+            self.assertEqual(data["analyzer_version"], "3.5")
             self.assertEqual(data["segment_count"], 4)
             self.assertGreater(data["candidate_count"], 0)
             self.assertIn("story_sequences", data)
@@ -248,7 +268,7 @@ REAL_TRANSCRIPT = Path.home() / "storage/shared/AUTOCLIP/ANALYSIS/transcript.srt
 
 @unittest.skipUnless(REAL_TRANSCRIPT.exists(), "real transcript not available")
 class TestRealTranscript(unittest.TestCase):
-    def test_v33_analyzer_produces_all_categories(self):
+    def test_current_analyzer_produces_all_categories(self):
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "out.json"
             old_argv = sys.argv
