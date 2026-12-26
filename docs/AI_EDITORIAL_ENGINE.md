@@ -11,7 +11,7 @@ This is an architecture migration, not a quality downgrade.
 1. Whisper supplies timestamped transcript segments.
 2. Visual Intelligence samples a bounded number of frames when explicitly enabled. Unavailable visual evidence is reported as unavailable; it is never fabricated.
 3. Campaign Intelligence classifies the source from transcript and visual evidence before clip discovery.
-4. AI Editorial Intelligence reads the source context and proposes up to five complete story candidates. It can return no candidates. It must not force a clip from weak evidence.
+4. AI Editorial Intelligence reads the source context and proposes up to five candidates. It can choose a complete Hook/Attention/Reveal/Payoff story, a standalone emotional/funny/reaction moment, or no candidates. It must not force a clip from weak evidence or invent missing story stages.
 5. AI Verifier independently checks the discovered candidate evidence.
 6. Editing Director creates stage-specific text, placement, subtitle style, and visual direction without changing timestamps.
 7. FFmpeg Renderer renders the approved candidate blueprint.
