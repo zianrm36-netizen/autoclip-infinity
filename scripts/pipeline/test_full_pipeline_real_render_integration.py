@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import full_pipeline as FP
 from scripts.pipeline.adaptive_quality_control import assess_rendered_clips as run_quality_control
+from scripts.pipeline.upload_eligibility import UploadEligibilityError, validate_upload_report
 
 
 @unittest.skipUnless(
@@ -158,6 +159,16 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             persisted = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(persisted["status"], "completed")
             self.assertEqual(persisted["job_id"], "REAL-RENDER-INTEGRATION")
+
+            # Final release contract: a completed, AI-verified, QC-passed synthetic
+            # render is eligible; the same report must fail closed if QC is downgraded.
+            publication = validate_upload_report(persisted)
+            self.assertTrue(publication["eligible"])
+            self.assertEqual(publication["quality_control"], "passed")
+            downgraded = json.loads(json.dumps(persisted))
+            downgraded["quality_control"]["status"] = "review"
+            with self.assertRaisesRegex(UploadEligibilityError, "quality control"):
+                validate_upload_report(downgraded)
 
             probe = subprocess.run(
                 [
