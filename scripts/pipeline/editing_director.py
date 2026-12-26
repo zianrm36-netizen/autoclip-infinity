@@ -50,7 +50,10 @@ def parse_directions(content: str, candidate_count: int) -> list[dict[str, str]]
     return sorted(result, key=lambda item: item["index"])
 
 
-def direct_candidates(candidates: list[dict[str, Any]], router: Any) -> dict[str, Any]:
+def direct_candidates(
+    candidates: list[dict[str, Any]], router: Any,
+    campaign_strategy: dict[str, Any] | None = None,
+) -> dict[str, Any]:
     """Return enriched candidate copies; never authorizes execution or uploads."""
     if not candidates:
         return {"status": "skipped", "candidates": []}
@@ -73,6 +76,9 @@ def direct_candidates(candidates: list[dict[str, Any]], router: Any) -> dict[str
         "atau FFmpeg. Kembalikan JSON saja: {directions:[{index,on_screen_text,"
         "text_placement,visual_direction,subtitle_style}]}. Harus tepat satu item per "
         "kandidat dan index sesuai input. Data kandidat:\n"
+        + "Campaign strategy (gunakan hanya jika tersedia; jangan menambah klaim):\n"
+        + json.dumps(campaign_strategy or {}, ensure_ascii=False)
+        + "\nCandidate evidence:\n"
         + json.dumps(compact, ensure_ascii=False)
     )
     try:
