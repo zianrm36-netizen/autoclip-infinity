@@ -1,6 +1,18 @@
 # AUTOCLIP INFINITY — CURRENT INTEGRATION STATUS
 
-> **Active operating architecture (2026-12-26):** GitHub Codespaces is the project control/development gateway; GitHub Actions is the cloud compute engine; Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` remain the media store. Termux is optional SSH remote control only. Do not run video processing on the phone or treat Codespaces as the video worker. Dashboard and Cloudflare Worker/D1/Access proposals are outside the active architecture and remain parked unless the user explicitly reopens that direction. Staging and production are strictly separated.
+> **Active operating architecture (2026-12-26):** GitHub Actions is the cloud execution engine; Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` remain the media store; Termux is an optional mobile control surface through the `workspace` launcher. Codespaces and Cloudflare Worker/D1/Access are not required or part of the active operating path. Do not run video processing on the phone. Staging and production are strictly separated.
+
+## Phase 19 current verified snapshot — 2026-12-26
+
+- **Staging base:** `cloud-agent-integration-staging` at PR #103 merge `436e39eb5cedb0bff435b954e9abcf8178736b36`.
+- **Latest media validation:** GitHub Actions run [#51920024891](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/51920024891) succeeded. FFprobe, full FFmpeg decode, and the `if: always()` temporary MP4 cleanup step all passed. The metadata-only artifact was 1,299 bytes.
+- **Source access:** source-capacity preflight and read-only media validation successfully read the exact approved file from Drive INPUT. No Drive write/upload has been tested.
+- **Phase 19 PR:** [#104](https://github.com/zianrm36-netizen/autoclip-infinity/pull/104) is open. It adds a strict output publication eligibility gate and regression tests; merge remains pending CI and explicit approval.
+- **Upload eligibility contract:** Drive publication must require pipeline status `completed`, explicit AI verification, at least one rendered clip, zero failed clips, matching inventory count, and `ok=true` for every clip.
+- **Not yet proven live:** real Whisper/HARP/AI Router/FFmpeg processing of the selected source in one cloud run, Drive OUTPUT write, Bridge queue processing, and production deployment.
+- **Safety:** no real processing, `confirm_processing=true` dispatch, `confirm_drive_upload=true` dispatch, queue claim, Bridge task, Drive mutation, secret/permission change, or deployment was performed during Phase 19.
+
+> The older integration snapshot and milestone notes below are historical records. This Phase 19 section is the current status and supersedes older Codespaces and live-Drive readiness statements.
 
 ## Current integration snapshot — 2026-12-26
 
