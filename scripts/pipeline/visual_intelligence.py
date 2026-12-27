@@ -20,7 +20,7 @@ import requests
 
 from router.zai_models import ZAI_VISION_MODEL
 
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
 MAX_FRAMES = 6
 MAX_FRAME_BYTES = 350_000
 MAX_RESPONSE_CHARS = 12_000
