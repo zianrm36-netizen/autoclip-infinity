@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_at": "2026-12-27T06:42:06.749681+00:00",
+  "updated_at": "2026-12-27T06:50:37.719506+00:00",
   "files": {
     "4cf5e215fa39a342e081102b0e5903fbf6d0fd55b0fac153b9175f5230e72f7c": {
       "name": "tikmate.app_7713142697971797268.mp4",
@@ -8,12 +8,12 @@
       "modified_at": "2026-12-23T19:34:18.123Z",
       "drive_id": "1IZpItAXO_-3_tg1SWJWYgbl6ukfhWhX2",
       "remote_hash": "293ec4700e054a0ce4fa133e57f7f998",
-      "attempt_count": 1,
-      "status": "failed",
+      "attempt_count": 2,
+      "status": "retry_exhausted",
       "job_id": "AUTO-4cf5e215fa39a342",
-      "started_at": "2026-12-27T06:39:43.426770+00:00",
+      "started_at": "2026-12-27T06:46:39.816197+00:00",
       "last_error": "RuntimeError: Pipeline did not produce a QC-passed MP4 (status='completed_no_candidates', quality_passed=0, mp4_count=0)",
-      "failed_at": "2026-12-27T06:42:06.749642+00:00"
+      "failed_at": "2026-12-27T06:50:37.719474+00:00"
     }
   }
 }
