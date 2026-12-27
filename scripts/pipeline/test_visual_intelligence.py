@@ -114,7 +114,7 @@ class VisualIntelligenceTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "ZAI_API_KEY": "zai-secret",
             "GEMINI_API_KEY": "gemini-secret",
-            "GEMINI_VISION_MODEL": "gemini-2.5-flash",
+            "GEMINI_VISION_MODEL": "gemini-3.5-flash-lite",
         }, clear=True):
             result = analyze_video("video.mp4", runner=runner, post=post)
 
@@ -148,7 +148,7 @@ class VisualIntelligenceTests(unittest.TestCase):
         with patch.dict("os.environ", {
             "ZAI_API_KEY": "zai-secret",
             "GEMINI_API_KEY": "gemini-secret",
-            "GEMINI_VISION_MODEL": "gemini-2.5-flash",
+            "GEMINI_VISION_MODEL": "gemini-3.5-flash-lite",
         }, clear=True):
             result = analyze_video("video.mp4", runner=runner, post=post)
 
