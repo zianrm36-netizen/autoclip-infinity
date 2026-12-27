@@ -112,6 +112,48 @@ class EditorialDiscoveryTests(unittest.TestCase):
         ]
         self.assertFalse(_grounded("Hasil fotonya sangat tajam", segments, 1.0, 2.0))
 
+    def test_rejected_stage_includes_nearby_verbatim_transcript_for_repair(self):
+        data = payload()
+        data["candidates"][0]["stages"]["payoff"]["text"] = "Kamera kedua adalah pilihan yang paling keren."
+        result = parse_response(json.dumps(data, ensure_ascii=False), SEGMENTS, 35.0)
+        rejected = result["rejected_candidates"][0]
+        self.assertEqual(rejected["rejected_stage"]["name"], "payoff")
+        nearby = rejected["rejected_stage"]["nearby_transcript"]
+        self.assertTrue(any(
+            "Kalau harus memilih saya pilih kamera kedua." in item["text"]
+            for item in nearby
+        ))
+
+    def test_repair_prompt_includes_actual_transcript_near_invalid_payoff(self):
+        invalid = payload()
+        invalid["candidates"][0]["stages"]["payoff"]["text"] = "Kamera kedua adalah pilihan yang paling keren."
+
+        class InvalidThenValidRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.responses = [
+                    SimpleNamespace(ok=True, content=json.dumps(invalid, ensure_ascii=False)),
+                    SimpleNamespace(ok=True, content=json.dumps(payload(), ensure_ascii=False)),
+                ]
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+
+        router = InvalidThenValidRouter()
+        result = discover_candidates(SEGMENTS, [], {}, router, 35.0)
+        self.assertEqual(len(result["candidates"]), 1)
+        self.assertEqual(result["recovery_attempts"], 2)
+        self.assertIn("Kalau harus memilih saya pilih kamera kedua.", router.calls[1][0]["content"])
+        self.assertIn("salin kata-kata persis", router.calls[1][0]["content"])
+
+    def test_grounding_tolerates_moderate_whisper_stage_boundary_jitter(self):
+        from scripts.pipeline.ai_editorial_intelligence import _grounded
+        segments = [{"start": 2.0, "end": 3.0, "text": "Ini adalah bukti yang benar-benar diucapkan."}]
+        self.assertTrue(_grounded(
+            "Ini adalah bukti yang benar-benar diucapkan.",
+            segments, 1.0, 1.5,
+        ))
+
     def test_rejects_unverifiable_transcript_evidence(self):
         data=payload()
         data["candidates"][0]["stages"]["hook"]["text"]="Kamera ini harganya paling murah."

@@ -266,7 +266,24 @@ def analyze_video(
 
         if len(text) > MAX_RESPONSE_CHARS:
             raise VisualAnalysisError("respons vision melebihi batas")
-        scenes = _parse_model_json(text, timestamps)
+        try:
+            scenes = _parse_model_json(text, timestamps)
+        except VisualAnalysisError:
+            # A malformed Z.AI vision schema must not discard all visual context
+            # when the approved Gemini free-tier key is also available.
+            if zai_key and key:
+                fallback = analyze_video(
+                    video_path,
+                    api_key=key,
+                    model=model or os.environ.get("GEMINI_VISION_MODEL", DEFAULT_MODEL),
+                    max_frames=max_frames,
+                    runner=runner,
+                    post=post,
+                )
+                fallback["primary_provider"] = "zai"
+                fallback["fallback_reason"] = "zai_invalid_response"
+                return fallback
+            raise
         return {
             "status": "success",
             "provider": provider,

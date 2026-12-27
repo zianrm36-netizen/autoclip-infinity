@@ -13,7 +13,7 @@ MIN_CLIP_SECONDS=25.0
 MAX_CLIP_SECONDS=60.0
 MAX_HOOK_SECONDS=3.0
 MAX_ATTENTION_GAP_SECONDS=2.0
-EVIDENCE_TIMESTAMP_TOLERANCE_SECONDS=0.75
+EVIDENCE_TIMESTAMP_TOLERANCE_SECONDS=1.25
 PAYOFF_BREATH_SECONDS=0.5
 
 def _norm(value: str) -> str:
@@ -94,6 +94,62 @@ def _grounded(text,segments,start,end):
     ))
     return len(needle)>=4 and needle in window
 
+def _rejection_context(raw, segments, reason):
+    """Attach bounded source evidence to a rejected model stage for a grounded repair pass."""
+    if not isinstance(raw, dict):
+        return {}
+    context = {
+        "type": raw.get("type", "story"),
+        "start_seconds": raw.get("start_seconds"),
+        "end_seconds": raw.get("end_seconds"),
+    }
+    match = re.search(r"stage (hook|attention|reveal|payoff)", reason)
+    if not match:
+        if "moment evidence" in reason:
+            match_name = "moment"
+        else:
+            return context
+    else:
+        match_name = match.group(1)
+
+    item = raw.get("moment") if match_name == "moment" else (
+        raw.get("stages", {}).get(match_name)
+        if isinstance(raw.get("stages"), dict) else None
+    )
+    if not isinstance(item, dict):
+        return context
+    left, right = item.get("start_seconds"), item.get("end_seconds")
+    if not _number(left) or not _number(right) or right <= left:
+        return context
+    margin = EVIDENCE_TIMESTAMP_TOLERANCE_SECONDS
+    nearby = []
+    for segment in segments:
+        if (
+            isinstance(segment, dict)
+            and _number(segment.get("start"))
+            and _number(segment.get("end"))
+            and segment["end"] > float(left) - margin
+            and segment["start"] < float(right) + margin
+            and isinstance(segment.get("text"), str)
+            and segment["text"].strip()
+        ):
+            nearby.append({
+                "start": round(float(segment["start"]), 3),
+                "end": round(float(segment["end"]), 3),
+                "text": " ".join(segment["text"].split())[:140],
+            })
+            if len(nearby) >= 5:
+                break
+    context["rejected_stage"] = {
+        "name": match_name,
+        "start_seconds": left,
+        "end_seconds": right,
+        "model_quote": str(item.get("text", ""))[:220],
+        "nearby_transcript": nearby,
+    }
+    return context
+
+
 def _attention_gap_ok(segments,start,end):
     cues=[]
     for x in segments:
@@ -148,9 +204,9 @@ def _parse_moment_candidate(raw,index,segments,source_duration):
       "ai_discovery_reason":reason.strip(),"ai_verified":False}
 
 def _parse_candidate(raw,index,segments,source_duration):
+    if not isinstance(raw,dict): raise ValueError(f"candidate {index} must be object")
     if raw.get("type") == "moment":
         return _parse_moment_candidate(raw,index,segments,source_duration)
-    if not isinstance(raw,dict): raise ValueError(f"candidate {index} must be object")
     start,end=raw.get("start_seconds"),raw.get("end_seconds")
     if not _number(start) or not _number(end): raise ValueError(f"candidate {index} timestamps invalid")
     start,end=float(start),float(end); duration=end-start
@@ -222,7 +278,13 @@ def parse_response(content,segments,source_duration,max_candidates=MAX_CANDIDATE
             key=(candidate["start_seconds"],candidate["end_seconds"])
             if key in seen: raise ValueError("duplicate candidate window")
             seen.add(key); accepted.append(candidate)
-        except ValueError as exc: rejected.append({"index":index,"reason":str(exc)[:180]})
+        except ValueError as exc:
+            reason = str(exc)[:180]
+            rejected.append({
+                "index": index,
+                "reason": reason,
+                **_rejection_context(row, segments, reason),
+            })
     accepted.sort(key=lambda x:(-x["editorial_score"],x["start_seconds"]))
     deduplicated=[]
     for candidate in accepted:
@@ -272,9 +334,14 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                         if state.last_success_ts>0: result["ai_provider_used"]=name
                 except Exception: pass
                 return result
-            reasons=[item.get("reason","invalid candidate") for item in result["rejected_candidates"][:5]]
+            reasons=result["rejected_candidates"][:3]
             if reasons:
-                feedback = "kandidat sebelumnya ditolak validator: " + json.dumps(reasons,ensure_ascii=False)
+                feedback = (
+                    "kandidat sebelumnya ditolak validator. Gunakan rejected_stage.nearby_transcript "
+                    "sebagai sumber kutipan yang benar-benar tersedia, lalu salin kata-kata persis "
+                    "dan sejajarkan timestamp tahap dengan segmen sumber: "
+                    + json.dumps(reasons,ensure_ascii=False)
+                )
             else:
                 feedback = (
                     "output sebelumnya mengembalikan candidates kosong tanpa alasan penolakan. "
