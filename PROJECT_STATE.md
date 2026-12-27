@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-27  
 **Repository:** `zianrm36-netizen/autoclip-infinity`  
-**Main code baseline after docs PR #201 (before this status refresh):** `85d994d07b9e8f7fce8d79fd7c2e3b0e10a91f17`  
+**Main code baseline after docs PR #201 (before this status refresh):** `85d9948ac1b731fb99471b9618d42a53d6b0f3fa`  
 **Staging head after PR #205:** `6bcc498dcac9e3a0263624e3aa6ca75749157f85`  
 **Status:** Engineering hardening and CI are green on main and staging. Cloudflare deployment workflows are archived on both branches. Real-source QC and publication verification remain open; production readiness is not claimed.
 
