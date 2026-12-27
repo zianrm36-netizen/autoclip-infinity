@@ -2,8 +2,8 @@
 
 **Last updated:** 2026-12-27  
 **Repository:** `zianrm36-netizen/autoclip-infinity`  
-**Main code baseline at audit time (before this docs-only PR):** `c44f792529a7aab8759ca16a30c19b76287c5606`  
-**Staging head:** `8848b8658ba3d37eaea2ab76b8e30f4472cb4df6`  
+**Main code baseline before PR #202 and this docs-only PR:** `c44f792529a7aab8759ca16a30c19b76287c5606`  
+**Staging head after PR #203:** `87e7d61a5518b24378e15b38955b2972392480b8`  
 **Status:** Engineering hardening and CI are green. Real-source QC and publication verification remain open; production readiness is not claimed.
 
 ## Current architecture
@@ -12,7 +12,7 @@
 - Google Drive remains the media store under the dedicated `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` folders.
 - The real-video pipeline uses AI-first editorial discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg portrait rendering, FFprobe/FFmpeg integrity checks, and Adaptive AI QC.
 - Free-first dynamic AI routing is retained. The active real-video workflow can route across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider availability, health, and response validity are evaluated per run; no paid service may be activated without separate approval.
-- Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path. Bridge queue execution is optional and manual-only.
+- Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path; production and staging Worker/D1 deploy workflows are archived pending separate explicit approval. Bridge queue execution is optional and manual-only.
 
 ## Merged hardening work
 
