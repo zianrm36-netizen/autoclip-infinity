@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from scripts.pipeline.ai_editorial_intelligence import (
-    build_prompt, discover_candidates, parse_response,
+    build_moment_prompt, build_prompt, discover_candidates, parse_response,
 )
 
 SEGMENTS = [
@@ -123,6 +123,48 @@ class EditorialDiscoveryTests(unittest.TestCase):
             "Kalau harus memilih saya pilih kamera kedua." in item["text"]
             for item in nearby
         ))
+
+    def test_final_recovery_uses_moment_only_prompt_and_accepts_grounded_moment(self):
+        empty = {"candidates": []}
+        moment = {"candidates": [{
+            "type": "moment",
+            "start_seconds": 5.0,
+            "end_seconds": 30.0,
+            "category": "HOOK",
+            "moment": {
+                "start_seconds": 5.0,
+                "end_seconds": 8.0,
+                "text": "Tapi hasil fotonya berbeda ketika digunakan.",
+                "score": 8,
+                "sentence_boundary": True,
+            },
+            "editorial_score": 8,
+            "reason": "kontras hasil foto yang jelas",
+        }]}
+
+        class EmptyThenMomentRouter:
+            def __init__(self):
+                self.responses = [
+                    json.dumps(empty),
+                    json.dumps(empty),
+                    json.dumps(moment, ensure_ascii=False),
+                ]
+                self.calls = []
+                self.states = {}
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return SimpleNamespace(ok=True, content=self.responses.pop(0), reason="")
+
+        router = EmptyThenMomentRouter()
+        result = discover_candidates(SEGMENTS, [], {}, router, 35.0)
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["recovery_attempts"], 3)
+        self.assertEqual(len(result["candidates"]), 1)
+        self.assertEqual(result["candidates"][0]["tipe"], "moment")
+        final_prompt = router.calls[2][0]["content"]
+        self.assertIn("Fokus HANYA pada type=moment", final_prompt)
+        self.assertIn("jangan keluarkan type=story", final_prompt)
+        self.assertIn("Tapi hasil fotonya berbeda ketika digunakan.", final_prompt)
 
     def test_repair_prompt_includes_actual_transcript_near_invalid_payoff(self):
         invalid = payload()
