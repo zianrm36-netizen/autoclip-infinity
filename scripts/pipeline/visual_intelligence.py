@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,8 @@ MAX_FRAMES = 6
 MAX_FRAME_BYTES = 350_000
 MAX_RESPONSE_CHARS = 12_000
 REQUEST_TIMEOUT_SECONDS = 45
+MAX_GEMINI_VISION_ATTEMPTS = 3
+GEMINI_TRANSIENT_STATUS_CODES = {429, 500, 502, 503, 504}
 
 
 class VisualAnalysisError(ValueError):
@@ -55,7 +58,8 @@ def sample_timestamps(duration: float, max_frames: int = MAX_FRAMES) -> list[flo
         raise ValueError("duration harus positif dan finite")
     if isinstance(max_frames, bool) or not isinstance(max_frames, int) or not 1 <= max_frames <= MAX_FRAMES:
         raise ValueError(f"max_frames harus 1 sampai {MAX_FRAMES}")
-    count = min(max_frames, max(1, math.ceil(duration / 20)))
+    # A 12-second interval gives post-render QC enough temporal coverage while preserving the hard frame budget.
+    count = min(max_frames, max(1, math.ceil(duration / 12)))
     # Sample near the center of equal-duration buckets; avoid exact end-of-file.
     return [round(duration * (i + 0.5) / count, 3) for i in range(count)]
 
@@ -223,12 +227,8 @@ def analyze_video(
                 raise
             if response.status_code != 200:
                 reason = "rate_limit" if response.status_code == 429 else f"http_{response.status_code}"
-                # Z.AI free vision quota can be exhausted independently of text
-                # inference. On rate limiting only, retry the same bounded frames
-                # through the configured Gemini free-tier key instead of silently
-                # losing all visual evidence. Explicit api_key selects Gemini and
-                # prevents recursive Z.AI selection.
-                if response.status_code == 429 and key:
+                # Route transient Z.AI failures through the configured Gemini free-tier vision path.
+                if response.status_code in GEMINI_TRANSIENT_STATUS_CODES and key:
                     fallback = analyze_video(
                         video_path,
                         api_key=key,
@@ -238,7 +238,10 @@ def analyze_video(
                         post=post,
                     )
                     fallback["primary_provider"] = "zai"
-                    fallback["fallback_reason"] = "zai_rate_limit"
+                    fallback["fallback_reason"] = (
+                        "zai_rate_limit" if response.status_code == 429
+                        else f"zai_http_{response.status_code}"
+                    )
                     return fallback
                 return {"status": "unavailable", "provider": "zai", "model": ZAI_VISION_MODEL, "reason": reason, "scenes": []}
             body = response.json()
@@ -274,17 +277,42 @@ def analyze_video(
                     "responseMimeType": "application/json",
                 },
             }
-            model_name = model or os.environ.get("GEMINI_VISION_MODEL", DEFAULT_MODEL)
-            response = post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
-                headers={"Content-Type": "application/json", "x-goog-api-key": key},
-                json=payload,
-                timeout=REQUEST_TIMEOUT_SECONDS,
-            )
-            if response.status_code != 200:
-                reason = "rate_limit" if response.status_code == 429 else f"http_{response.status_code}"
-                return {"status": "unavailable", "provider": "gemini", "reason": reason, "scenes": []}
-            body = response.json()
+            primary_model = model or os.environ.get("GEMINI_VISION_MODEL", DEFAULT_MODEL)
+            configured_fallbacks = [
+                item.strip()
+                for item in os.environ.get("GEMINI_VISION_FALLBACK_MODELS", "").split(",")
+                if item.strip()
+            ]
+            model_candidates = list(dict.fromkeys([primary_model, *configured_fallbacks]))
+            last_status = None
+            body = None
+            model_name = primary_model
+            for attempt in range(MAX_GEMINI_VISION_ATTEMPTS):
+                model_name = model_candidates[min(attempt, len(model_candidates) - 1)]
+                try:
+                    response = post(
+                        f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+                        headers={"Content-Type": "application/json", "x-goog-api-key": key},
+                        json=payload,
+                        timeout=REQUEST_TIMEOUT_SECONDS,
+                    )
+                except requests.RequestException:
+                    if attempt + 1 >= MAX_GEMINI_VISION_ATTEMPTS:
+                        raise
+                    time.sleep(1)
+                    continue
+                last_status = response.status_code
+                if last_status == 200:
+                    body = response.json()
+                    break
+                if last_status not in GEMINI_TRANSIENT_STATUS_CODES:
+                    reason = "rate_limit" if last_status == 429 else f"http_{last_status}"
+                    return {"status": "unavailable", "provider": "gemini", "model": model_name, "reason": reason, "scenes": []}
+                if attempt + 1 < MAX_GEMINI_VISION_ATTEMPTS:
+                    time.sleep(1)
+            if body is None:
+                reason = "rate_limit" if last_status == 429 else f"http_{last_status}"
+                return {"status": "unavailable", "provider": "gemini", "model": model_name, "reason": reason, "scenes": []}
             text = "".join(
                 part.get("text", "")
                 for part in body["candidates"][0]["content"]["parts"]
