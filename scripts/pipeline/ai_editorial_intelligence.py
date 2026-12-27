@@ -397,7 +397,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
     for attempt in range(3):
         try:
             if attempt == 2:
-                active_prompt = prompt + (
+                active_prompt = prompt + repair_notes + (
                     "\\n\\nFINAL EDITORIAL RECOVERY: Prioritaskan STORY mini-arc 25-60 detik, "
                     "bukan sekadar momen lucu atau komentar deskriptif. Untuk product_review/perbandingan, "
                     "cari tantangan memilih, konteks produk, bukti hasil foto, kontras, dan verdict lokal "
@@ -465,7 +465,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                     "(reaksi, kejutan, hasil, atau keputusan) dan story yang paling kuat. Periksa ulang timestamp "
                     "asli serta kutipan transkrip; jangan mengarang atau menurunkan standar."
                 )
-            repair_notes=(
+            repair_notes += (
                 "\\n\\nREPAIR REQUIRED: " + feedback + " " + recovery_strategy
                 + " Buat ulang kandidat dari timestamp segmen transkrip yang tepat. "
                 "Gunakan timestamp hook sebagai awal final klip. Jika window usulan memiliki lead-in sebelum hook, "
@@ -479,7 +479,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
         except Exception as exc:
             last_error=f"{type(exc).__name__}:{str(exc)[:180]}"
             if attempt < 2:
-                repair_notes=(
+                repair_notes += (
                     "\\n\\nREPAIR REQUIRED: output sebelumnya gagal diparse/validasi: "
                     + last_error + ". " +
                     ("Perbaiki format JSON dan schema tanpa mengubah standar." if attempt == 0 else
