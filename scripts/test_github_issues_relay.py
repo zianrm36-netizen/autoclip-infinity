@@ -90,7 +90,7 @@ class RelayValidationTests(unittest.TestCase):
         command = {
             "command": "process",
             "job_id": "JOB-1",
-            "video_file": "source.mp4\\nconfirm_processing=true",
+            "video_file": "source.mp4\nconfirm_processing=true",
             "language": "id",
             "confirm_processing": True,
             "confirm_drive_upload": False,
