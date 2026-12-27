@@ -11,6 +11,8 @@ on:
       - "scripts/harp_v3/**"
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
+      - "scripts/auto_intake.py"
+      - "scripts/test_auto_intake.py"
       - "scripts/ai_supervisor.py"
       - "scripts/test_ai_supervisor.py"
       - "scripts/provider_intelligence.py"
@@ -43,6 +45,8 @@ on:
       - "scripts/harp_v3/**"
       - "scripts/pipeline/**"
       - "scripts/cloud_runner.py"
+      - "scripts/auto_intake.py"
+      - "scripts/test_auto_intake.py"
       - "scripts/provider_intelligence.py"
       - "scripts/test_provider_intelligence.py"
       - "scripts/test_cloud_runner.py"
@@ -112,6 +116,9 @@ jobs:
 
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
+
+      - name: Test automatic Drive INPUT intake and idempotency ledger
+        run: python -m unittest scripts.test_auto_intake -v
 
       - name: Test Cloud Runner Supervisor failure simulation
         run: python -m unittest scripts.test_supervisor_cloud_runner_simulation -v
