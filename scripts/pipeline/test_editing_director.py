@@ -196,7 +196,7 @@ class EditingDirectorTests(unittest.TestCase):
 
     def test_adaptive_parser_accepts_fenced_json(self):
         parsed = parse_adaptive_directions(
-            " ```json\\n" + json.dumps(adaptive_payload()) + "\\n``` ",
+            " ```json" + chr(10) + json.dumps(adaptive_payload()) + chr(10) + "``` ",
             [harp_candidate()],
         )
         self.assertEqual(parsed[0]["stages"][0]["stage"], "hook")
