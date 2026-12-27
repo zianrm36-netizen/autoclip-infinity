@@ -59,6 +59,25 @@ class IntakeLedgerTests(unittest.TestCase):
         self.assertIsNone(key)
         self.assertEqual(state["files"][auto_intake.source_key(second)]["status"], "retry_exhausted")
 
+    def test_same_drive_object_and_sha256_are_deduplicated(self):
+        item = {"drive_id": "same-drive-id", "name": "renamed.mp4", "size_bytes": 30, "modified_at": "t2"}
+        state = {
+            "schema_version": 1,
+            "updated_at": None,
+            "files": {
+                "old-key": {
+                    "drive_id": "same-drive-id",
+                    "name": "original.mp4",
+                    "status": "completed",
+                    "source_sha256": "a" * 64,
+                    "job_id": "AUTO-previous",
+                }
+            },
+        }
+        duplicate = auto_intake.completed_duplicate(state, item, "a" * 64, "new-key")
+        self.assertEqual(duplicate["job_id"], "AUTO-previous")
+        self.assertIsNone(auto_intake.completed_duplicate(state, item, "b" * 64, "new-key"))
+
     def test_failed_source_is_eligible_for_only_one_more_attempt(self):
         item = {"drive_id": "3", "name": "retry.mp4", "size_bytes": 30, "modified_at": "t3"}
         key = auto_intake.source_key(item)
