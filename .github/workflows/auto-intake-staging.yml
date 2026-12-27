@@ -1,5 +1,5 @@
-name: AUTOCLIP Automatic INPUT Intake (Staging)
-run-name: AUTOCLIP INPUT intake (${{ github.event_name }})
+name: AUTOCLIP Read-Only INPUT Inventory Scan (Staging)
+run-name: AUTOCLIP INPUT inventory scan (${{ github.event_name }})
 
 on:
   # The schedule is registered from main, but all processing code is checked
@@ -14,14 +14,14 @@ on:
       - ".github/workflows/auto-intake-staging.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: autoclip-automatic-input-intake
   cancel-in-progress: false
 
 jobs:
-  process-one-input-video:
+  scan-input-inventory:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -88,73 +88,14 @@ jobs:
             echo "eligible=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install FFmpeg only when a video is eligible
-        if: steps.scan.outputs.eligible == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sudo apt-get install -y ffmpeg fonts-dejavu-core fontconfig
-          ffmpeg -version
-
-      - name: Install free pipeline dependencies only when needed
-        if: steps.scan.outputs.eligible == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          python -m pip install --upgrade pip
-          python -m pip install -r staging-src/requirements-cloud.txt scenedetect-headless==0.7.4
-          python -c "import av, faster_whisper, scenedetect, requests; print('Cloud pipeline dependencies ready')"
-
-      - name: Process at most one eligible INPUT video
-        if: steps.scan.outputs.eligible == 'true'
-        env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
-          AI_ROUTER_MAX_RETRIES: "1"
-          AI_ROUTER_TIMEOUT_S: "20"
-          AUTOCLIP_ENABLE_VISION: "true"
-          AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
-          GEMINI_VISION_MODEL: "gemini-3.5-flash-lite"
-        shell: bash
-        run: |
-          set -euo pipefail
-          python staging-src/scripts/auto_intake.py \
-            --state-file intake-state/.autoclip-intake/processed.json \
-            --work-dir auto-intake-work \
-            --language auto \
-            --max-attempts 2
-
-      - name: Publish MP4 and diagnostics as a GitHub Actions artifact
+      - name: Preserve read-only INPUT scan report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: autoclip-auto-intake-${{ github.run_id }}-attempt-${{ github.run_attempt }}
-          path: |
-            auto-intake-work/out/PIPELINE/
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Persist idempotency and retry ledger
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        working-directory: intake-state
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .autoclip-intake/processed.json
-          if git diff --cached --quiet; then
-            echo "INTAKE_LEDGER_UNCHANGED"
-            exit 0
-          fi
-          git commit -m "chore: update automatic intake ledger"
-          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
-          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_HEADER" \
-            push origin HEAD:autoclip-intake-state
+          name: autoclip-input-scan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: intake-scan.log
+          if-no-files-found: ignore
+          retention-days: 3
 
       - name: Confirm strict publication boundary
         if: always()
