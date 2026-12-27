@@ -35,7 +35,9 @@ def _strategy_text(value: Any, field: str, limit: int, fallback: str) -> str:
     if not isinstance(value, str) or not value.strip():
         return fallback
     normalized = " ".join(value.split())
-    return normalized[:limit].rstrip()
+    if len(normalized) > limit:
+        raise ValueError(f"{field} terlalu panjang")
+    return normalized
 
 
 def parse_campaign_strategy(
