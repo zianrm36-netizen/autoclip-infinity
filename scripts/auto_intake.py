@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Process at most one new Drive INPUT video per scheduled run.
+"""Read-only Drive INPUT inventory and explicitly approved single-file processing.
 
-The persistent ledger lives on a dedicated Git branch. This worker never writes
-to Drive OUTPUT and never mutates the source file in Drive INPUT.
+Scheduled use is inventory-only. Processing requires an exact filename and the
+explicit --confirm-processing CLI flag. This worker never writes to Drive OUTPUT.
 """
 from __future__ import annotations
 
@@ -295,12 +295,11 @@ def run_pipeline(video: Path, output_dir: Path, job_id: str, language: str) -> d
 
 
 def scan_only(state_path: Path, max_attempts: int) -> int:
+    # Inventory scans are strictly read-only: even retry-exhaustion bookkeeping
+    # is not persisted by the scheduled scan path.
     state = read_state(state_path)
-    before = json.dumps(state, sort_keys=True)
     files = list_input_files()
     item, key = choose_candidate(files, state, max_attempts)
-    if json.dumps(state, sort_keys=True) != before:
-        write_state(state_path, state)
     if item is None or key is None:
         print("INTAKE_SCAN_ELIGIBLE=false")
     else:
@@ -309,9 +308,29 @@ def scan_only(state_path: Path, max_attempts: int) -> int:
     return 0
 
 
-def process_one(state_path: Path, work_dir: Path, language: str, max_attempts: int) -> int:
+def exact_input_match(files: list[dict[str, Any]], video_file: str) -> list[dict[str, Any]]:
+    if (
+        not isinstance(video_file, str)
+        or not video_file
+        or PurePosixPath(video_file).name != video_file
+        or "/" in video_file
+        or "\\" in video_file
+    ):
+        raise ValueError("video_file must be one exact filename directly inside Drive INPUT")
+    return [item for item in files if item.get("name") == video_file]
+
+
+def process_one(
+    state_path: Path,
+    work_dir: Path,
+    language: str,
+    max_attempts: int,
+    video_file: str,
+) -> int:
     state = read_state(state_path)
-    files = list_input_files()
+    files = exact_input_match(list_input_files(), video_file)
+    if len(files) != 1:
+        raise RuntimeError(f"Exact Drive INPUT file not found or ambiguous: {video_file}")
     item, key = choose_candidate(files, state, max_attempts)
     if item is None or key is None:
         write_state(state_path, state)
@@ -413,15 +432,29 @@ def main() -> int:
     parser.add_argument("--language", default="auto")
     parser.add_argument("--max-attempts", type=int, default=MAX_ATTEMPTS)
     parser.add_argument("--scan-only", action="store_true", help="List eligibility without downloading or processing")
+    parser.add_argument("--video-file", default="", help="Exact filename directly inside Drive INPUT")
+    parser.add_argument(
+        "--confirm-processing",
+        action="store_true",
+        help="Explicitly approve downloading and processing the exact --video-file",
+    )
     args = parser.parse_args()
     if args.max_attempts < 1 or args.max_attempts > 2:
         parser.error("--max-attempts must be 1 or 2")
     if args.language != "auto" and (not args.language.isalpha() or len(args.language) > 8):
         parser.error("--language must be auto or a short language code")
     if args.scan_only:
+        if args.confirm_processing or args.video_file:
+            parser.error("--scan-only cannot be combined with processing consent or a video filename")
         return scan_only(args.state_file, args.max_attempts)
+    if not args.confirm_processing:
+        parser.error("processing requires the explicit --confirm-processing flag")
+    if not args.video_file:
+        parser.error("processing requires one exact --video-file filename")
     args.work_dir.mkdir(parents=True, exist_ok=True)
-    return process_one(args.state_file, args.work_dir, args.language, args.max_attempts)
+    return process_one(
+        args.state_file, args.work_dir, args.language, args.max_attempts, args.video_file
+    )
 
 
 if __name__ == "__main__":
