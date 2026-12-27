@@ -164,7 +164,11 @@ class RelayWorkflowContractTests(unittest.TestCase):
         self.assertIn("Consume one-shot relay issue and ignore duplicate delivery", workflow)
         self.assertIn("RELAY_DUPLICATE_IGNORED", workflow)
         self.assertIn("state=closed", workflow)
-        self.assertIn("if: steps.consume.outputs.proceed == 'true'", workflow)
+        self.assertIn("if: steps.consume.outputs.proceed == 'true' && steps.active.outputs.proceed == 'true'", workflow)
+        self.assertIn("group: autoclip-issues-relay-global", workflow)
+        self.assertIn("Skip when another staging pipeline run is queued or active", workflow)
+        self.assertIn("RELAY_SKIPPED_ACTIVE_PIPELINE", workflow)
+        self.assertIn('status == "pending"', workflow)
         self.assertLess(
             workflow.index("Consume one-shot relay issue"),
             workflow.index("Dispatch the staging full pipeline"),
