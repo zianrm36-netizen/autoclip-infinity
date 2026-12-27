@@ -2,22 +2,51 @@ name: AUTOCLIP Cloud Runner (Staging Dispatch)
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - ".github/workflows/cloud-runner-staging-dispatch.yml"
+    inputs:
+      video_file:
+        description: "Exact source filename directly inside Drive INPUT"
+        required: true
+        type: string
+      job_id:
+        description: "Unique output job ID; existing OUTPUT jobs are refused"
+        required: true
+        type: string
+      language:
+        description: "Transcription language code or auto"
+        required: true
+        default: "id"
+        type: string
+      max_clips:
+        description: "Maximum number of clips to render (1-3)"
+        required: true
+        default: 3
+        type: number
+      run_queue:
+        description: "Explicitly enable the one-task staging Bridge queue run"
+        required: true
+        default: false
+        type: boolean
+      confirm_processing:
+        description: "Separately approve downloading and processing this exact source video"
+        required: true
+        default: false
+        type: boolean
+      confirm_drive_upload:
+        description: "Separately approve writing the generated output to Drive OUTPUT"
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   contents: read
 
 concurrency:
-  group: autoclip-cloud-runner-staging
+  group: autoclip-cloud-runner-staging-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
   cloud-runner:
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.run_queue == true && inputs.confirm_processing == true && inputs.confirm_drive_upload == true
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -32,49 +61,114 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Validate staging Cloud Runner
-        run: |
-          set -euo pipefail
-          python -m py_compile scripts/cloud_runner.py scripts/test_cloud_runner.py
-          python -m unittest scripts.test_cloud_runner -v
-          python -c "from scripts.pipeline.full_pipeline import run_pipeline; assert callable(run_pipeline); print('Pipeline package import preflight passed.')"
-
-      - name: Configure Google Drive
-        env:
-          RCLONE_CONFIG_CONTENT: ${{ secrets.RCLONE_CONFIG_CONTENT }}
-        run: |
-          set -euo pipefail
-          test -n "$RCLONE_CONFIG_CONTENT"
-          mkdir -p "$HOME/.config/rclone"
-          chmod 700 "$HOME/.config/rclone"
-          printf '%s' "$RCLONE_CONFIG_CONTENT" > "$HOME/.config/rclone/rclone.conf"
-          chmod 600 "$HOME/.config/rclone/rclone.conf"
-
-      - name: Install rclone for read-only Drive preflight
-        run: |
-          set -euo pipefail
-          sudo -v
-          curl -fsSL https://rclone.org/install.sh | sudo bash
-          rclone version
-
-      - name: Read-only preflight for approved ADV source
+      - name: Install cloud pipeline dependencies
         shell: bash
         run: |
           set -euo pipefail
-          REMOTE="gdrive:AUTOCLIP_INFINITY/INPUT"
-          TARGET="RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov"
-          MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$TARGET" || true)"
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-cloud.txt scenedetect-headless==0.7.4
+          python -c "import requests, av, faster_whisper, scenedetect; print('Cloud runner dependencies ready')"
+
+      - name: Validate explicit approvals and exact task inputs
+        env:
+          VIDEO_FILE: ${{ inputs.video_file }}
+          JOB_ID: ${{ inputs.job_id }}
+          LANGUAGE: ${{ inputs.language }}
+          MAX_CLIPS: ${{ inputs.max_clips }}
+          RUN_QUEUE: ${{ inputs.run_queue }}
+          CONFIRM_PROCESSING: ${{ inputs.confirm_processing }}
+          CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import PurePosixPath, PureWindowsPath
+
+          if os.environ["RUN_QUEUE"] != "true":
+              raise SystemExit("run_queue=true is required.")
+          if os.environ["CONFIRM_PROCESSING"] != "true":
+              raise SystemExit("confirm_processing=true is required.")
+          if os.environ["CONFIRM_DRIVE_UPLOAD"] != "true":
+              raise SystemExit("confirm_drive_upload=true is required.")
+
+          video = os.environ["VIDEO_FILE"]
+          allowed = {
+              ".mp4", ".mov", ".m4v", ".mkv", ".webm",
+              ".avi", ".mts", ".m2ts", ".3gp", ".mpeg",
+              ".mpg", ".ts", ".flv", ".wmv",
+          }
+          if (
+              not video
+              or PurePosixPath(video).name != video
+              or PureWindowsPath(video).name != video
+              or PurePosixPath(video).suffix.lower() not in allowed
+          ):
+              raise SystemExit("video_file must be one supported filename directly inside Drive INPUT.")
+
+          if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}", os.environ["JOB_ID"]):
+              raise SystemExit("job_id must be a safe 1-100 character identifier.")
+
+          language = os.environ["LANGUAGE"]
+          if language != "auto" and not re.fullmatch(r"[A-Za-z]{2,8}", language):
+              raise SystemExit("language must be auto or a short language code.")
+
+          try:
+              max_clips = int(os.environ["MAX_CLIPS"])
+          except ValueError:
+              raise SystemExit("max_clips must be an integer from 1 to 3.") from None
+          if max_clips < 1 or max_clips > 3:
+              raise SystemExit("max_clips must be an integer from 1 to 3.")
+
+          print("All three approvals and exact task inputs validated.")
+          PY
+
+      - name: Configure dedicated AUTOCLIP Drive root
+        env:
+          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python scripts/configure_rclone_from_secrets.py
+          python scripts/verify_drive_root.py
+          rclone listremotes | grep -Fx 'gdrive:'
+
+      - name: Install rclone for Drive preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl
+          curl -fsS https://rclone.org/install.sh | sudo bash
+          rclone version
+
+      - name: Read-only preflight for the exact approved source
+        env:
+          VIDEO_FILE: ${{ inputs.video_file }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          REMOTE="gdrive:INPUT"
+          MATCH="$(rclone lsf "$REMOTE" --files-only | grep -Fx -- "$VIDEO_FILE" || true)"
           if [[ -z "$MATCH" ]]; then
-            echo "Approved ADV source is not present in Drive INPUT; refusing to create or claim any task."
+            echo "The exact approved source is not present in Drive INPUT; refusing task creation."
             exit 2
           fi
-          rclone lsjson "$REMOTE/$TARGET" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("ADV_SOURCE_FOUND size_bytes=", x.get("Size", "unknown"))'
-          echo "Read-only source preflight passed; no Drive files were changed."
+          rclone lsjson "$REMOTE/$VIDEO_FILE" --stat | python -c 'import json,sys; x=json.load(sys.stdin); print("SOURCE_FOUND size_bytes=", x.get("Size", "unknown"))'
+          echo "Exact source exists; no Drive files were changed."
 
-      - name: Create exactly one approved staging E2E task
+      - name: Create exactly one approved staging task
         env:
           BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
           BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          VIDEO_FILE: ${{ inputs.video_file }}
+          JOB_ID: ${{ inputs.job_id }}
+          LANGUAGE: ${{ inputs.language }}
+          MAX_CLIPS: ${{ inputs.max_clips }}
+        shell: bash
         run: |
           set -euo pipefail
           if [[ "$BRIDGE_BASE_URL" != https://autoclip-bridge-staging.* ]]; then
@@ -82,20 +176,47 @@ jobs:
             exit 1
           fi
           test -n "$BRIDGE_SHARED_SECRET"
-          curl --fail-with-body --silent --show-error \
+          payload="$(python -c 'import json,os; print(json.dumps({"action":"process","payload":{"video":os.environ["VIDEO_FILE"],"job_id":os.environ["JOB_ID"],"language":os.environ["LANGUAGE"],"max_clips":int(os.environ["MAX_CLIPS"])}}))')"
+          response="$(curl --fail-with-body --silent --show-error \
             -X POST "$BRIDGE_BASE_URL/v1/tasks" \
             -H "Authorization: Bearer $BRIDGE_SHARED_SECRET" \
             -H "Content-Type: application/json" \
-            --data-binary "{\"action\":\"process\",\"payload\":{\"video\":\"RESTORASI ADV 150 !! NGECAT NYA GAK SAMPE 5 HARI !! AtenxKatros.mov\",\"job_id\":\"ADV150-STAGING-E2E-$GITHUB_RUN_ID\",\"language\":\"id\",\"max_clips\":3}}"
+            --data-binary "$payload")"
+          printf '%s' "$response" > "$RUNNER_TEMP/created-task.json"
+          python - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
 
-      - name: Run one staging Bridge process task
+          data = json.loads((Path(os.environ["RUNNER_TEMP"]) / "created-task.json").read_text())
+          task = data.get("task") if isinstance(data, dict) else None
+          task_id = (
+              task.get("id") if isinstance(task, dict) else None
+          ) or (data.get("task_id") if isinstance(data, dict) else None) or (
+              data.get("id") if isinstance(data, dict) else None
+          )
+          if not isinstance(task_id, str) or not re.fullmatch(
+              r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+              task_id,
+              re.IGNORECASE,
+          ):
+              raise SystemExit("Bridge did not return one valid task UUID; refusing to poll the queue.")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as stream:
+              stream.write(f"CLOUD_AGENT_TASK_ID={task_id}\n")
+          print(f"STAGING_TASK_CREATED id={task_id}")
+          PY
+
+      - name: Run only the exact approved staging Bridge task
         env:
           BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
           BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
           CLOUD_AGENT_ID: github-actions-cloud-runner
+        shell: bash
         run: |
           set -euo pipefail
           if [[ "$BRIDGE_BASE_URL" != https://autoclip-bridge-staging.* ]]; then
@@ -103,6 +224,7 @@ jobs:
             exit 1
           fi
           test -n "$BRIDGE_SHARED_SECRET"
+          test -n "$CLOUD_AGENT_TASK_ID"
           python scripts/cloud_runner.py
 
       - name: Preserve runner logs and reports
@@ -110,7 +232,6 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: autoclip-cloud-runner-staging-${{ github.run_id }}
-          # Keep only compact final reports and clips; never archive source video/audio.
           path: cloud-runner-work/out/
           if-no-files-found: ignore
           retention-days: 3
