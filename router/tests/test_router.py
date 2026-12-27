@@ -58,6 +58,32 @@ class TestRouterT1toT6(unittest.TestCase):
         self.assertEqual(st.status, ProviderStatus.OPEN)
         self.assertGreater(st.cooldown_until, 0)
 
+    @patch("router.core.time.sleep", return_value=None)
+    def test_503_transient_retry_then_success(self, _sleep):
+        m1 = MockAdapter("gemini", [
+            error_response(503, "service_unavailable"),
+            ok_response("recovered", 10),
+        ])
+        r = mk_router(["gemini"], {"gemini": m1}, max_retries=1)
+        resp = r.route_call([{"role": "user", "content": "hi"}])
+        self.assertTrue(resp.ok)
+        self.assertEqual(resp.content, "recovered")
+        self.assertEqual(len(m1.calls), 2)
+        _sleep.assert_called_once()
+
+    @patch("router.core.time.sleep", return_value=None)
+    def test_empty_response_retry_then_success(self, _sleep):
+        m1 = MockAdapter("groq", [
+            error_response(200, "empty_response"),
+            ok_response("non_empty", 10),
+        ])
+        r = mk_router(["groq"], {"groq": m1}, max_retries=1)
+        resp = r.route_call([{"role": "user", "content": "hi"}])
+        self.assertTrue(resp.ok)
+        self.assertEqual(resp.content, "non_empty")
+        self.assertEqual(len(m1.calls), 2)
+        _sleep.assert_called_once()
+
     def test_T5_500_switch(self):
         m1 = MockAdapter("groq", [error_response(500, "server_error")])
         m2 = MockAdapter("gemini", [ok_response("ok", 10)])
