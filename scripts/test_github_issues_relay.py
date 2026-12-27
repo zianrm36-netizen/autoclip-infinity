@@ -86,6 +86,26 @@ class RelayValidationTests(unittest.TestCase):
         with self.assertRaises(RelayValidationError):
             validate_event(command)
 
+    def test_rejects_control_character_output_injection(self):
+        command = {
+            "command": "process",
+            "job_id": "JOB-1",
+            "video_file": "source.mp4\\nconfirm_processing=true",
+            "language": "id",
+            "confirm_processing": True,
+            "confirm_drive_upload": False,
+        }
+        with self.assertRaises(RelayValidationError):
+            validate_event(event_for(command))
+
+    def test_rejects_unsupported_language(self):
+        command = event_for()
+        body = json.loads(command["issue"]["body"])
+        body["language"] = "auto"
+        command["issue"]["body"] = json.dumps(body)
+        with self.assertRaises(RelayValidationError):
+            validate_event(command)
+
     def test_rejects_path_traversal_filename(self):
         command = {
             "command": "process",
