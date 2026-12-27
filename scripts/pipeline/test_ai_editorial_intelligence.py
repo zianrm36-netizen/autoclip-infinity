@@ -154,6 +154,26 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertFalse(result["drive_write_authorized"])
         self.assertEqual(len(router.calls),1)
 
+    def test_empty_ai_result_gets_one_evidence_bounded_retry(self):
+        class EmptyThenValidRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.responses = [
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                    SimpleNamespace(ok=True, content=json.dumps(payload(), ensure_ascii=False)),
+                ]
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+        router = EmptyThenValidRouter()
+        result = discover_candidates(SEGMENTS, [], {}, router, 35.0)
+        self.assertEqual(len(router.calls), 2)
+        self.assertEqual(len(result["candidates"]), 1)
+        self.assertTrue(result["repair_attempted"])
+        self.assertIn("candidates kosong", result["repair_feedback"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+
     def test_provider_failure_fails_closed(self):
         result=discover_candidates(SEGMENTS,[],{},FakeRouter(ok=False),35.0)
         self.assertEqual(result["status"],"unavailable")
