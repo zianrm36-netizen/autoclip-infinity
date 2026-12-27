@@ -39,11 +39,26 @@ class TestBuildPrompt(unittest.TestCase):
         self.assertIn("[1] PAYOFF", p)
         self.assertIn("second candidate text", p)
 
-    def test_truncates_long_evidence(self):
-        long_text = "x" * 500
+    def test_preserves_complete_candidate_evidence_within_bound(self):
+        long_text = "x" * (V.EVIDENCE_MAX_CHARS + 500)
         p = V.build_prompt([mk_cand("HOOK", long_text)])
-        self.assertNotIn("x" * 300, p)
         self.assertIn("x" * V.EVIDENCE_MAX_CHARS, p)
+        self.assertNotIn("x" * (V.EVIDENCE_MAX_CHARS + 1), p)
+
+    def test_includes_all_harp_story_stages_for_verification(self):
+        candidate = mk_cand("HOOK", "Kodak Pix Pro P1 waterproof shockproof hasil foto alam juara")
+        candidate["segmen"] = {
+            "hook": {"start": 66.0, "end": 68.0, "teks": "Kodak Pix Pro P1"},
+            "attention": {"start": 68.0, "end": 78.9, "teks": "Waterproof dan shockproof"},
+            "reveal": {"start": 78.9, "end": 86.4, "teks": "Hasil foto ombak dan alam"},
+            "payoff": {"start": 86.4, "end": 87.4, "teks": "Foto alam juara"},
+        }
+        prompt = V.build_prompt([candidate])
+        for stage in ("HOOK", "ATTENTION", "REVEAL", "PAYOFF"):
+            self.assertIn(stage, prompt)
+        self.assertIn("Foto alam juara", prompt)
+        self.assertIn("same clip contains a grounded demonstration or verdict", prompt)
+        self.assertIn("generic wide shot", prompt)
 
     def test_prompt_separates_confidence_from_validity(self):
         prompt = V.build_prompt([mk_cand("ATTENTION", "kita lihat hasil fotonya")])

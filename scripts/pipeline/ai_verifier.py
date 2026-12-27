@@ -13,15 +13,19 @@ CATEGORY_DESCRIPTIONS = {
     "CTA": "call to action, asking viewers to engage",
 }
 DEFAULT_MIN_CONFIDENCE = 7
-EVIDENCE_MAX_CHARS = 200
+EVIDENCE_MAX_CHARS = 1000
 
 
 def build_prompt(candidates: list[dict[str, Any]]) -> str:
     """Build single batch verification prompt."""
     lines = [
         "Verify subtitle candidates for a video clipping pipeline.",
-        "For each candidate, judge whether the evidence genuinely demonstrates the assigned category.",
+        "Each item is a complete proposed clip; assess the whole mini-story, not only its first sentence.",
+        "For story candidates, inspect Hook, Attention, Reveal, and Payoff together and verify that their sequence is coherent and transcript-grounded.",
+        "For product reviews, a product-name opening may provide context when a concrete differentiator follows immediately and the same clip contains a grounded demonstration or verdict.",
         "Judge semantic meaning, not keyword overlap or generic narration.",
+        "Visual frames are sparse samples. Use them only as corroboration; a generic wide shot of people watching or discussing results does not contradict spoken product-review evidence.",
+        "Reject visual alignment only when the sampled frame clearly contradicts the candidate's claimed subject or action.",
         "A high confidence score means you are confident in your judgment; it does NOT mean the candidate is valid.",
         "Set verified=true only when the evidence clearly demonstrates the category.",
         "Set verified=false when evidence is generic, unrelated, ambiguous, or does not support the category.",
@@ -36,7 +40,21 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
     for i, c in enumerate(candidates):
         cat = c.get("category", "?")
         text = (c.get("evidence", "") or "")[:EVIDENCE_MAX_CHARS]
-        lines.append(f"[{i}] {cat} | transcript: {text}")
+        lines.append(f"[{i}] {cat} | full transcript evidence: {text}")
+        stages = c.get("segmen") or c.get("stages")
+        if isinstance(stages, dict):
+            for stage_name in ("hook", "attention", "reveal", "payoff", "moment"):
+                stage = stages.get(stage_name)
+                if not isinstance(stage, dict):
+                    continue
+                stage_text = stage.get("teks", stage.get("text", ""))
+                if not isinstance(stage_text, str) or not stage_text.strip():
+                    continue
+                stage_start = stage.get("start", stage.get("start_seconds", "?"))
+                stage_end = stage.get("end", stage.get("end_seconds", "?"))
+                lines.append(
+                    f"    {stage_name.upper()} [{stage_start}-{stage_end}s]: {stage_text[:350]}"
+                )
         visual = c.get("visual_context", [])
         if isinstance(visual, list) and visual:
             for scene in visual[:3]:

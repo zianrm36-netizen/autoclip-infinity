@@ -338,9 +338,9 @@ def analyze_video(
 def attach_visual_context(
     candidates: list[dict[str, Any]],
     scenes: list[dict[str, Any]],
-    max_distance_seconds: float = 15.0,
+    max_distance_seconds: float = 3.0,
 ) -> list[dict[str, Any]]:
-    """Attach only nearby sampled frame evidence to candidate time ranges."""
+    """Attach only temporally local sampled frames; never borrow distant scene context."""
     enriched = []
     for candidate in candidates:
         try:

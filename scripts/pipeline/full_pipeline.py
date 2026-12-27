@@ -390,7 +390,7 @@ def run_pipeline(
             "fallback_reason": "no_router_provided",
         }
 
-    verify_result = _cached_stage("ai_verification", "verify-v1", _verify_candidates)
+    verify_result = _cached_stage("ai_verification", "verify-v2-full-story-evidence", _verify_candidates)
 
     verify_path = output_dir / "verified_candidates.json"
     verify_path.write_text(
