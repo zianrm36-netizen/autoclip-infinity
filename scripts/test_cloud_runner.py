@@ -1664,7 +1664,7 @@ class CloudFullPipelineDispatchGuardTests(unittest.TestCase):
         )
         triggers = workflow.split("permissions:", 1)[0]
         self.assertIn("workflow_dispatch:", triggers)
-        self.assertNotIn("\\n  push:", triggers)
+        self.assertNotIn("  push:", triggers)
         self.assertNotIn("AUTOCLIP_APPROVED_RUN", workflow)
         job = workflow.split("  full-pipeline:", 1)[1].split("    runs-on:", 1)[0]
         self.assertIn("github.event_name == 'workflow_dispatch'", job)
