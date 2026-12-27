@@ -32,11 +32,13 @@ jobs:
       - name: Install pinned actionlint
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
-      - name: Validate cloud workflows
+      - name: Validate every active GitHub Actions workflow
+        shell: bash
         run: |
-          "$(go env GOPATH)/bin/actionlint" \
-            .github/workflows/cloud-full-pipeline.yml \
-            .github/workflows/cloud-clip-engine.yml \
-            .github/workflows/full-test-suite.yml \
-            .github/workflows/harp-tests.yml \
-            .github/workflows/workflow-lint.yml
+          set -euo pipefail
+          mapfile -t workflows < <(find .github/workflows -type f -name '*.yml' -print | sort)
+          if (( ${#workflows[@]} == 0 )); then
+            echo "No active workflow files were found."
+            exit 1
+          fi
+          "$(go env GOPATH)/bin/actionlint" -color "${workflows[@]}"
