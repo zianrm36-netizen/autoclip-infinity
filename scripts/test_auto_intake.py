@@ -36,12 +36,15 @@ class IntakeLedgerTests(unittest.TestCase):
             "name": "clip.mp4",
             "size_bytes": 100,
             "modified_at": "2026-12-27T00:00:00Z",
+            "remote_hash": "md5-one",
         }
         self.assertEqual(auto_intake.source_key(base), auto_intake.source_key(dict(base)))
         changed = {**base, "size_bytes": 101}
         self.assertNotEqual(auto_intake.source_key(base), auto_intake.source_key(changed))
         replaced = {**base, "drive_id": "drive-id-2"}
         self.assertNotEqual(auto_intake.source_key(base), auto_intake.source_key(replaced))
+        changed_hash = {**base, "remote_hash": "md5-two"}
+        self.assertNotEqual(auto_intake.source_key(base), auto_intake.source_key(changed_hash))
 
     def test_completed_and_retry_exhausted_sources_are_skipped(self):
         first = {"drive_id": "1", "name": "a.mp4", "size_bytes": 10, "modified_at": "t1"}
