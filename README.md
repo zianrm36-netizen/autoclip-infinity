@@ -6,48 +6,48 @@ Cloud-operated, free-first AI video clipping pipeline. GitHub Actions is the exe
 
 **Engineering hardening is green; production readiness is not yet claimed.**
 
-- **Main:** \`c44f792529a7aab8759ca16a30c19b76287c5606\`
-- **Staging:** \`8848b8658ba3d37eaea2ab76b8e30f4472cb4df6\`
+- **Main code baseline at audit time (before this docs-only PR):** `c44f792529a7aab8759ca16a30c19b76287c5606`
+- **Staging:** `8848b8658ba3d37eaea2ab76b8e30f4472cb4df6`
 - **Main security/CI:** PRs [#196](https://github.com/zianrm36-netizen/autoclip-infinity/pull/196), [#198](https://github.com/zianrm36-netizen/autoclip-infinity/pull/198), and [#200](https://github.com/zianrm36-netizen/autoclip-infinity/pull/200) merged. Post-merge Full Test Suite, Actionlint, HARP tests, and Workflow Quality/Security Audit all passed.
 - **Staging pipeline:** PRs [#193](https://github.com/zianrm36-netizen/autoclip-infinity/pull/193), [#194](https://github.com/zianrm36-netizen/autoclip-infinity/pull/194), [#197](https://github.com/zianrm36-netizen/autoclip-infinity/pull/197), and [#199](https://github.com/zianrm36-netizen/autoclip-infinity/pull/199) merged. Pipeline Tests, Bridge Tests, Workflow Quality/Security Audit, and Cloud Runner validation passed on the latest staging head.
 - **Relay smoke:** owner-only GitHub Issues Relay run [#52136541507](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136541507) succeeded. Staging full-pipeline run [#64](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136558193) was correctly **skipped** because both processing and Drive-upload consents were false.
-- **Latest real-source result:** full-pipeline run [#62](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52121446429) downloaded and transcribed a real source, rendered a vertical MP4, and passed technical media checks. Adaptive AI QC returned \`review\` after a \`ValueError\`; Editing Director was unavailable. The clip was not published and no Drive OUTPUT upload occurred. PR #194 adds bounded schema-repair retries and diagnostics, but this fix still needs a fresh real-source verification run.
+- **Latest real-source result:** full-pipeline run [#62](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52121446429) downloaded and transcribed a real source, rendered a vertical MP4, and passed technical media checks. Adaptive AI QC returned `review` after a `ValueError`; Editing Director was unavailable. The clip was not published and no Drive OUTPUT upload occurred. PR #194 adds bounded schema-repair retries and diagnostics, but this fix still needs a fresh real-source verification run.
 
 ## Active architecture
 
 - **Execution:** GitHub Actions cloud runners; no local Android video processing.
-- **Storage:** dedicated Google Drive \`AUTOCLIP_INFINITY/INPUT\` and \`OUTPUT\`.
+- **Storage:** dedicated Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT`.
 - **AI:** dynamic, free-first provider routing with bounded fallback and response validation. The real-video workflow can route dynamically across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider eligibility and quota are evaluated per run; no paid service may be activated without separate approval.
 - **Editorial:** AI-first discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg 720×1280 rendering, FFprobe/FFmpeg integrity checks, and post-render Adaptive QC.
-- **Mobile control:** Termux \`workspace\` launcher is optional. Codespaces is optional for development. Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path.
+- **Mobile control:** Termux `workspace` launcher is optional. Codespaces is optional for development. Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path.
 
 ## Safety and execution rules
 
-- \`.github/workflows/cloud-full-pipeline.yml\` is manual-only on staging. Real processing requires \`confirm_processing=true\`; Drive OUTPUT writing separately requires \`confirm_drive_upload=true\`.
+- `.github/workflows/cloud-full-pipeline.yml` is manual-only on staging. Real processing requires `confirm_processing=true`; Drive OUTPUT writing separately requires `confirm_drive_upload=true`.
 - Scheduled INPUT intake is **read-only inventory only**. It does not download, transcribe, render, or process video.
-- The staging Bridge queue runner requires a manual dispatch, \`run_queue=true\`, both separate consents, and one exact Bridge task UUID. It cannot claim arbitrary FIFO tasks.
+- The staging Bridge queue runner requires a manual dispatch, `run_queue=true`, both separate consents, and one exact Bridge task UUID. It cannot claim arbitrary FIFO tasks.
 - The main-branch staging Bridge dispatch is manual-only, requires an exact source filename/job ID, and has the same separate consent gates.
-- Legacy HARP v2 clip-engine, single-provider transcription, and old Drive-test workflows are archived outside \`.github/workflows\`; they cannot be dispatched as active Actions workflows.
+- Legacy HARP v2 clip-engine, single-provider transcription, and old Drive-test workflows are archived outside `.github/workflows`; they cannot be dispatched as active Actions workflows.
 - No production deployment, paid service activation, or Drive OUTPUT write is authorized by CI success.
 
 ## Run the approved full pipeline
 
-1. Place the exact source video in \`AUTOCLIP_INFINITY/INPUT/\`.
-2. Open **Actions → AUTOCLIP INFINITY FULL PIPELINE** on \`cloud-agent-integration-staging\`.
+1. Place the exact source video in `AUTOCLIP_INFINITY/INPUT/`.
+2. Open **Actions → AUTOCLIP INFINITY FULL PIPELINE** on `cloud-agent-integration-staging`.
 3. Enter the exact filename, unique job ID, and language.
-4. Set \`confirm_processing=true\` only when you approve downloading and processing that exact source.
-5. Set \`confirm_drive_upload=true\` only when you separately approve writing the generated output to Drive OUTPUT.
-6. Review the workflow logs and artifacts. A successful workflow is not enough: the rendered MP4 must exist and Adaptive QC must be \`passed\`.
+4. Set `confirm_processing=true` only when you approve downloading and processing that exact source.
+5. Set `confirm_drive_upload=true` only when you separately approve writing the generated output to Drive OUTPUT.
+6. Review the workflow logs and artifacts. A successful workflow is not enough: the rendered MP4 must exist and Adaptive QC must be `passed`.
 
 The owner-only GitHub Issues Relay can safely dispatch a preflight with both consent flags false. See [docs/GITHUB_ISSUES_RELAY.md](docs/GITHUB_ISSUES_RELAY.md).
 
 ## Provider and storage configuration
 
-The primary Drive bootstrap uses the split secrets \`RCLONE_REFRESH_TOKEN\`, \`RCLONE_CONFIG_ID\`, and \`RCLONE_CONFIG_SECRET\`, and locks the \`gdrive:\` remote to the dedicated AUTOCLIP root. The optional Bridge queue path additionally requires \`BRIDGE_STAGING_SHARED_SECRET\`. AI provider keys are optional; if no valid eligible provider is available, the pipeline must fail closed rather than fabricate candidates or QC approval.
+The primary Drive bootstrap uses the split secrets `RCLONE_REFRESH_TOKEN`, `RCLONE_CONFIG_ID`, and `RCLONE_CONFIG_SECRET`, and locks the `gdrive:` remote to the dedicated AUTOCLIP root. The optional Bridge queue path additionally requires `BRIDGE_STAGING_SHARED_SECRET`. AI provider keys are optional; if no valid eligible provider is available, the pipeline must fail closed rather than fabricate candidates or QC approval.
 
 ## Remaining release gates
 
-1. Re-run the exact real source after PR #194 with current explicit processing consent and confirm Editing Director recovery plus Adaptive QC \`PASS\`.
+1. Re-run the exact real source after PR #194 with current explicit processing consent and confirm Editing Director recovery plus Adaptive QC `PASS`.
 2. Inspect the generated MP4, subtitles, duration, audio/video integrity, and QC report—not just the Actions conclusion.
 3. Only after QC passes, request separate explicit consent before any Drive OUTPUT write and verify the uploaded files by identity/hash.
 4. Production deployment remains a separate future decision and is not authorized.
