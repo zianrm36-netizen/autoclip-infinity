@@ -1654,3 +1654,23 @@ class CloudRunnerSupervisorReportTests(unittest.TestCase):
         self.assertNotIn(secret, raw_report)
         self.assertIn("[REDACTED]", raw_report)
         self.assertFalse(result["automatic_recovery_executed"])
+
+
+class CloudFullPipelineDispatchGuardTests(unittest.TestCase):
+    def test_full_pipeline_is_manual_staging_only_with_separate_consent(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "cloud-full-pipeline.yml").read_text(
+            encoding="utf-8"
+        )
+        triggers = workflow.split("permissions:", 1)[0]
+        self.assertIn("workflow_dispatch:", triggers)
+        self.assertNotIn("\\n  push:", triggers)
+        self.assertNotIn("AUTOCLIP_APPROVED_RUN", workflow)
+        job = workflow.split("  full-pipeline:", 1)[1].split("    runs-on:", 1)[0]
+        self.assertIn("github.event_name == 'workflow_dispatch'", job)
+        self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", job)
+        self.assertIn("inputs.confirm_processing == true", job)
+        self.assertIn("AUTOCLIP_CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}", workflow)
+        upload = workflow.split("name: Upload PIPELINE output to Google Drive", 1)[1]
+        self.assertIn("if: inputs.confirm_drive_upload == true", upload)
+        self.assertNotIn("github.event.head_commit", upload)
