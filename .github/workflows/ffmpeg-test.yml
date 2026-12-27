@@ -34,7 +34,7 @@ jobs:
             -of json test_cloud.mp4
 
       - name: Upload Test Video
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: autoclip-ffmpeg-test
           path: test_cloud.mp4
