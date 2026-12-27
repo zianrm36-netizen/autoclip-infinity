@@ -26,8 +26,8 @@ MAX_PROMPT_CHARS = 18_000
 def _safe_error_message(exc: Exception) -> str:
     """Keep actionable exception context while redacting common credential fields."""
     message = re.sub(
-        r"(?i)(api[_ -]?key|authorization|bearer|token)(\\s*[:=]\\s*|\\s+)[^\\s,;]+",
-        r"\\1=[REDACTED]",
+        r"(?i)(api[_ -]?key|authorization|bearer|token)(\s*[:=]\s*|\s+)[^\s,;]+",
+        r"\1=[REDACTED]",
         str(exc),
     )
     return message[:240]
