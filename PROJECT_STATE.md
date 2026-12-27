@@ -1,12 +1,75 @@
-## Latest staging checkpoint — product-review editorial recovery (verified 2026-12-27)
+# AUTOCLIP INFINITY — CURRENT PROJECT STATE
 
-- **Latest staging head:** `6dc423b0897e27570c82d8564b2707248ee32ac4` (PR #174 squash merge). `main` remains unchanged.
-- **Real-source diagnosis:** prior full-pipeline runs [#52065020648](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52065020648) and [#52066295662](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52066295662) downloaded and transcribed the approved Kodak comparison source (216.8s, 102 Whisper segments), completed visual and campaign analysis, but returned `completed_no_candidates`. Both artifacts contained no MP4; the workflow's old success-state list had allowed this to look green.
-- **PR #174:** [editorial comparison recovery](https://github.com/zianrm36-netizen/autoclip-infinity/pull/174) now explicitly supports complete 25–60s product-review/comparison mini-arcs (selection question, criteria, sample/test, contrast, and an actually spoken local verdict), without inventing a winner or relaxing verbatim/timestamp/duration/sentence-boundary checks.
-- **Transcript coverage:** bounded editorial sampling increased from 96 to 128 segments, preserving the complete 102-segment source transcript. The analyzer version was bumped to `AI_EDITORIAL_1.1` so prior empty-candidate cache entries cannot be reused.
-- **Free-provider guard:** removed OpenRouter from the real-video workflow's provider list. Full-pipeline text fallback now uses the approved Groq, Gemini, and Z.AI providers only.
-- **Validation:** PR pipeline tests [run #52076763238](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076763238) and workflow/security audit [run #52076763235](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076763235) SUCCESS. Post-merge pipeline tests [run #52076842993](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076842993), Cloud Runner validation [run #52076842994](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076842994), and Workflow Quality/Security Audit [run #52076842973](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076842973) all SUCCESS on the merge commit.
-- **Still not proven:** a fresh real-source run after PR #174 has not yet produced a QC-passed MP4. The Actions connector available in this session supports run/artifact/log reads but not workflow_dispatch, so no new full-pipeline execution was triggered. Drive OUTPUT remains unauthorized; no production deployment or Drive write occurred.
+**Last updated:** 2026-12-27  
+**Repository:** `zianrm36-netizen/autoclip-infinity`  
+**Main code baseline after docs PR #201 (before this status refresh):** `85d9948ac1b731fb99471b9618d42a53d6b0f3fa`  
+**Staging head after PR #205:** `6bcc498dcac9e3a0263624e3aa6ca75749157f85`  
+**Status:** Engineering hardening and CI are green on main and staging. Cloudflare deployment workflows are archived on both branches. Real-source QC and publication verification remain open; production readiness is not claimed.
+
+## Current architecture
+
+- GitHub Actions is the cloud execution engine. GitHub Codespaces is optional development access; Termux is an optional remote-control surface only.
+- Google Drive remains the media store under the dedicated `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` folders.
+- The real-video pipeline uses AI-first editorial discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg portrait rendering, FFprobe/FFmpeg integrity checks, and Adaptive AI QC.
+- Free-first dynamic AI routing is retained. The active real-video workflow can route across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider availability, health, and response validity are evaluated per run; no paid service may be activated without separate approval.
+- Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path; production and staging Worker/D1 deploy workflows are archived pending separate explicit approval. Bridge queue execution is optional and manual-only.
+
+## Merged hardening work
+
+### Main branch
+
+- **PR #191:** owner-only GitHub Issues Relay for safe staging dispatch.
+- **PR #196:** pinned unpinned Actions, removed shell-template injection, replaced secrets inheritance with explicit secret mapping, and changed scheduled Drive intake to read-only inventory.
+- **PR #198:** made the main-branch staging Bridge dispatch manual-only, with exact filename/job ID and separate `run_queue`, `confirm_processing`, and `confirm_drive_upload` approvals; exact Bridge task UUID is captured and claimed.
+- **PR #200:** archived legacy HARP v2 clip-engine, single-provider transcription, and old Drive-test workflows outside `.github/workflows`; Actionlint now checks every active workflow.
+- **PR #202:** archived production and main-branch staging Cloudflare Worker/D1 deploy workflows pending separate approval.
+- **PR #201:** refreshed the main README and current project-state documentation.
+
+Post-merge main checks on `4977e0e`: Full Test Suite, Actionlint, HARP Unit Tests, Bridge Tests, and Workflow Quality/Security Audit all SUCCESS.
+
+### Staging branch
+
+- **PR #193:** removed the commit-marker push execution path from the full pipeline. Processing now requires manual `workflow_dispatch` on staging plus `confirm_processing=true`; Drive OUTPUT requires separate `confirm_drive_upload=true`.
+- **PR #194:** AI QC and Editing Director now accept fenced/embedded JSON while retaining strict schemas, and each stage has one bounded schema-repair retry through the existing AI Router. Exhausted/malformed responses remain fail-closed; retry counts and diagnostics are recorded.
+- **PR #197:** scheduled intake helper is strictly read-only; actual intake processing requires `--confirm-processing` and one exact `--video-file`.
+- **PR #199:** staging queue claims require manual dispatch, `run_queue=true`, both separate consents, and an exact Bridge task UUID passed as `CLOUD_AGENT_TASK_ID`. FIFO queue claims are disabled.
+- **PR #203:** archived the staging Cloudflare Worker/D1 deployment workflow pending separate approval.
+- **PR #204:** updated the Cloud Runner contract test to assert that the staging deployment workflow is archived and not active.
+- **PR #205:** archived the remaining production deploy and legacy Drive-test workflows from staging; no Cloudflare deploy workflow remains active in either branch.
+
+Post-merge staging checks on `6bcc498d`: Pipeline Tests, Bridge Tests, Cloud Runner validation, Actionlint, and Workflow Quality/Security Audit all SUCCESS.
+
+## Dispatch and safety verification
+
+- Owner-only relay run [#52136541507](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136541507) completed SUCCESS.
+- Safe staging dispatch [run #64](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136558193) completed `skipped`, as expected with `confirm_processing=false` and `confirm_drive_upload=false`.
+- Scheduled INPUT inventory run [#52137433941](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52137433941) completed SUCCESS. The scan-only path did not install FFmpeg/media dependencies, download source video, render, or write Drive OUTPUT.
+- The main-branch Bridge dispatch push run [#52137433931](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52137433931) failed during local validation before Drive configuration or Bridge task creation. PR #198 removed its push trigger; no source was processed by that run.
+- The staging queue-runner push validation [#52138344375](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52138344375) completed SUCCESS with Drive setup, queue claim, and processing steps all skipped.
+
+## Real-source status
+
+- Real-source staging run [#52121446429](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52121446429) downloaded and transcribed a source, rendered one vertical MP4, and passed technical media checks.
+- Adaptive AI QC returned `review` after a `ValueError`; Editing Director returned unavailable. The generated clip was not eligible for publication and no Drive OUTPUT upload occurred.
+- PR #194 improves malformed-response recovery and diagnostics, but there has not yet been a fresh real-source run after that fix. A real MP4 with QC `passed` remains unverified.
+- Synthetic tests do not prove live AI provider behavior, real-source editorial quality, or real Drive publication.
+
+## Remaining release gates
+
+1. Obtain fresh explicit approval to process one exact real source with `confirm_processing=true`. Keep `confirm_drive_upload=false` for the first verification run so the result stays in GitHub artifacts.
+2. Verify Editing Director success, AI QC `passed`, clip count, duration, subtitles, portrait dimensions, audio/video decode, and the actual MP4 contents.
+3. If QC passes, obtain separate explicit approval for `confirm_drive_upload=true`, then verify Drive OUTPUT file identity/hash and folder structure.
+4. Production deployment and any paid service remain unauthorized until separately approved.
+
+## Non-negotiable safety controls
+
+- Never infer current processing or upload consent from an older approval.
+- No automatic scheduled real-video processing. Scheduled intake is inventory-only.
+- No Drive OUTPUT write without `confirm_drive_upload=true`.
+- No production deploy or paid service without explicit approval.
+- Do not merge the divergent main/staging histories wholesale. Keep changes scoped to reviewed PRs.
+
+## Historical staging integration notes
 
 ## Previous staging integration — Clipyyy-inspired editorial and resumable stages (verified 2026-12-27)
 
