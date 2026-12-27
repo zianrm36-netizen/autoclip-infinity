@@ -188,13 +188,20 @@ def run_pipeline(
         "transcript_sha256": _file_sha256(transcript_srt_path),
         "analyzer_version": ANALYZER_VERSION,
         "caller_identity": checkpoint_identity or {},
+        "router_enabled": router is not None,
+        "router_type": (
+            f"{type(router).__module__}.{type(router).__qualname__}"
+            if router is not None else "none"
+        ),
+        "max_clips": max_clips,
+        "min_confidence": min_confidence,
     }
     stage_cache = StageCache(
         save_dir=checkpoint_dir,
         restore_dir=checkpoint_restore_dir if checkpoint_restore_dir is not None else checkpoint_dir,
         identity=cache_identity,
     )
-    cache_report = {"enabled": stage_cache.enabled, "restored": [], "saved": []}
+    cache_report = {"enabled": stage_cache.enabled, "restored": [], "saved": [], "not_cached": []}
     report["stage_cache"] = cache_report
 
     def _cached_stage(name: str, version: str, compute):
@@ -203,9 +210,22 @@ def run_pipeline(
             cache_report["restored"].append(name)
             return cached
         value = compute()
-        stage_cache.save(name, version, value)
-        if stage_cache.save_dir is not None:
-            cache_report["saved"].append(name)
+        retryable_failure = (
+            isinstance(value, dict)
+            and (
+                value.get("status") in {"unavailable", "failed", "error"}
+                or (
+                    value.get("ai_verified") is False
+                    and bool(value.get("fallback_reason"))
+                )
+            )
+        )
+        if retryable_failure:
+            cache_report["not_cached"].append(name)
+        else:
+            stage_cache.save(name, version, value)
+            if stage_cache.save_dir is not None:
+                cache_report["saved"].append(name)
         return value
 
     # 3. Deterministic shot boundaries supplement (never replace) AI visual evidence.
