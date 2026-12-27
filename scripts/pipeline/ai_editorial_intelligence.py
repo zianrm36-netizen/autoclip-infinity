@@ -623,6 +623,29 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                 )
     if result is not None:
         result["repair_attempted"]=True
+        # A later provider outage must not erase a previously grounded editorial
+        # result or prevent the deterministic, transcript-only recovery path.
+        # This fallback remains advisory and is still subject to the AI verifier
+        # and post-render QC before any Drive upload can occur.
+        if (
+            not result.get("candidates")
+            and isinstance(campaign_result, dict)
+            and isinstance(campaign_result.get("strategy"), dict)
+            and campaign_result["strategy"].get("campaign_type") == "product_review"
+        ):
+            grounded_candidate = _grounded_product_review_recovery(
+                segments, float(source_duration)
+            )
+            if grounded_candidate is not None:
+                result["candidates"] = [grounded_candidate]
+                result["candidates_before"] = max(1, int(result.get("candidates_before", 0)))
+                result["candidates_after"] = 1
+                result["ai_verified"] = False
+                result["fallback_reason"] = (
+                    "editorial_provider_exhausted; transcript_grounded_product_review_candidate_pending_ai_verification"
+                )
+                result["fallback_used"] = True
+                result["recovery_attempts"] = 3
         return result
     return {"status":"unavailable","ai_verified":False,"candidates":[],"rejected_candidates":[],
       "candidates_before":0,"candidates_after":0,"ai_provider_used":None,
