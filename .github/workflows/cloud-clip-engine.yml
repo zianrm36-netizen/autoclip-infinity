@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   clip-engine:
+    # Legacy HARP v2 clip engine is disabled; use the approved cloud-full-pipeline workflow.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
