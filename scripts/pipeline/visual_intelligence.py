@@ -77,6 +77,37 @@ def extract_frame(video_path: Path, timestamp: float, runner=subprocess.run) -> 
     return data
 
 
+def _normalize_labels(value: Any, field: str, scene_index: int, limit: int, text_limit: int) -> list[str]:
+    """Normalize common provider label shapes without accepting arbitrary objects."""
+    if value is None:
+        values: list[Any] = []
+    elif isinstance(value, (str, dict)):
+        values = [value]
+    elif isinstance(value, list):
+        values = value
+    else:
+        raise VisualAnalysisError(f"{field} scene {scene_index} tidak valid")
+    if len(values) > limit:
+        raise VisualAnalysisError(f"{field} scene {scene_index} melebihi batas")
+    normalized: list[str] = []
+    keys = ("name", "label", "text", "value") if field == "objects" else ("text", "label", "content", "value")
+    for item in values:
+        if isinstance(item, str):
+            label = item
+        elif isinstance(item, dict):
+            label = next((item.get(key) for key in keys if isinstance(item.get(key), str)), None)
+        else:
+            label = None
+        if not isinstance(label, str):
+            raise VisualAnalysisError(f"{field} scene {scene_index} tidak valid")
+        label = " ".join(label.split())
+        if label:
+            if len(label) > text_limit:
+                raise VisualAnalysisError(f"{field} scene {scene_index} label terlalu panjang")
+            normalized.append(label)
+    return normalized
+
+
 def _parse_model_json(text: str, timestamps: list[float]) -> list[dict[str, Any]]:
     if not isinstance(text, str) or not text.strip():
         raise VisualAnalysisError("respons vision provider kosong")
@@ -96,16 +127,12 @@ def _parse_model_json(text: str, timestamps: list[float]) -> list[dict[str, Any]
             raise VisualAnalysisError(f"scene {index} bukan object")
         description = item.get("description")
         action = item.get("action")
-        objects = item.get("objects", [])
-        text_regions = item.get("text_regions", [])
+        objects = _normalize_labels(item.get("objects", []), "objects", index, 12, 80)
+        text_regions = _normalize_labels(item.get("text_regions", []), "text_regions", index, 8, 100)
         if not isinstance(description, str) or not description.strip() or len(description) > 600:
             raise VisualAnalysisError(f"deskripsi scene {index} tidak valid")
         if not isinstance(action, str) or len(action) > 300:
             raise VisualAnalysisError(f"aksi scene {index} tidak valid")
-        if not isinstance(objects, list) or len(objects) > 12 or not all(isinstance(x, str) and len(x) <= 80 for x in objects):
-            raise VisualAnalysisError(f"objects scene {index} tidak valid")
-        if not isinstance(text_regions, list) or len(text_regions) > 8 or not all(isinstance(x, str) and len(x) <= 100 for x in text_regions):
-            raise VisualAnalysisError(f"text_regions scene {index} tidak valid")
         normalized.append({
             "timestamp_seconds": timestamps[index],
             "description": description.strip(),
