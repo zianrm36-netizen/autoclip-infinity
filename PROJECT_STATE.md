@@ -11,7 +11,7 @@
 - GitHub Actions is the cloud execution engine. GitHub Codespaces is optional development access; Termux is an optional remote-control surface only.
 - Google Drive remains the media store under the dedicated `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` folders.
 - The real-video pipeline uses AI-first editorial discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg portrait rendering, FFprobe/FFmpeg integrity checks, and Adaptive AI QC.
-- Free-first dynamic AI routing is retained. The active real-video workflow can route across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider eligibility and quota are evaluated per run; no paid service may be activated without separate approval.
+- Free-first dynamic AI routing is retained. The active real-video workflow can route across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider availability, health, and response validity are evaluated per run; no paid service may be activated without separate approval.
 - Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path. Bridge queue execution is optional and manual-only.
 
 ## Merged hardening work
