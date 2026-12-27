@@ -26,7 +26,7 @@ from adaptive_quality_control import assess_rendered_clips  # noqa: E402
 from scene_detection import detect_shot_boundaries  # noqa: E402
 from stage_cache import StageCache  # noqa: E402
 
-ANALYZER_VERSION = "AI_EDITORIAL_1.1"
+ANALYZER_VERSION = "AI_EDITORIAL_1.2"
 DEFAULT_JOB_ID = "PIPELINE-001"
 
 
@@ -292,7 +292,7 @@ def run_pipeline(
             "execution_authorized": False, "drive_write_authorized": False,
         }
 
-    campaign_result = _cached_stage("campaign_intelligence", "campaign-v1", _analyze_campaign)
+    campaign_result = _cached_stage("campaign_intelligence", "campaign-v2-grounded-fallback", _analyze_campaign)
     campaign_path = output_dir / "campaign_strategy.json"
     campaign_path.write_text(json.dumps(campaign_result, indent=2, ensure_ascii=False), encoding="utf-8")
     report["files"]["campaign_strategy"] = str(campaign_path)

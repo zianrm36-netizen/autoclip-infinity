@@ -392,13 +392,20 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
     repair_notes=""
     for attempt in range(3):
         try:
-            active_prompt = (
-                build_moment_prompt(
-                    segments, scenes, campaign_result, float(source_duration),
-                    max_candidates=max_candidates, shot_boundaries=shot_boundaries,
+            if attempt == 2:
+                active_prompt = prompt + (
+                    "\\n\\nFINAL EDITORIAL RECOVERY: Prioritaskan STORY mini-arc 25-60 detik, "
+                    "bukan sekadar momen lucu atau komentar deskriptif. Untuk product_review/perbandingan, "
+                    "cari tantangan memilih, konteks produk, bukti hasil foto, kontras, dan verdict lokal "
+                    "yang benar-benar diucapkan. Evaluasi beberapa rentang awal, tengah, dan akhir. "
+                    "Keluarkan beberapa kandidat story yang berbeda bila bukti mendukung. "
+                    "Moment hanya boleh menjadi alternatif bila pembuka 1-3 detik sudah menjelaskan "
+                    "objek/referennya dan memiliki reaksi atau punchline yang kuat; tolak hook generik "
+                    "atau menggantung seperti 'ini', 'itu', 'dia' tanpa referen yang jelas. "
+                    "Jangan menurunkan standar HARP, jangan mengarang, dan tetap kembalikan JSON saja."
                 )
-                if attempt == 2 else prompt + repair_notes
-            )
+            else:
+                active_prompt = prompt + repair_notes
             response=router.route_call([{"role":"user","content":active_prompt}])
             if not getattr(response,"ok",False) or not isinstance(getattr(response,"content",None),str):
                 raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")

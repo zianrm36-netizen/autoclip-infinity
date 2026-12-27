@@ -89,6 +89,13 @@ class CampaignIntelligenceTests(unittest.TestCase):
         self.assertIn("restoration_transformation", prompt)
         self.assertIn("motor sedang dicat", prompt)
 
+    def test_evidence_normalization_ignores_punctuation_only(self):
+        result = parse_campaign_strategy(
+            json.dumps(dict(VALID, evidence=["Motor awalnya rusak"]), ensure_ascii=False),
+            allowed_evidence=["Motor, awalnya rusak!"],
+        )
+        self.assertEqual(result["evidence"], ["Motor awalnya rusak"])
+
     def test_evidence_can_span_adjacent_transcript_segments(self):
         router = Router()
         class JoinedEvidenceResponse:
@@ -115,6 +122,25 @@ class CampaignIntelligenceTests(unittest.TestCase):
         prompt = router.calls[0][0]["content"]
         self.assertIn("segmen-0", prompt)
         self.assertIn("segmen-79", prompt)
+
+    def test_evidence_mismatch_uses_grounded_product_review_fallback(self):
+        class Ungrounded:
+            ok = True
+            content = json.dumps(dict(VALID, evidence=["Kamera ini paling murah"]), ensure_ascii=False)
+        segments = [
+            {"text": "10 orang menentukan kamera Kodak mana yang hasil fotonya paling vintage"},
+            {"text": "Kamera Kodak pertama adalah Kodak Fix Pro FZ55"},
+            {"text": "Ini udah 16MP, optical zoom 5x"},
+            {"text": "Sekarang kamera kedua ya"},
+            {"text": "Tapi kalau foto alam sih dia juara"},
+        ]
+        result = analyze_campaign(segments, [], [], Router(Ungrounded()))
+        self.assertEqual(result["status"], "degraded")
+        self.assertEqual(result["strategy"]["campaign_type"], "product_review")
+        self.assertEqual(result["provider"], "deterministic_grounded_fallback")
+        self.assertTrue(result["strategy"]["evidence"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
 
     def test_provider_failure_returns_unavailable(self):
         class Failed:
