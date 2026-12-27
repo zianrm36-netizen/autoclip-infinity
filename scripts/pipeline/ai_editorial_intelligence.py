@@ -361,6 +361,7 @@ def parse_response(content,segments,source_duration,max_candidates=MAX_CANDIDATE
             rejected.append({
                 "index": index,
                 "reason": reason,
+                "raw_candidate": row,
                 **_rejection_context(row, segments, reason),
             })
     accepted.sort(key=lambda x:(-x["editorial_score"],x["start_seconds"]))
@@ -500,6 +501,61 @@ def _grounded_product_review_recovery(segments, source_duration):
     return parsed["candidates"][0] if parsed["candidates"] else None
 
 
+def _repair_overlong_hook_candidate(raw, segments, source_duration):
+    """Shorten an overlong AI hook to a verbatim, bounded transcript segment."""
+    if not isinstance(raw, dict) or raw.get("type") == "moment":
+        return None
+    stages = raw.get("stages")
+    hook = stages.get("hook") if isinstance(stages, dict) else None
+    if not isinstance(hook, dict):
+        return None
+    left, right = hook.get("start_seconds"), hook.get("end_seconds")
+    clip_start = raw.get("start_seconds")
+    if not all(_number(value) for value in (left, right, clip_start)) or right <= left:
+        return None
+    if right - left <= MAX_HOOK_SECONDS + 0.001:
+        return None
+
+    eligible = []
+    for segment in segments:
+        if not isinstance(segment, dict):
+            continue
+        seg_start, seg_end, text = segment.get("start"), segment.get("end"), segment.get("text")
+        if not _number(seg_start) or not _number(seg_end) or not isinstance(text, str):
+            continue
+        phrase = " ".join(text.split())
+        duration = float(seg_end) - float(seg_start)
+        if (
+            float(seg_start) >= max(float(left), float(clip_start)) - 0.05
+            and float(seg_end) <= float(right) + 0.05
+            and 0.35 <= duration <= MAX_HOOK_SECONDS + 0.001
+            and len(phrase.split()) >= 2
+            and abs(float(seg_end) - float(right)) <= 0.20
+        ):
+            eligible.append((len(phrase.split()), len(phrase), float(seg_start), float(seg_end), phrase))
+    if not eligible:
+        return None
+
+    # Prefer the richest short, contiguous phrase that ends exactly where the
+    # AI's original hook ended. This avoids inventing words or shifting later
+    # HARP stages; the original attention/reveal/payoff evidence stays intact.
+    _words, _chars, hook_start, hook_end, hook_text = max(eligible)
+    repaired = json.loads(json.dumps(raw, ensure_ascii=False))
+    repaired["start_seconds"] = round(hook_start, 3)
+    repaired["stages"]["hook"].update({
+        "start_seconds": round(hook_start, 3),
+        "end_seconds": round(hook_end, 3),
+        "text": hook_text,
+    })
+    parsed = parse_response(
+        json.dumps({"candidates": [repaired]}, ensure_ascii=False),
+        segments,
+        float(source_duration),
+        max_candidates=1,
+    )
+    return parsed["candidates"][0] if parsed["candidates"] else None
+
+
 def discover_candidates(segments,scenes,campaign_result,router,source_duration,max_candidates=MAX_CANDIDATES,shot_boundaries=None):
     if not isinstance(max_candidates,int) or isinstance(max_candidates,bool) or not 1<=max_candidates<=MAX_CANDIDATES:
         raise ValueError(f"max_candidates must be between 1 and {MAX_CANDIDATES}")
@@ -511,6 +567,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
     prompt=build_prompt(segments,scenes,campaign_result,float(source_duration),max_candidates,shot_boundaries=shot_boundaries)
     last_error=None
     result=None
+    rejected_history=[]
     repair_notes=""
     for attempt in range(3):
         try:
@@ -535,6 +592,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
             if not getattr(response,"ok",False) or not isinstance(getattr(response,"content",None),str):
                 raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")
             result=parse_response(response.content,segments,float(source_duration),max_candidates)
+            rejected_history.extend(result.get("rejected_candidates", []))
             if result["candidates"] or attempt == 2:
                 result["repair_attempted"]=attempt > 0
                 result["recovery_attempts"]=attempt + 1
@@ -547,16 +605,37 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                     and isinstance(campaign_result.get("strategy"), dict)
                     and campaign_result["strategy"].get("campaign_type") == "product_review"
                 ):
-                    grounded_candidate = _grounded_product_review_recovery(segments, float(source_duration))
-                    if grounded_candidate is not None:
-                        result["candidates"] = [grounded_candidate]
-                        result["candidates_before"] = 1
+                    repaired_candidate = next((
+                        candidate
+                        for rejected_item in reversed(rejected_history)
+                        if isinstance(rejected_item, dict)
+                        and "hook exceeds the 3-second limit" in str(rejected_item.get("reason", ""))
+                        and isinstance(rejected_item.get("raw_candidate"), dict)
+                        for candidate in [_repair_overlong_hook_candidate(
+                            rejected_item["raw_candidate"], segments, float(source_duration)
+                        )]
+                        if candidate is not None
+                    ), None)
+                    if repaired_candidate is not None:
+                        result["candidates"] = [repaired_candidate]
+                        result["candidates_before"] = max(1, int(result.get("candidates_before", 0)))
                         result["candidates_after"] = 1
                         result["ai_verified"] = False
                         result["fallback_reason"] = (
-                            "ai_returned_no_candidates; transcript_grounded_product_review_candidate_pending_ai_verification"
+                            "overlong_ai_hook_repaired_from_verbatim_transcript_pending_ai_verification"
                         )
                         result["fallback_used"] = True
+                    else:
+                        grounded_candidate = _grounded_product_review_recovery(segments, float(source_duration))
+                        if grounded_candidate is not None:
+                            result["candidates"] = [grounded_candidate]
+                            result["candidates_before"] = 1
+                            result["candidates_after"] = 1
+                            result["ai_verified"] = False
+                            result["fallback_reason"] = (
+                                "ai_returned_no_candidates; transcript_grounded_product_review_candidate_pending_ai_verification"
+                            )
+                            result["fallback_used"] = True
                 try:
                     states=router.states
                     if states:
@@ -633,7 +712,18 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
             and isinstance(campaign_result.get("strategy"), dict)
             and campaign_result["strategy"].get("campaign_type") == "product_review"
         ):
-            grounded_candidate = _grounded_product_review_recovery(
+            repaired_candidate = next((
+                candidate
+                for rejected_item in reversed(rejected_history)
+                if isinstance(rejected_item, dict)
+                and "hook exceeds the 3-second limit" in str(rejected_item.get("reason", ""))
+                and isinstance(rejected_item.get("raw_candidate"), dict)
+                for candidate in [_repair_overlong_hook_candidate(
+                    rejected_item["raw_candidate"], segments, float(source_duration)
+                )]
+                if candidate is not None
+            ), None)
+            grounded_candidate = repaired_candidate or _grounded_product_review_recovery(
                 segments, float(source_duration)
             )
             if grounded_candidate is not None:
@@ -642,7 +732,9 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                 result["candidates_after"] = 1
                 result["ai_verified"] = False
                 result["fallback_reason"] = (
-                    "editorial_provider_exhausted; transcript_grounded_product_review_candidate_pending_ai_verification"
+                    "overlong_ai_hook_repaired_from_verbatim_transcript_pending_ai_verification"
+                    if repaired_candidate is not None
+                    else "editorial_provider_exhausted; transcript_grounded_product_review_candidate_pending_ai_verification"
                 )
                 result["fallback_used"] = True
                 result["recovery_attempts"] = 3
