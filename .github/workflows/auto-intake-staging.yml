@@ -112,7 +112,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
-          AI_ROUTER_MAX_RETRIES: "0"
+          AI_ROUTER_MAX_RETRIES: "1"
           AI_ROUTER_TIMEOUT_S: "20"
           AUTOCLIP_ENABLE_VISION: "true"
           AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
@@ -130,7 +130,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: autoclip-auto-intake-${{ github.run_id }}
+          name: autoclip-auto-intake-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: |
             auto-intake-work/out/PIPELINE/
           if-no-files-found: warn
