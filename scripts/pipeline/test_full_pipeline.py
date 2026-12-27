@@ -226,9 +226,19 @@ class TestRunPipelineEarlyFailures(unittest.TestCase):
 
 def _fake_verify_result(before=3, after=2, ai_verified=True, fallback=None, provider="groq"):
     verified = [
-        {"category": "HOOK", "start_seconds": 0.0, "end_seconds": 3.0,
-         "rule_score": 35, "evidence": f"v{i}", "ai_verified": True,
-         "ai_confidence": 9, "ai_reason": "ok"}
+        {
+            "tipe": "ai_editorial", "category": "HOOK",
+            "start_seconds": 0.0, "end_seconds": 30.0,
+            "duration_seconds": 30.0, "rule_score": 80, "editorial_score": 8.0,
+            "evidence": f"v{i}", "ai_verified": True,
+            "ai_confidence": 9, "ai_reason": "ok",
+            "segmen": {
+                "hook": {"start": 0.0, "end": 2.5, "teks": "Hook", "skor": 8, "sentence_boundary": True},
+                "attention": {"start": 2.5, "end": 14.0, "teks": "Attention", "skor": 8, "sentence_boundary": True},
+                "reveal": {"start": 14.0, "end": 22.0, "teks": "Reveal", "skor": 8, "sentence_boundary": True},
+                "payoff": {"start": 22.0, "end": 29.5, "teks": "Payoff", "skor": 9, "sentence_boundary": True},
+            },
+        }
         for i in range(after)
     ]
     rejected = [
