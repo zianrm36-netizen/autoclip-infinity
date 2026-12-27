@@ -41,7 +41,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: autoclip-cloud-runner-staging-\${{ github.run_id }}
+  group: autoclip-cloud-runner-staging-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -71,13 +71,13 @@ jobs:
 
       - name: Validate explicit approvals and exact task inputs
         env:
-          VIDEO_FILE: \${{ inputs.video_file }}
-          JOB_ID: \${{ inputs.job_id }}
-          LANGUAGE: \${{ inputs.language }}
-          MAX_CLIPS: \${{ inputs.max_clips }}
-          RUN_QUEUE: \${{ inputs.run_queue }}
-          CONFIRM_PROCESSING: \${{ inputs.confirm_processing }}
-          CONFIRM_DRIVE_UPLOAD: \${{ inputs.confirm_drive_upload }}
+          VIDEO_FILE: ${{ inputs.video_file }}
+          JOB_ID: ${{ inputs.job_id }}
+          LANGUAGE: ${{ inputs.language }}
+          MAX_CLIPS: ${{ inputs.max_clips }}
+          RUN_QUEUE: ${{ inputs.run_queue }}
+          CONFIRM_PROCESSING: ${{ inputs.confirm_processing }}
+          CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
         shell: bash
         run: |
           set -euo pipefail
@@ -126,9 +126,9 @@ jobs:
 
       - name: Configure dedicated AUTOCLIP Drive root
         env:
-          RCLONE_REFRESH_TOKEN: \${{ secrets.RCLONE_REFRESH_TOKEN }}
-          RCLONE_CONFIG_ID: \${{ secrets.RCLONE_CONFIG_ID }}
-          RCLONE_CONFIG_SECRET: \${{ secrets.RCLONE_CONFIG_SECRET }}
+          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
         shell: bash
         run: |
           set -euo pipefail
@@ -147,7 +147,7 @@ jobs:
 
       - name: Read-only preflight for the exact approved source
         env:
-          VIDEO_FILE: \${{ inputs.video_file }}
+          VIDEO_FILE: ${{ inputs.video_file }}
         shell: bash
         run: |
           set -euo pipefail
@@ -163,11 +163,11 @@ jobs:
       - name: Create exactly one approved staging task
         env:
           BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
-          BRIDGE_SHARED_SECRET: \${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
-          VIDEO_FILE: \${{ inputs.video_file }}
-          JOB_ID: \${{ inputs.job_id }}
-          LANGUAGE: \${{ inputs.language }}
-          MAX_CLIPS: \${{ inputs.max_clips }}
+          BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          VIDEO_FILE: ${{ inputs.video_file }}
+          JOB_ID: ${{ inputs.job_id }}
+          LANGUAGE: ${{ inputs.language }}
+          MAX_CLIPS: ${{ inputs.max_clips }}
         shell: bash
         run: |
           set -euo pipefail
@@ -210,11 +210,11 @@ jobs:
       - name: Run only the exact approved staging Bridge task
         env:
           BRIDGE_BASE_URL: https://autoclip-bridge-staging.zianrm36.workers.dev
-          BRIDGE_SHARED_SECRET: \${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
-          GROQ_API_KEY: \${{ secrets.GROQ_API_KEY }}
-          GEMINI_API_KEY: \${{ secrets.GEMINI_API_KEY }}
-          OPENROUTER_API_KEY: \${{ secrets.OPENROUTER_API_KEY }}
-          ZAI_API_KEY: \${{ secrets.ZAI_API_KEY }}
+          BRIDGE_SHARED_SECRET: ${{ secrets.BRIDGE_STAGING_SHARED_SECRET }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
           CLOUD_AGENT_ID: github-actions-cloud-runner
         shell: bash
         run: |
@@ -231,7 +231,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: autoclip-cloud-runner-staging-\${{ github.run_id }}
+          name: autoclip-cloud-runner-staging-${{ github.run_id }}
           path: cloud-runner-work/out/
           if-no-files-found: ignore
           retention-days: 3
