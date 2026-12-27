@@ -1,0 +1,131 @@
+name: AUTOCLIP Automatic INPUT Intake (Staging)
+
+on:
+  # The schedule is registered from main, but all processing code is checked
+  # out explicitly from cloud-agent-integration-staging.
+  schedule:
+    - cron: "17 * * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: autoclip-automatic-input-intake
+  cancel-in-progress: false
+
+jobs:
+  process-one-input-video:
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+
+    steps:
+      - name: Checkout scheduler definition from main
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Checkout staging processing code
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: cloud-agent-integration-staging
+          path: staging-src
+          persist-credentials: false
+
+      - name: Checkout persistent intake ledger
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: autoclip-intake-state
+          path: intake-state
+          persist-credentials: true
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.11"
+
+      - name: Install FFmpeg and rclone
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg curl fonts-dejavu-core fontconfig
+          curl -fsS https://rclone.org/install.sh | sudo bash
+          ffmpeg -version
+          rclone version
+
+      - name: Install free pipeline dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          python -m pip install -r staging-src/requirements-cloud.txt scenedetect-headless==0.7.4
+          python -c "import av, faster_whisper, scenedetect, requests; print('Cloud pipeline dependencies ready')"
+
+      - name: Configure dedicated AUTOCLIP Drive root
+        env:
+          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python staging-src/scripts/configure_rclone_from_secrets.py
+          python staging-src/scripts/verify_drive_root.py
+          rclone listremotes | grep -Fx 'gdrive:'
+
+      - name: Process at most one eligible INPUT video
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          AI_ROUTER_MAX_RETRIES: "0"
+          AI_ROUTER_TIMEOUT_S: "20"
+          AUTOCLIP_ENABLE_VISION: "true"
+          AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
+          GEMINI_VISION_MODEL: "gemini-3.5-flash-lite"
+        shell: bash
+        run: |
+          set -euo pipefail
+          python staging-src/scripts/auto_intake.py \
+            --state-file intake-state/.autoclip-intake/processed.json \
+            --work-dir auto-intake-work \
+            --language id \
+            --max-attempts 2
+
+      - name: Publish MP4 and diagnostics as a GitHub Actions artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoclip-auto-intake-${{ github.run_id }}
+          path: |
+            auto-intake-work/out/PIPELINE/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Persist idempotency and retry ledger
+        if: always()
+        working-directory: intake-state
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .autoclip-intake/processed.json
+          if git diff --cached --quiet; then
+            echo "INTAKE_LEDGER_UNCHANGED"
+            exit 0
+          fi
+          git commit -m "chore: update automatic intake ledger"
+          git push origin HEAD:autoclip-intake-state
+
+      - name: Confirm strict publication boundary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Drive OUTPUT upload is disabled in this workflow."
+          echo "The source in Drive INPUT is never moved, renamed, or deleted."
+          echo "Only GitHub Actions artifacts receive generated output."
