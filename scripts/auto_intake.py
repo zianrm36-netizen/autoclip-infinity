@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-SUPPORTED_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
+SUPPORTED_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".mts", ".m2ts", ".3gp", ".mpeg", ".mpg", ".ts", ".flv", ".wmv"}
 MAX_SOURCE_BYTES = 2 * 1024 * 1024 * 1024
 MIN_FREE_BYTES = 3 * 1024 * 1024 * 1024
 MAX_ATTEMPTS = 2
@@ -400,14 +400,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state-file", type=Path, required=True)
     parser.add_argument("--work-dir", type=Path, default=Path("auto-intake-work"))
-    parser.add_argument("--language", default="id")
+    parser.add_argument("--language", default="auto")
     parser.add_argument("--max-attempts", type=int, default=MAX_ATTEMPTS)
     parser.add_argument("--scan-only", action="store_true", help="List eligibility without downloading or processing")
     args = parser.parse_args()
     if args.max_attempts < 1 or args.max_attempts > 2:
         parser.error("--max-attempts must be 1 or 2")
-    if not args.language.isalpha() or len(args.language) > 8:
-        parser.error("--language must be a short language code")
+    if args.language != "auto" and (not args.language.isalpha() or len(args.language) > 8):
+        parser.error("--language must be auto or a short language code")
     if args.scan_only:
         return scan_only(args.state_file, args.max_attempts)
     args.work_dir.mkdir(parents=True, exist_ok=True)
