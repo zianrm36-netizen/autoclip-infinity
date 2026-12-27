@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Callable
+import math
 
 MAX_SCENES = 80
 MIN_SCENE_SECONDS = 0.25
@@ -14,8 +15,8 @@ MIN_SCENE_SECONDS = 0.25
 
 def _seconds(frame_timecode: Any) -> float:
     value = float(frame_timecode.get_seconds())
-    if value < 0:
-        raise ValueError("scene timestamp must be non-negative")
+    if not math.isfinite(value) or value < 0:
+        raise ValueError("scene timestamp must be finite and non-negative")
     return round(value, 3)
 
 
