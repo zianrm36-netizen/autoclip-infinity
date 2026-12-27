@@ -18,7 +18,7 @@ REPOSITORY = "zianrm36-netizen/autoclip-infinity"
 ISSUE_TITLE = "[AUTOCLIP RELAY] Dispatch staging pipeline"
 PREFLIGHT_SENTINEL = "__RELAY_PREFLIGHT_ONLY__"
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
-LANGUAGES = {"id", "en", "ms", "auto"}
+LANGUAGES = {"id", "en", "ms"}
 EXPECTED_KEYS = {
     "command",
     "job_id",
@@ -74,6 +74,9 @@ def validate_event(event: dict[str, Any]) -> dict[str, str]:
     _require(isinstance(video_file, str) and bool(video_file.strip()),
              "video_file must be a non-empty exact filename.")
     _require(video_file == video_file.strip(), "video_file must not have surrounding whitespace.")
+    _require(len(video_file) <= 255, "video_file exceeds the filename length limit.")
+    _require(not any(ord(char) < 32 or ord(char) == 127 for char in video_file),
+             "video_file must not contain control characters.")
     _require(Path(video_file).name == video_file and video_file not in {".", ".."},
              "Only a filename is accepted; paths are forbidden.")
     _require(isinstance(language, str) and language in LANGUAGES, "Unsupported language.")
