@@ -5,7 +5,7 @@ from typing import Any
 
 MAX_CANDIDATES=5
 MAX_PROMPT_CHARS=24000
-MAX_SEGMENTS=96
+MAX_SEGMENTS=128
 STAGES=("hook","attention","reveal","payoff")
 CATEGORIES={"HOOK","ATTENTION","REVEAL","PAYOFF","CTA","MOMENT"}
 MIN_STAGE_SCORE=6.0
@@ -52,6 +52,10 @@ def build_prompt(segments,scenes,campaign_result,source_duration,max_candidates=
       "Kamu AI Editorial Director video pendek vertikal Indonesia. Pahami keseluruhan cerita dari transkrip dan visual; "
       f"temukan maksimal {max_candidates} klip terbaik, atau candidates kosong bila tidak ada. Jangan memakai pencocokan kata kunci saja. "
       "Setiap klip wajib berdiri sendiri: penonton harus memahami siapa/apa yang dibahas, konteks masalah, dan payoff tanpa melihat video sumber. "
+      "Untuk product_review atau perbandingan, jangan mensyaratkan konflik dramatis: pertanyaan pemilihan, kriteria pembanding, uji/contoh hasil, kontras antar opsi, dan verdict yang benar-benar diucapkan adalah alur cerita yang sah. "
+      "Hook review boleh berupa tantangan memilih, pertanyaan spesifik, atau klaim komparatif yang langsung dibuktikan; nama produk boleh menjadi konteks singkat bila segera diikuti diferensiasi nyata, bukan intro kosong. "
+      "Dalam batas 25-60 detik, cari mini-arc yang lengkap pada satu produk atau satu kriteria perbandingan; jangan memaksa payoff akhir seluruh video masuk ke satu klip. "
+      "Bila hasil akhir video belum tersedia dalam jendela klip, gunakan verdict lokal yang eksplisit dari pembicara, atau pilih momen demonstrasi yang mandiri; jangan mengarang pemenang. "
       "Tolak pembuka yang bergantung pada referensi menggantung seperti 'ini', 'itu', 'dia', 'tadi' atau 'seperti ini' bila referennya belum jelas di dalam klip. "
       "Nilai kejelasan konteks dan kelengkapan payoff sebagai syarat kelayakan, bukan sekadar skor hook yang menarik. "
       "Pilih type=story untuk cerita lengkap dengan HOOK, ATTENTION, REVEAL, PAYOFF yang benar-benar ada. "
@@ -410,8 +414,9 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
             else:
                 feedback = (
                     "output sebelumnya mengembalikan candidates kosong tanpa alasan penolakan. "
-                    "Evaluasi ulang seluruh transkrip dan visual; cari cerita atau momen utuh yang benar-benar memenuhi standar. "
-                    "Jangan hanya memilih pembuka video atau ringkasan produk."
+                    "Evaluasi ulang seluruh transkrip dan visual; untuk review/perbandingan, cari mini-arc spesifik: kriteria pilihan, contoh/uji hasil, kontras, lalu verdict lokal yang benar-benar diucapkan. "
+                    "Periksa beberapa rentang 25-60 detik di awal, tengah, dan akhir; jangan memaksa payoff akhir video masuk ke satu klip. "
+                    "Jangan hanya memilih pembuka video atau daftar spesifikasi tanpa bukti hasil."
                 )
             if attempt == 0:
                 recovery_strategy = (
