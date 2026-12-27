@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import sys
 import time
 from datetime import datetime, timezone
@@ -27,6 +28,27 @@ from stage_cache import StageCache  # noqa: E402
 
 ANALYZER_VERSION = "AI_EDITORIAL_1.1"
 DEFAULT_JOB_ID = "PIPELINE-001"
+
+
+def _source_duration_seconds(video_path: Path, segments: list[dict[str, Any]]) -> float:
+    """Prefer the media container duration; use transcript bounds only as a test-safe fallback."""
+    try:
+        probe = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", str(video_path),
+            ],
+            capture_output=True, text=True, timeout=30, check=False,
+        )
+        if probe.returncode == 0:
+            duration = float(probe.stdout.strip())
+            if duration > 0:
+                return duration
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    # Some orchestration unit tests deliberately use placeholder media bytes.
+    # Real jobs must have FFprobe available and a valid source before rendering.
+    return max(float(segment["end"]) for segment in segments)
 
 
 def validate_inputs(video_path: Path, srt_path: Path) -> tuple[bool, str]:
@@ -285,7 +307,7 @@ def run_pipeline(
 
     # 5. AI Editorial Intelligence discovers and scores story candidates.
     editorial_started = time.perf_counter()
-    source_duration = max(float(segment["end"]) for segment in segments)
+    source_duration = _source_duration_seconds(video_path, segments)
     discovery_result = _cached_stage(
         "editorial_discovery",
         ANALYZER_VERSION,
