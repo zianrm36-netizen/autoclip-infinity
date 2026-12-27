@@ -1,90 +1,72 @@
-# AUTOCLIP INFINITY — PROJECT STATE
+# AUTOCLIP INFINITY — CURRENT PROJECT STATE
 
-**Last Updated:** 2026-12-20
-**Current Milestone:** v1.0.0 RELEASED (all M1-M8 CLOSED)
-**Current Step:** Production release — v1.0.0
+**Last updated:** 2026-12-27  
+**Repository:** `zianrm36-netizen/autoclip-infinity`  
+**Main head:** `c44f792529a7aab8759ca16a30c19b76287c5606`  
+**Staging head:** `8848b8658ba3d37eaea2ab76b8e30f4472cb4df6`  
+**Status:** Engineering hardening and CI are green. Real-source QC and publication verification remain open; production readiness is not claimed.
 
-## Repo & Environment
-- Repository: zianrm36-netizen/autoclip-infinity
-- Local (Termux): ~/autoclip-infinity
-- Branch: main (synced with origin/main)
-- Google Drive: gdrive:AUTOCLIP_INFINITY/{INPUT,OUTPUT}
-- Sync script: scripts/autoclip_sync.sh
+## Current architecture
 
-## Component Status
-| Component | Location | Status | Notes |
-|---|---|---|---|
-| Cloud Whisper L-v3-Turbo | .github/workflows/cloud-transcription.yml | WORKING | FROZEN |
-| HARP parser | scripts/harp/analyzer.py | WORKING | FROZEN, UNTRACKED |
-| Story Analyzer v3.1 | scripts/harp_v3/story_analyzer.py | NEEDS FIX | UNTRACKED, backup exists |
-| SRT parser | scripts/harp_v3/srt_parser.py | PRESENT | UNTRACKED |
-| AI Router | infinity_core.py (stub) | NOT BUILT | skeleton only, no failover |
-| Provider scanner | provider_scanner.py | PRESENT | connectivity check only |
-| Cloud clip engine | .github/workflows/cloud-clip-engine.yml | WORKING | |
-| Cloud drive test | .github/workflows/cloud-drive-test.yml | WORKING | |
-| Cloud job worker | .github/workflows/cloud-job.yml | WORKING | |
-| Cloud test | .github/workflows/cloud-test.yml | WORKING | calls provider_scanner |
-| FFmpeg test | .github/workflows/ffmpeg-test.yml | WORKING | |
+- GitHub Actions is the cloud execution engine. GitHub Codespaces is optional development access; Termux is an optional remote-control surface only.
+- Google Drive remains the media store under the dedicated `AUTOCLIP_INFINITY/INPUT` and `OUTPUT` folders.
+- The real-video pipeline uses AI-first editorial discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg portrait rendering, FFprobe/FFmpeg integrity checks, and Adaptive AI QC.
+- Free-first dynamic AI routing is retained. The active real-video workflow uses Groq, Gemini, and Z.AI; paid services are not enabled.
+- Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path. Bridge queue execution is optional and manual-only.
 
-## Known Gaps / Issues
-1. [RESOLVED 2026-12-20] scripts/ + PROJECT_STATE.md backed up to branch checkpoint/m1-audit
-2. [MED] Provider naming mismatch: infinity_core.py (kaggle/colab/hf) vs provider_scanner.py (github/hf/colab)
-3. [MED] HARP + Story Analyzer not invoked by any workflow yet
-4. [MED] No master plan file in repo
-5. [LOW] No requirements.txt / README.md
-6. [LOW] Cloud transcription output (SRT/TXT) not yet fed to HARP/Story Analyzer
+## Merged hardening work
 
-## Rules (non-negotiable)
-- No rebuild of working components (Whisper cloud, HARP)
-- Heavy processing = cloud (GitHub Actions), Termux = control only
-- Free AI providers only — no paid API
-- One terminal command at a time — wait output, analyze, then next
-- No delete / commit / secret-config changes without explicit approval
-- Update PROJECT_STATE.md after each important step
-- Prioritize free AI + automatic failover for AI Router
+### Main branch
 
-## Roadmap (full detail: MASTER_PLAN.md)
-- M1: Audit & Foundation — IN PROGRESS
-  - M1.1 Audit repo + backup checkpoint — DONE (2026-12-20)
-  - M1.2 Audit Termux env + Drive connectivity — DONE (2026-12-20)
-  - M1.3 Audit Google Drive structure — DONE (2026-12-20)
-  - M1.3b Audit local ENGINE pipeline — DONE (2026-12-20)
-  - M1.3c Backup archive ENGINE to repo — DONE (2026-12-20, legacy/engine/, 8 files + README)
-  - M1.4 Docs (requirements.txt + requirements-cloud.txt + README.md + gitignore review) — DONE (2026-12-20)
-  - M1.5 Close M1 (finalize state, merge checkpoint/m1-audit -> main) — DONE (2026-12-20, M1 CLOSED)
-  - M1.4 Docs (requirements.txt + README) — PENDING
-  - M1.5 Close M1 (merge checkpoint -> main) — PENDING
-- M2: AI Router — Design & Skeleton — CLOSED (2026-12-20)
-  - M2.1 Provider inventory — DONE (2026-12-20, docs/PROVIDER_INVENTORY.md)
-  - M2.2 Design failover state machine — DONE (2026-12-20, docs/FAILOVER_DESIGN.md)
-  - M2.3 Router core implementation — DONE (2026-12-20, router/ package, 12/12 tests)
-  - M2.4 Provider adapters (5 providers) — DONE (2026-12-20, 5 adapters + registry + tests)
-  - M2.5 Config & secrets — DONE (2026-12-20, .env local verified 3/3; GitHub Secrets deferred to M3)
-- M3: AI Router — Failover & Observability — CLOSED (2026-12-20)
-  - M3.1 State persistence — DONE (2026-12-20, state.json save/load, 6 tests)
-  - M3.2 Daily reset scheduler — DONE (2026-12-20, maybe_daily_reset + 7 tests)
-  - M3.3 Log file output — DONE (2026-12-20, set_log_file + config + 6 tests)
-  - M3.4 Real-world failover live test — DONE (2026-12-20, scripts/router_live_failover_test.py, 4/4 PASS)
-  - M3.5 Health check workflow — DONE (2026-12-20, cloud-router-health.yml file only, secrets deferred)
-  - M3.6 Close M3 + merge — DONE (2026-12-20, merged to main)
-- M4: Story Analyzer v3.1 Stabilization — CLOSED (2026-12-20)
-- M5: Pipeline Integration — PENDING
-- M6: Cloud Orchestration & Termux Control — CLOSED (2026-12-20)
-  - M6.1 CLI skeleton + job store — DONE (2026-12-20)
-  - M6.2 submit command — DONE (2026-12-20)
-  - M6.3 status command — DONE (2026-12-20)
-  - M6.4 fetch command — DONE (2026-12-20)
-  - M6.5 list command + tests — DONE (2026-12-20, 35 tests)
-  - M6.6 Close M6 + merge — DONE (2026-12-20, merged to main)
-- M7: End-to-End Testing — CLOSED (2026-12-20)
-- M8: Production Hardening & Handoff — CLOSED (2026-12-20, v1.0.0 released)
+- **PR #191:** owner-only GitHub Issues Relay for safe staging dispatch.
+- **PR #196:** pinned unpinned Actions, removed shell-template injection, replaced secrets inheritance with explicit secret mapping, and changed scheduled Drive intake to read-only inventory.
+- **PR #198:** made the main-branch staging Bridge dispatch manual-only, with exact filename/job ID and separate `run_queue`, `confirm_processing`, and `confirm_drive_upload` approvals; exact Bridge task UUID is captured and claimed.
+- **PR #200:** archived legacy HARP v2 clip-engine, single-provider transcription, and old Drive-test workflows outside `.github/workflows`; Actionlint now checks every active workflow.
 
-## Backup / Git Status
-- Active branch: checkpoint/m1-audit (created 2026-12-20)
-- Backup commit: 72d3fd1 — 7 files, 983 insertions (scripts + PROJECT_STATE)
-- Remote: origin/checkpoint/m1-audit (pushed, tracking enabled)
-- main branch: untouched, still synced with origin/main
-- PR: optional (GitHub link available, not created)
+Post-merge main checks on `c44f7925`: Full Test Suite, Actionlint, HARP Unit Tests, and Workflow Quality/Security Audit all SUCCESS.
+
+### Staging branch
+
+- **PR #193:** removed the commit-marker push execution path from the full pipeline. Processing now requires manual `workflow_dispatch` on staging plus `confirm_processing=true`; Drive OUTPUT requires separate `confirm_drive_upload=true`.
+- **PR #194:** AI QC and Editing Director now accept fenced/embedded JSON while retaining strict schemas, and each stage has one bounded schema-repair retry through the existing AI Router. Exhausted/malformed responses remain fail-closed; retry counts and diagnostics are recorded.
+- **PR #197:** scheduled intake helper is strictly read-only; actual intake processing requires `--confirm-processing` and one exact `--video-file`.
+- **PR #199:** staging queue claims require manual dispatch, `run_queue=true`, both separate consents, and an exact Bridge task UUID passed as `CLOUD_AGENT_TASK_ID`. FIFO queue claims are disabled.
+
+Post-merge staging checks on `8848b865`: Pipeline Tests, Bridge Tests, Cloud Runner validation, Actionlint, and Workflow Quality/Security Audit all SUCCESS.
+
+## Dispatch and safety verification
+
+- Owner-only relay run [#52136541507](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136541507) completed SUCCESS.
+- Safe staging dispatch [run #64](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136558193) completed `skipped`, as expected with `confirm_processing=false` and `confirm_drive_upload=false`.
+- Scheduled INPUT inventory run [#52137433941](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52137433941) completed SUCCESS. The scan-only path did not install FFmpeg/media dependencies, download source video, render, or write Drive OUTPUT.
+- The main-branch Bridge dispatch push run [#52137433931](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52137433931) failed during local validation before Drive configuration or Bridge task creation. PR #198 removed its push trigger; no source was processed by that run.
+- The staging queue-runner push validation [#52138344375](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52138344375) completed SUCCESS with Drive setup, queue claim, and processing steps all skipped.
+
+## Real-source status
+
+- Real-source staging run [#52121446429](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52121446429) downloaded and transcribed a source, rendered one vertical MP4, and passed technical media checks.
+- Adaptive AI QC returned `review` after a `ValueError`; Editing Director returned unavailable. The generated clip was not eligible for publication and no Drive OUTPUT upload occurred.
+- PR #194 improves malformed-response recovery and diagnostics, but there has not yet been a fresh real-source run after that fix. A real MP4 with QC `passed` remains unverified.
+- Synthetic tests do not prove live AI provider behavior, real-source editorial quality, or real Drive publication.
+
+## Remaining release gates
+
+1. Obtain fresh explicit approval to process one exact real source with `confirm_processing=true`. Keep `confirm_drive_upload=false` for the first verification run so the result stays in GitHub artifacts.
+2. Verify Editing Director success, AI QC `passed`, clip count, duration, subtitles, portrait dimensions, audio/video decode, and the actual MP4 contents.
+3. If QC passes, obtain separate explicit approval for `confirm_drive_upload=true`, then verify Drive OUTPUT file identity/hash and folder structure.
+4. Production deployment and any paid service remain unauthorized until separately approved.
+
+## Non-negotiable safety controls
+
+- Never infer current processing or upload consent from an older approval.
+- No automatic scheduled real-video processing. Scheduled intake is inventory-only.
+- No Drive OUTPUT write without `confirm_drive_upload=true`.
+- No production deploy or paid service without explicit approval.
+- Do not merge the divergent main/staging histories wholesale. Keep changes scoped to reviewed PRs.
+
+## Historical audit notes
+
+The dated audit notes below are preserved for traceability. They describe earlier milestones and are superseded by the current status above.
 
 ## M1.3b Audit Findings — Local ENGINE Pipeline (2026-12-20)
 - ENGINE/ at /sdcard/AUTOCLIP/ENGINE (UNTRACKED)
