@@ -23,7 +23,7 @@ if str(ROOT) not in sys.path:
 
 SUPPORTED_EXTENSIONS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}
 MAX_SOURCE_BYTES = 2 * 1024 * 1024 * 1024
-MIN_FREE_BYTES = 1024 * 1024 * 1024
+MIN_FREE_BYTES = 3 * 1024 * 1024 * 1024
 MAX_ATTEMPTS = 2
 
 
@@ -286,9 +286,11 @@ def run_pipeline(video: Path, output_dir: Path, job_id: str, language: str) -> d
 
 def scan_only(state_path: Path, max_attempts: int) -> int:
     state = read_state(state_path)
+    before = json.dumps(state, sort_keys=True)
     files = list_input_files()
     item, key = choose_candidate(files, state, max_attempts)
-    write_state(state_path, state)
+    if json.dumps(state, sort_keys=True) != before:
+        write_state(state_path, state)
     if item is None or key is None:
         print("INTAKE_SCAN_ELIGIBLE=false")
     else:
