@@ -23,6 +23,8 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
         "Each item is a complete proposed clip; assess the whole mini-story, not only its first sentence.",
         "For story candidates, inspect Hook, Attention, Reveal, and Payoff together and verify that their sequence is coherent and transcript-grounded.",
         "For product reviews, a product-name opening may provide context when a concrete differentiator follows immediately and the same clip contains a grounded demonstration or verdict.",
+        "A feature -> demonstration -> verdict sequence is one cohesive product-review mini-story when every stage refers to the same named product, even if the visuals move from presenter to sample photos or include a brief relevant reaction.",
+        "Do not call a single-product feature/demo/result sequence mixed categories merely because it contains specifications, sample images, and a spoken verdict; reject it only when stages switch to a different product or unrelated subject.",
         "Judge semantic meaning, not keyword overlap or generic narration.",
         "Visual frames are sparse samples. Use them only as corroboration; a generic wide shot of people watching or discussing results does not contradict spoken product-review evidence.",
         "Reject visual alignment only when the sampled frame clearly contradicts the candidate's claimed subject or action.",

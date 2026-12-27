@@ -58,6 +58,8 @@ class TestBuildPrompt(unittest.TestCase):
             self.assertIn(stage, prompt)
         self.assertIn("Foto alam juara", prompt)
         self.assertIn("same clip contains a grounded demonstration or verdict", prompt)
+        self.assertIn("feature -> demonstration -> verdict", prompt)
+        self.assertIn("same named product", prompt)
         self.assertIn("generic wide shot", prompt)
 
     def test_prompt_separates_confidence_from_validity(self):
