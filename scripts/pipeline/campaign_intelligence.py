@@ -29,7 +29,7 @@ def _text(value: Any, field: str, limit: int = MAX_TEXT) -> str:
 def _normalized_evidence(value: str) -> str:
     # Whisper and LLMs often differ only in punctuation. Preserve word order
     # and spelling while normalizing punctuation/whitespace for grounded quotes.
-    return " ".join(re.sub(r"[^\\w\\s]", " ", value.casefold()).split())
+    return " ".join(re.sub(r"[^\w\s]", " ", value.casefold()).split())
 
 
 def _grounded_fallback_strategy(segments: list[dict[str, Any]]) -> dict[str, Any]:
@@ -40,9 +40,9 @@ def _grounded_fallback_strategy(segments: list[dict[str, Any]]) -> dict[str, Any
         if isinstance(item, dict) and isinstance(item.get("text"), str) and item.get("text", "").strip()
     ]
     transcript = " ".join(rows).casefold()
-    product_terms = re.findall(r"\\b(?:kamera|kodak|iphone|samsung|produk|lensa)\\b", transcript)
-    comparison_terms = re.findall(r"\\b(?:dibanding|perbandingan|menentukan|mana|hasil foto|paling|juara)\\b", transcript)
-    restoration_terms = re.findall(r"\\b(?:restorasi|restorasi|ngecat|pengecatan|sebelum|sesudah)\\b", transcript)
+    product_terms = re.findall(r"\b(?:kamera|kodak|iphone|samsung|produk|lensa)\\b", transcript)
+    comparison_terms = re.findall(r"\b(?:dibanding|perbandingan|menentukan|mana|hasil foto|paling|juara)\\b", transcript)
+    restoration_terms = re.findall(r"\b(?:restorasi|restorasi|ngecat|pengecatan|sebelum|sesudah)\\b", transcript)
     if len(product_terms) >= 2 and len(comparison_terms) >= 2:
         campaign_type = "product_review"
         confidence = 7
