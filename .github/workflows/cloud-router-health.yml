@@ -19,10 +19,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: "3.11"
 
@@ -56,16 +58,22 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           AI_ROUTER_LOG_JSON: "1"
+          JOB_ID: ${{ inputs.job_id }}
         run: |
           set -euo pipefail
+          JOB_ID="${JOB_ID:-HEALTH-001}"
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$ ]]; then
+            echo "Invalid health-check label."
+            exit 1
+          fi
           mkdir -p logs
-          python scripts/router_smoke.py 2>&1 | tee "logs/router_health_${{ inputs.job_id }}.log"
+          python scripts/router_smoke.py 2>&1 | tee "logs/router_health_${JOB_ID}.log"
 
       - name: Upload health report artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: router-health-${{ inputs.job_id }}
+          name: router-health-${{ github.run_id }}-${{ github.run_attempt }}
           path: logs/router_health_*.log
           retention-days: 3
           if-no-files-found: ignore
