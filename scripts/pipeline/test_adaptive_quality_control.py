@@ -226,7 +226,7 @@ class AdaptiveQualityControlTests(unittest.TestCase):
 
 
     def test_ai_review_parser_accepts_fenced_json_without_relaxing_schema(self):
-        parsed = _parse_ai_review(" ```json\\n" + ai_response() + "\\n``` ", 1)
+        parsed = _parse_ai_review(" ```json" + chr(10) + ai_response() + chr(10) + "``` ", 1)
         self.assertEqual(parsed[0]["decision"], "pass")
         self.assertEqual(parsed[0]["score"], 9)
 
