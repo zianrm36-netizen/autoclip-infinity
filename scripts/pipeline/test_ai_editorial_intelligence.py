@@ -41,6 +41,14 @@ def payload():
         "reason":"Perbandingan memiliki pembuka, proses evaluasi, hasil dan pilihan akhir."
     }]}
 
+    def test_editorial_prompt_requires_standalone_context(self):
+        prompt = E.build_prompt(
+            [{"start": 0.0, "end": 2.0, "text": "Ini hasilnya bagus."}],
+            [], {}, 30.0,
+        )
+        self.assertIn("Setiap klip wajib berdiri sendiri", prompt)
+        self.assertIn("referensi menggantung", prompt)
+
 class FakeRouter:
     def __init__(self, content=None, ok=True):
         self.content=json.dumps(content if content is not None else payload(),ensure_ascii=False)
