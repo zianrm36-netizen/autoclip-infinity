@@ -233,21 +233,49 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
         return {"status":"unavailable","ai_verified":False,"candidates":[],"rejected_candidates":[],
           "candidates_before":0,"candidates_after":0,"ai_provider_used":None,"fallback_reason":"no_router_provided",
           "execution_authorized":False,"drive_write_authorized":False}
-    try:
-        prompt=build_prompt(segments,scenes,campaign_result,float(source_duration),max_candidates)
-        response=router.route_call([{"role":"user","content":prompt}])
-        if not getattr(response,"ok",False) or not isinstance(getattr(response,"content",None),str):
-            raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")
-        result=parse_response(response.content,segments,float(source_duration),max_candidates)
+    prompt=build_prompt(segments,scenes,campaign_result,float(source_duration),max_candidates)
+    last_error=None
+    result=None
+    repair_notes=""
+    for attempt in range(2):
         try:
-            states=router.states
-            if states:
-                name,state=max(states.items(),key=lambda pair:pair[1].last_success_ts)
-                if state.last_success_ts>0: result["ai_provider_used"]=name
-        except Exception: pass
+            response=router.route_call([{"role":"user","content":prompt + repair_notes}])
+            if not getattr(response,"ok",False) or not isinstance(getattr(response,"content",None),str):
+                raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")
+            result=parse_response(response.content,segments,float(source_duration),max_candidates)
+            if result["candidates"] or not result["rejected_candidates"] or attempt == 1:
+                result["repair_attempted"]=attempt > 0
+                if repair_notes:
+                    result["repair_feedback"]=repair_notes[-1200:]
+                try:
+                    states=router.states
+                    if states:
+                        name,state=max(states.items(),key=lambda pair:pair[1].last_success_ts)
+                        if state.last_success_ts>0: result["ai_provider_used"]=name
+                except Exception: pass
+                return result
+            reasons=[item.get("reason","invalid candidate") for item in result["rejected_candidates"][:5]]
+            repair_notes=(
+                "\\n\\nREPAIR REQUIRED: kandidat sebelumnya ditolak validator: "
+                + json.dumps(reasons,ensure_ascii=False)
+                + ". Buat ulang kandidat dari timestamp segmen transkrip yang tepat. "
+                "Hook harus dimulai persis pada start_seconds klip (selisih maksimal 0.15s), "
+                "setiap kutipan stage harus cocok verbatim dengan segmen yang overlap timestamp-nya, "
+                "stage berurutan, reveal 40-75%, attention tanpa gap lebih dari 2 detik, "
+                "payoff menyisakan 0.5 detik. Jangan mengubah standar atau mengarang bukti. "
+                "Kembalikan JSON saja."
+            )
+        except Exception as exc:
+            last_error=f"{type(exc).__name__}:{str(exc)[:180]}"
+            if attempt == 0:
+                repair_notes=(
+                    "\\n\\nREPAIR REQUIRED: output sebelumnya gagal diparse/validasi: "
+                    + last_error + ". Kembalikan JSON valid sesuai schema dan semua aturan."
+                )
+    if result is not None:
+        result["repair_attempted"]=True
         return result
-    except Exception as exc:
-        return {"status":"unavailable","ai_verified":False,"candidates":[],"rejected_candidates":[],
-          "candidates_before":0,"candidates_after":0,"ai_provider_used":None,
-          "fallback_reason":f"ai_editorial_unavailable:{type(exc).__name__}",
-          "execution_authorized":False,"drive_write_authorized":False}
+    return {"status":"unavailable","ai_verified":False,"candidates":[],"rejected_candidates":[],
+      "candidates_before":0,"candidates_after":0,"ai_provider_used":None,
+      "fallback_reason":f"ai_editorial_unavailable:{last_error or 'unknown'}",
+      "execution_authorized":False,"drive_write_authorized":False}

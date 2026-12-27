@@ -6,6 +6,7 @@ candidate timestamps, authorize rendering, or authorize Drive publication.
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 CAMPAIGN_TYPES = {
@@ -32,8 +33,17 @@ def _normalized_evidence(value: str) -> str:
 def parse_campaign_strategy(
     content: str, allowed_evidence: list[str] | None = None,
 ) -> dict[str, Any]:
+    if not isinstance(content, str) or not content.strip():
+        raise ValueError("respons campaign intelligence kosong")
+    cleaned = content.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(r"\s*```$", "", cleaned)
+    first, last = cleaned.find("{"), cleaned.rfind("}")
+    if first < 0 or last <= first:
+        raise ValueError("respons campaign intelligence tidak berisi object JSON")
     try:
-        data = json.loads(content)
+        data = json.loads(cleaned[first:last + 1])
     except json.JSONDecodeError as exc:
         raise ValueError("respons campaign intelligence bukan JSON valid") from exc
     if not isinstance(data, dict):
@@ -139,18 +149,30 @@ def analyze_campaign(
         + json.dumps({"transcript": transcript, "visual_scenes": visual,
                       "candidate_evidence": candidate_context}, ensure_ascii=False)
     )
-    try:
-        response = router.route_call([{"role": "user", "content": prompt}])
-        if not response.ok or not isinstance(response.content, str):
-            raise ValueError("provider tidak memberi jawaban")
-        strategy = parse_campaign_strategy(response.content, allowed_evidence=allowed_evidence)
-        return {
-            "status": "success", "provider": "ai_router", "strategy": strategy,
-            "execution_authorized": False, "drive_write_authorized": False,
-        }
-    except Exception as exc:
-        return {
-            "status": "unavailable", "reason": f"strategy_error:{type(exc).__name__}",
-            "strategy": None, "execution_authorized": False,
-            "drive_write_authorized": False,
-        }
+    last_error = "provider tidak memberi jawaban"
+    repair_prompt = prompt
+    for attempt in range(2):
+        try:
+            response = router.route_call([{"role": "user", "content": repair_prompt}])
+            if not getattr(response, "ok", False) or not isinstance(getattr(response, "content", None), str):
+                raise ValueError("provider tidak memberi jawaban")
+            strategy = parse_campaign_strategy(response.content, allowed_evidence=allowed_evidence)
+            return {
+                "status": "success", "provider": "ai_router", "strategy": strategy,
+                "repair_attempted": attempt > 0,
+                "execution_authorized": False, "drive_write_authorized": False,
+            }
+        except Exception as exc:
+            last_error = f"{type(exc).__name__}:{str(exc)[:180]}"
+            if attempt == 0:
+                repair_prompt = (
+                    prompt + "\\n\\nPERBAIKI OUTPUT SEBELUMNYA. Validasi gagal: " + last_error
+                    + ". Kembalikan satu object JSON valid tanpa markdown. Pilih evidence hanya "
+                    "dari kutipan verbatim yang benar-benar ada di transcript/visual_scenes. "
+                    "Pastikan semua field wajib terisi dan panjang teks sesuai batas."
+                )
+    return {
+        "status": "unavailable", "reason": f"strategy_error:{last_error}",
+        "strategy": None, "repair_attempted": True,
+        "execution_authorized": False, "drive_write_authorized": False,
+    }

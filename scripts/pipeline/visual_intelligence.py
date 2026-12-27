@@ -237,7 +237,7 @@ def analyze_video(
         return {
             "status": "unavailable",
             "provider": provider,
-            "reason": f"analysis_error:{type(exc).__name__}",
+            "reason": f"analysis_error:{type(exc).__name__}:{str(exc)[:180]}",
             "scenes": [],
         }
     except requests.RequestException as exc:
