@@ -1,4 +1,5 @@
 name: AUTOCLIP Automatic INPUT Intake (Staging)
+run-name: AUTOCLIP INPUT intake (${{ github.event_name }})
 
 on:
   # The schedule is registered from main, but all processing code is checked
