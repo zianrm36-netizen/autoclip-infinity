@@ -17,7 +17,7 @@ Cloud-operated, free-first AI video clipping pipeline. GitHub Actions is the exe
 
 - **Execution:** GitHub Actions cloud runners; no local Android video processing.
 - **Storage:** dedicated Google Drive \`AUTOCLIP_INFINITY/INPUT\` and \`OUTPUT\`.
-- **AI:** dynamic, free-first provider routing with bounded fallback and response validation. The real-video workflow currently uses Groq, Gemini, and Z.AI; paid services are not enabled.
+- **AI:** dynamic, free-first provider routing with bounded fallback and response validation. The real-video workflow can route dynamically across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider eligibility and quota are evaluated per run; no paid service may be activated without separate approval.
 - **Editorial:** AI-first discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg 720×1280 rendering, FFprobe/FFmpeg integrity checks, and post-render Adaptive QC.
 - **Mobile control:** Termux \`workspace\` launcher is optional. Codespaces is optional for development. Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path.
 
@@ -43,7 +43,7 @@ The owner-only GitHub Issues Relay can safely dispatch a preflight with both con
 
 ## Provider and storage configuration
 
-The primary Drive bootstrap uses the split secrets \`RCLONE_REFRESH_TOKEN\`, \`RCLONE_CONFIG_ID\`, and \`RCLONE_CONFIG_SECRET\`, and locks the \`gdrive:\` remote to the dedicated AUTOCLIP root. The optional Bridge queue path additionally requires \`BRIDGE_STAGING_SHARED_SECRET\`. AI provider keys are optional; if no valid free provider is available, the pipeline must fail closed rather than fabricate candidates or QC approval.
+The primary Drive bootstrap uses the split secrets \`RCLONE_REFRESH_TOKEN\`, \`RCLONE_CONFIG_ID\`, and \`RCLONE_CONFIG_SECRET\`, and locks the \`gdrive:\` remote to the dedicated AUTOCLIP root. The optional Bridge queue path additionally requires \`BRIDGE_STAGING_SHARED_SECRET\`. AI provider keys are optional; if no valid eligible provider is available, the pipeline must fail closed rather than fabricate candidates or QC approval.
 
 ## Remaining release gates
 
