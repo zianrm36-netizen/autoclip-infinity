@@ -1314,7 +1314,7 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
         configure = workflow.index("name: Configure Google Drive for the cloud worker")
         self.assertLess(validate, install)
         self.assertLess(install, configure)
-        self.assertNotIn("FIFO queue claims are permitted", workflow)
+        self.assertIn("FIFO queue claims are disabled", workflow)
 
     def test_bridge_staging_deployment_is_manual_and_staging_only(self):
         root = Path(__file__).resolve().parents[1]
