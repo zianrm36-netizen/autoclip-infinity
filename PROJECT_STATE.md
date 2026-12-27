@@ -2,9 +2,9 @@
 
 **Last updated:** 2026-12-27  
 **Repository:** `zianrm36-netizen/autoclip-infinity`  
-**Main head after PR #202 (before this docs-only PR):** `4977e0ebd73ce08d904d168f9d18953268135e13`  
-**Staging head after PR #204:** `46d8a332dd9fc60a564a65ccb5f027bac46afc31`  
-**Status:** Engineering hardening and CI are green. Real-source QC and publication verification remain open; production readiness is not claimed.
+**Main code baseline after docs PR #201 (before this status refresh):** `85d994d07b9e8f7fce8d79fd7c2e3b0e10a91f17`  
+**Staging head after PR #205:** `6bcc498dcac9e3a0263624e3aa6ca75749157f85`  
+**Status:** Engineering hardening and CI are green on main and staging. Cloudflare deployment workflows are archived on both branches. Real-source QC and publication verification remain open; production readiness is not claimed.
 
 ## Current architecture
 
@@ -23,6 +23,7 @@
 - **PR #198:** made the main-branch staging Bridge dispatch manual-only, with exact filename/job ID and separate `run_queue`, `confirm_processing`, and `confirm_drive_upload` approvals; exact Bridge task UUID is captured and claimed.
 - **PR #200:** archived legacy HARP v2 clip-engine, single-provider transcription, and old Drive-test workflows outside `.github/workflows`; Actionlint now checks every active workflow.
 - **PR #202:** archived production and main-branch staging Cloudflare Worker/D1 deploy workflows pending separate approval.
+- **PR #201:** refreshed the main README and current project-state documentation.
 
 Post-merge main checks on `4977e0e`: Full Test Suite, Actionlint, HARP Unit Tests, Bridge Tests, and Workflow Quality/Security Audit all SUCCESS.
 
@@ -34,8 +35,9 @@ Post-merge main checks on `4977e0e`: Full Test Suite, Actionlint, HARP Unit Test
 - **PR #199:** staging queue claims require manual dispatch, `run_queue=true`, both separate consents, and an exact Bridge task UUID passed as `CLOUD_AGENT_TASK_ID`. FIFO queue claims are disabled.
 - **PR #203:** archived the staging Cloudflare Worker/D1 deployment workflow pending separate approval.
 - **PR #204:** updated the Cloud Runner contract test to assert that the staging deployment workflow is archived and not active.
+- **PR #205:** archived the remaining production deploy and legacy Drive-test workflows from staging; no Cloudflare deploy workflow remains active in either branch.
 
-Post-merge staging checks on `46d8a332`: Pipeline Tests, Bridge Tests, and Cloud Runner validation all SUCCESS. Actionlint and Workflow Quality/Security Audit passed on PR #203; PR #204 only updated the regression test.
+Post-merge staging checks on `6bcc498d`: Pipeline Tests, Bridge Tests, Cloud Runner validation, Actionlint, and Workflow Quality/Security Audit all SUCCESS.
 
 ## Dispatch and safety verification
 
