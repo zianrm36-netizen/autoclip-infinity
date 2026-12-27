@@ -167,7 +167,11 @@ def _rejection_context(raw, segments, reason):
     }
     match = re.search(r"stage (hook|attention|reveal|payoff)", reason)
     if not match:
-        if "does not start at a valid hook" in reason or "starts after its hook" in reason:
+        if (
+            "does not start at a valid hook" in reason
+            or "starts after its hook" in reason
+            or "hook exceeds the 3-second limit" in reason
+        ):
             match_name = "hook"
         elif "moment evidence" in reason:
             match_name = "moment"
@@ -399,8 +403,11 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                     "cari tantangan memilih, konteks produk, bukti hasil foto, kontras, dan verdict lokal "
                     "yang benar-benar diucapkan. Evaluasi beberapa rentang awal, tengah, dan akhir. "
                     "Keluarkan beberapa kandidat story yang berbeda bila bukti mendukung. "
-                    "Moment hanya boleh menjadi alternatif bila pembuka 1-3 detik sudah menjelaskan "
-                    "objek/referennya dan memiliki reaksi atau punchline yang kuat; tolak hook generik "
+                    "Jika percobaan sebelumnya ditolak karena hook >3 detik, ambil kutipan kontigu yang "
+                    "lebih pendek dari segmen bukti, bukan mengulang seluruh kalimat; jangan membuang "
+                    "storyline yang sudah punya konteks, reveal, dan payoff. Hook boleh berupa pertanyaan "
+                    "singkat yang jelas secara makna. Moment hanya boleh menjadi alternatif bila pembuka "
+                    "1-3 detik sudah menjelaskan objek/referennya dan memiliki reaksi atau punchline yang kuat; tolak hook generik "
                     "atau menggantung seperti 'ini', 'itu', 'dia' tanpa referen yang jelas. "
                     "Jangan menurunkan standar HARP, jangan mengarang, dan tetap kembalikan JSON saja."
                 )
@@ -430,6 +437,16 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                     "dan sejajarkan timestamp tahap dengan segmen sumber: "
                     + json.dumps(reasons,ensure_ascii=False)
                 )
+                if any("hook exceeds the 3-second limit" in str(item.get("reason", "")) for item in reasons):
+                    feedback += (
+                        " HOOK REPAIR WAJIB: storyline kandidat masih dapat dipakai, jangan dibuang hanya "
+                        "karena kutipan hook terlalu panjang. Ganti hook dengan frasa/klausa pendek yang "
+                        "VERBATIM, KONTIGU, jelas konteksnya, dan berdurasi 1-3 detik. Ambil potongan "
+                        "paling kuat dari rejected_stage.nearby_transcript; jangan meringkas, menggabungkan, "
+                        "atau mengubah kata. Atur timestamp hook tepat pada frasa itu dan start_seconds "
+                        "klip sama dengan hook.start_seconds. Hook boleh berupa pertanyaan/kontras singkat "
+                        "yang secara makna utuh; jangan menyalin seluruh kalimat 4-6 detik."
+                    )
             else:
                 feedback = (
                     "output sebelumnya mengembalikan candidates kosong tanpa alasan penolakan. "
