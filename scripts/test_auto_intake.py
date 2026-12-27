@@ -81,6 +81,23 @@ class IntakeLedgerTests(unittest.TestCase):
         self.assertEqual(duplicate["job_id"], "AUTO-previous")
         self.assertIsNone(auto_intake.completed_duplicate(state, item, "b" * 64, "new-key"))
 
+    def test_completed_duplicate_can_fall_back_to_remote_checksum(self):
+        item = {"drive_id": "", "remote_hash": "same-md5", "name": "renamed.mp4"}
+        state = {
+            "schema_version": 1,
+            "updated_at": None,
+            "files": {
+                "old-key": {
+                    "drive_id": "",
+                    "remote_hash": "same-md5",
+                    "name": "original.mp4",
+                    "status": "completed",
+                    "source_sha256": "a" * 64,
+                }
+            },
+        }
+        self.assertIsNotNone(auto_intake.completed_duplicate(state, item, "a" * 64, "new-key"))
+
     def test_failed_source_is_eligible_for_only_one_more_attempt(self):
         item = {"drive_id": "3", "name": "retry.mp4", "size_bytes": 30, "modified_at": "t3"}
         key = auto_intake.source_key(item)
@@ -112,6 +129,7 @@ class IntakeLedgerTests(unittest.TestCase):
             {"Name": "../escape.mp4", "Path": "../escape.mp4", "Size": 100, "ID": "5"},
             {"Name": "nested.mp4", "Path": "folder/nested.mp4", "Size": 100, "ID": "6"},
             {"Name": "empty.mp4", "Path": "empty.mp4", "Size": 0, "ID": "7"},
+            {"Name": "unstable.mp4", "Path": "unstable.mp4", "Size": 100},
         ]
         fake = SimpleNamespace(stdout=json.dumps(entries))
         with patch.object(auto_intake, "run", return_value=fake):
