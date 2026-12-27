@@ -72,18 +72,30 @@ def validate_harp_candidate(candidate: dict[str, Any], duration: float) -> dict[
 
 
 def map_harp_candidates(candidates: list[dict[str, Any]], source_duration: float) -> list[dict[str, Any]]:
-    """Map verified HARP candidates to the existing renderer's stable contract."""
+    """Map AUTOCLIP's verified HARP schema to the Clipyyy-compatible renderer contract."""
     mapped = []
     for candidate in candidates:
         if not isinstance(candidate, dict):
             continue
-        validate_harp_candidate(candidate, source_duration)
-        mapped.append({
-            **candidate,
-            "rule_score": float(candidate.get("editorial_score", 0)),
-            "category": candidate.get("category", "HARP"),
-            "subtitle_style": candidate.get("subtitle_style", "bold"),
-        })
+        normalized = dict(candidate)
+        # AUTOCLIP stores validated stage evidence in Indonesian keys under segmen.
+        if not isinstance(normalized.get("stages"), dict) and isinstance(normalized.get("segmen"), dict):
+            normalized["stages"] = {}
+            for name in HARP_STAGES:
+                value = normalized["segmen"].get(name)
+                if isinstance(value, dict):
+                    normalized["stages"][name] = {
+                        "start_seconds": value.get("start"),
+                        "end_seconds": value.get("end"),
+                        "text": value.get("teks"),
+                        "score": value.get("skor"),
+                        "sentence_boundary": value.get("sentence_boundary"),
+                    }
+        validate_harp_candidate(normalized, source_duration)
+        normalized["rule_score"] = float(normalized.get("editorial_score", normalized.get("average_score", 0)))
+        normalized["category"] = normalized.get("category", "HARP")
+        normalized["subtitle_style"] = normalized.get("subtitle_style", "bold")
+        mapped.append(normalized)
     return mapped
 
 
