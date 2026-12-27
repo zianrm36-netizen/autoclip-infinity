@@ -1,3 +1,4 @@
+# Keep scheduled staging automation covered by repository-wide actionlint and zizmor checks.
 name: Workflow Quality and Security Audit
 
 on:
