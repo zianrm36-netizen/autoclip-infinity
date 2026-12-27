@@ -3,7 +3,7 @@
 **Last updated:** 2026-12-27  
 **Repository:** `zianrm36-netizen/autoclip-infinity`  
 **Main head after PR #202 (before this docs-only PR):** `4977e0ebd73ce08d904d168f9d18953268135e13`  
-**Staging head after PR #203:** `87e7d61a5518b24378e15b38955b2972392480b8`  
+**Staging head after PR #204:** `46d8a332dd9fc60a564a65ccb5f027bac46afc31`  
 **Status:** Engineering hardening and CI are green. Real-source QC and publication verification remain open; production readiness is not claimed.
 
 ## Current architecture
@@ -33,8 +33,9 @@ Post-merge main checks on `4977e0e`: Full Test Suite, Actionlint, HARP Unit Test
 - **PR #197:** scheduled intake helper is strictly read-only; actual intake processing requires `--confirm-processing` and one exact `--video-file`.
 - **PR #199:** staging queue claims require manual dispatch, `run_queue=true`, both separate consents, and an exact Bridge task UUID passed as `CLOUD_AGENT_TASK_ID`. FIFO queue claims are disabled.
 - **PR #203:** archived the staging Cloudflare Worker/D1 deployment workflow pending separate approval.
+- **PR #204:** updated the Cloud Runner contract test to assert that the staging deployment workflow is archived and not active.
 
-Post-merge staging checks on `8848b865`: Pipeline Tests, Bridge Tests, Cloud Runner validation, Actionlint, and Workflow Quality/Security Audit all SUCCESS.
+Post-merge staging checks on `46d8a332` are pending final verification after PR #204; the PR's Pipeline Tests and Bridge Tests passed.
 
 ## Dispatch and safety verification
 
