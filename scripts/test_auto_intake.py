@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from scripts import auto_intake
+
+
+class IntakeLedgerTests(unittest.TestCase):
+    def test_state_round_trip_is_atomic_and_schema_checked(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "state" / "processed.json"
+            state = {"schema_version": 1, "updated_at": None, "files": {"abc": {"status": "completed"}}}
+            auto_intake.write_state(path, state)
+            restored = auto_intake.read_state(path)
+            self.assertEqual(restored["files"]["abc"]["status"], "completed")
+            self.assertIsNotNone(restored["updated_at"])
+            self.assertFalse(path.with_suffix(".json.tmp").exists())
+
+    def test_invalid_state_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "processed.json"
+            path.write_text('{"schema_version":99,"files":{}}', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "schema is invalid"):
+                auto_intake.read_state(path)
+
+    def test_drive_identity_and_metadata_define_stable_source_key(self):
+        base = {
+            "drive_id": "drive-id-1",
+            "name": "clip.mp4",
+            "size_bytes": 100,
+            "modified_at": "2026-12-27T00:00:00Z",
+        }
+        self.assertEqual(auto_intake.source_key(base), auto_intake.source_key(dict(base)))
+        changed = {**base, "size_bytes": 101}
+        self.assertNotEqual(auto_intake.source_key(base), auto_intake.source_key(changed))
+        replaced = {**base, "drive_id": "drive-id-2"}
+        self.assertNotEqual(auto_intake.source_key(base), auto_intake.source_key(replaced))
+
+    def test_completed_and_retry_exhausted_sources_are_skipped(self):
+        first = {"drive_id": "1", "name": "a.mp4", "size_bytes": 10, "modified_at": "t1"}
+        second = {"drive_id": "2", "name": "b.mov", "size_bytes": 20, "modified_at": "t2"}
+        state = {
+            "schema_version": 1,
+            "updated_at": None,
+            "files": {
+                auto_intake.source_key(first): {"status": "completed", "attempt_count": 1},
+                auto_intake.source_key(second): {"status": "failed", "attempt_count": 2},
+            },
+        }
+        selected, key = auto_intake.choose_candidate([first, second], state, 2)
+        self.assertIsNone(selected)
+        self.assertIsNone(key)
+        self.assertEqual(state["files"][auto_intake.source_key(second)]["status"], "retry_exhausted")
+
+    def test_failed_source_is_eligible_for_only_one_more_attempt(self):
+        item = {"drive_id": "3", "name": "retry.mp4", "size_bytes": 30, "modified_at": "t3"}
+        key = auto_intake.source_key(item)
+        state = {"schema_version": 1, "updated_at": None, "files": {key: {"status": "failed", "attempt_count": 1}}}
+        selected, selected_key = auto_intake.choose_candidate([item], state, 2)
+        self.assertEqual(selected, item)
+        self.assertEqual(selected_key, key)
+
+    def test_listing_skips_unsafe_unsupported_and_duplicate_names(self):
+        entries = [
+            {"Name": "good.mp4", "Path": "good.mp4", "Size": 100, "ID": "1", "ModTime": "t1"},
+            {"Name": "duplicate.mp4", "Path": "duplicate.mp4", "Size": 100, "ID": "2"},
+            {"Name": "duplicate.mp4", "Path": "duplicate.mp4", "Size": 100, "ID": "3"},
+            {"Name": "notes.txt", "Path": "notes.txt", "Size": 100, "ID": "4"},
+            {"Name": "../escape.mp4", "Path": "../escape.mp4", "Size": 100, "ID": "5"},
+            {"Name": "nested.mp4", "Path": "folder/nested.mp4", "Size": 100, "ID": "6"},
+            {"Name": "empty.mp4", "Path": "empty.mp4", "Size": 0, "ID": "7"},
+        ]
+        fake = SimpleNamespace(stdout=json.dumps(entries))
+        with patch.object(auto_intake, "run", return_value=fake):
+            result = auto_intake.list_input_files()
+        self.assertEqual([item["name"] for item in result], ["good.mp4"])
+
+
+if __name__ == "__main__":
+    unittest.main()
