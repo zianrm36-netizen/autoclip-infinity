@@ -165,15 +165,35 @@ def analyze_video(
                 "temperature": 0.1,
                 "stream": False,
             }
-            response = post(
-                "https://api.z.ai/api/paas/v4/chat/completions",
-                headers={
-                    "Content-Type": "application/json",
-                    "Authorization": f"Bearer {zai_key}",
-                },
-                json=payload,
-                timeout=REQUEST_TIMEOUT_SECONDS,
-            )
+            try:
+                response = post(
+                    "https://api.z.ai/api/paas/v4/chat/completions",
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {zai_key}",
+                    },
+                    json=payload,
+                    timeout=REQUEST_TIMEOUT_SECONDS,
+                )
+            except requests.RequestException as exc:
+                # A transient timeout/connection failure must not discard the
+                # visual stage when the free Gemini key is available.
+                if key and isinstance(exc, (requests.Timeout, requests.ConnectionError)):
+                    fallback = analyze_video(
+                        video_path,
+                        api_key=key,
+                        model=model or os.environ.get("GEMINI_VISION_MODEL", DEFAULT_MODEL),
+                        max_frames=max_frames,
+                        runner=runner,
+                        post=post,
+                    )
+                    fallback["primary_provider"] = "zai"
+                    fallback["fallback_reason"] = (
+                        "zai_timeout" if isinstance(exc, requests.Timeout)
+                        else "zai_connection_error"
+                    )
+                    return fallback
+                raise
             if response.status_code != 200:
                 reason = "rate_limit" if response.status_code == 429 else f"http_{response.status_code}"
                 # Z.AI free vision quota can be exhausted independently of text
