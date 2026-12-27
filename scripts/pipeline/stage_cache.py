@@ -83,7 +83,7 @@ class StageCache:
             "payload": payload,
         }
         path.parent.mkdir(parents=True, exist_ok=True)
-        encoded = json.dumps(envelope, indent=2, ensure_ascii=False, sort_keys=True) + "\\n"
+        encoded = json.dumps(envelope, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
         with tempfile.NamedTemporaryFile(
             mode="w", encoding="utf-8", dir=path.parent,
             prefix=f".{stage}-", suffix=".tmp", delete=False,
