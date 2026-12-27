@@ -6,10 +6,10 @@ Cloud-operated, free-first AI video clipping pipeline. GitHub Actions is the exe
 
 **Engineering hardening is green; production readiness is not yet claimed.**
 
-- **Main code baseline at audit time (before this docs-only PR):** `c44f792529a7aab8759ca16a30c19b76287c5606`
-- **Staging:** `8848b8658ba3d37eaea2ab76b8e30f4472cb4df6`
-- **Main security/CI:** PRs [#196](https://github.com/zianrm36-netizen/autoclip-infinity/pull/196), [#198](https://github.com/zianrm36-netizen/autoclip-infinity/pull/198), and [#200](https://github.com/zianrm36-netizen/autoclip-infinity/pull/200) merged. Post-merge Full Test Suite, Actionlint, HARP tests, and Workflow Quality/Security Audit all passed.
-- **Staging pipeline:** PRs [#193](https://github.com/zianrm36-netizen/autoclip-infinity/pull/193), [#194](https://github.com/zianrm36-netizen/autoclip-infinity/pull/194), [#197](https://github.com/zianrm36-netizen/autoclip-infinity/pull/197), and [#199](https://github.com/zianrm36-netizen/autoclip-infinity/pull/199) merged. Pipeline Tests, Bridge Tests, Workflow Quality/Security Audit, and Cloud Runner validation passed on the latest staging head.
+- **Main code baseline before PR #202 and this docs-only PR:** `c44f792529a7aab8759ca16a30c19b76287c5606`
+- **Staging head after PR #203:** `87e7d61a5518b24378e15b38955b2972392480b8`
+- **Main security/CI:** PRs [#196](https://github.com/zianrm36-netizen/autoclip-infinity/pull/196), [#198](https://github.com/zianrm36-netizen/autoclip-infinity/pull/198), and [#200](https://github.com/zianrm36-netizen/autoclip-infinity/pull/200), [#202](https://github.com/zianrm36-netizen/autoclip-infinity/pull/202) merged. PR #202 archived production and staging Cloudflare Worker/D1 deployment workflows. Post-merge Full Test Suite, Actionlint, HARP tests, and Workflow Quality/Security Audit all passed.
+- **Staging pipeline:** PRs [#193](https://github.com/zianrm36-netizen/autoclip-infinity/pull/193), [#194](https://github.com/zianrm36-netizen/autoclip-infinity/pull/194), [#197](https://github.com/zianrm36-netizen/autoclip-infinity/pull/197), and [#199](https://github.com/zianrm36-netizen/autoclip-infinity/pull/199), [#203](https://github.com/zianrm36-netizen/autoclip-infinity/pull/203) merged. PR #203 archived the staging Cloudflare Worker/D1 deployment workflow. Pipeline Tests, Bridge Tests, Workflow Quality/Security Audit, and Cloud Runner validation passed on the latest staging head.
 - **Relay smoke:** owner-only GitHub Issues Relay run [#52136541507](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136541507) succeeded. Staging full-pipeline run [#64](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136558193) was correctly **skipped** because both processing and Drive-upload consents were false.
 - **Latest real-source result:** full-pipeline run [#62](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52121446429) downloaded and transcribed a real source, rendered a vertical MP4, and passed technical media checks. Adaptive AI QC returned `review` after a `ValueError`; Editing Director was unavailable. The clip was not published and no Drive OUTPUT upload occurred. PR #194 adds bounded schema-repair retries and diagnostics, but this fix still needs a fresh real-source verification run.
 
@@ -19,7 +19,7 @@ Cloud-operated, free-first AI video clipping pipeline. GitHub Actions is the exe
 - **Storage:** dedicated Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT`.
 - **AI:** dynamic, free-first provider routing with bounded fallback and response validation. The real-video workflow can route dynamically across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider availability, health, and response validity are evaluated per run; no paid service may be activated without separate approval.
 - **Editorial:** AI-first discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg 720×1280 rendering, FFprobe/FFmpeg integrity checks, and post-render Adaptive QC.
-- **Mobile control:** Termux is optional mobile remote-control tooling. Codespaces is optional for development. Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path.
+- **Mobile control:** Termux is optional mobile remote-control tooling. Codespaces is optional for development. Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path; production and staging Worker/D1 deploy workflows are archived pending separate explicit approval.
 
 ## Safety and execution rules
 
