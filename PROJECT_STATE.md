@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-27  
 **Repository:** `zianrm36-netizen/autoclip-infinity`  
-**Main code baseline before PR #202 and this docs-only PR:** `c44f792529a7aab8759ca16a30c19b76287c5606`  
+**Main head after PR #202 (before this docs-only PR):** `4977e0ebd73ce08d904d168f9d18953268135e13`  
 **Staging head after PR #203:** `87e7d61a5518b24378e15b38955b2972392480b8`  
 **Status:** Engineering hardening and CI are green. Real-source QC and publication verification remain open; production readiness is not claimed.
 
@@ -22,8 +22,9 @@
 - **PR #196:** pinned unpinned Actions, removed shell-template injection, replaced secrets inheritance with explicit secret mapping, and changed scheduled Drive intake to read-only inventory.
 - **PR #198:** made the main-branch staging Bridge dispatch manual-only, with exact filename/job ID and separate `run_queue`, `confirm_processing`, and `confirm_drive_upload` approvals; exact Bridge task UUID is captured and claimed.
 - **PR #200:** archived legacy HARP v2 clip-engine, single-provider transcription, and old Drive-test workflows outside `.github/workflows`; Actionlint now checks every active workflow.
+- **PR #202:** archived production and main-branch staging Cloudflare Worker/D1 deploy workflows pending separate approval.
 
-Post-merge main checks on `c44f7925`: Full Test Suite, Actionlint, HARP Unit Tests, and Workflow Quality/Security Audit all SUCCESS.
+Post-merge main checks on `4977e0e`: Full Test Suite, Actionlint, HARP Unit Tests, Bridge Tests, and Workflow Quality/Security Audit all SUCCESS.
 
 ### Staging branch
 
@@ -31,6 +32,7 @@ Post-merge main checks on `c44f7925`: Full Test Suite, Actionlint, HARP Unit Tes
 - **PR #194:** AI QC and Editing Director now accept fenced/embedded JSON while retaining strict schemas, and each stage has one bounded schema-repair retry through the existing AI Router. Exhausted/malformed responses remain fail-closed; retry counts and diagnostics are recorded.
 - **PR #197:** scheduled intake helper is strictly read-only; actual intake processing requires `--confirm-processing` and one exact `--video-file`.
 - **PR #199:** staging queue claims require manual dispatch, `run_queue=true`, both separate consents, and an exact Bridge task UUID passed as `CLOUD_AGENT_TASK_ID`. FIFO queue claims are disabled.
+- **PR #203:** archived the staging Cloudflare Worker/D1 deployment workflow pending separate approval.
 
 Post-merge staging checks on `8848b865`: Pipeline Tests, Bridge Tests, Cloud Runner validation, Actionlint, and Workflow Quality/Security Audit all SUCCESS.
 
