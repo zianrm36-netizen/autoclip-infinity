@@ -195,7 +195,7 @@ class EditorialDiscoveryTests(unittest.TestCase):
         from scripts.pipeline.ai_editorial_intelligence import _rejection_context
         data = payload()["candidates"][0]
         data["start_seconds"] = 0.0
-        data["stages"]["hook"]["start_seconds"] = 2.5
+        data["stages"]["hook"]["start_seconds"] = 0.5
         context = _rejection_context(
             data, SEGMENTS, "candidate 0 does not start at a valid hook"
         )
