@@ -257,10 +257,12 @@ def run_pipeline(video: Path, output_dir: Path, job_id: str, language: str) -> d
     )
     report_path = output_dir / "pipeline_report.json"
     if report_path.is_file():
+        whisper_report_path = output_dir / "whisper_report.json"
+        whisper_report = json.loads(whisper_report_path.read_text(encoding="utf-8"))
         report["source_provenance"] = {
             "source_file": video.name,
             "source_sha256": sha256_file(video),
-            "language": language,
+            "language": whisper_report.get("language", language),
         }
         report_path.write_text(
             json.dumps(report, ensure_ascii=False, indent=2) + "\n",
