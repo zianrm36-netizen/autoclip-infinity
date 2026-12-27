@@ -146,6 +146,15 @@ class TestSubtitleHelpers(unittest.TestCase):
                 Path("video.mp4"), 0, 2, Path("out.mp4"), subtitle_path=path
             )
             self.assertIn("subtitles=filename=", cmd[cmd.index("-vf") + 1])
+    def test_long_overlay_headlines_wrap_within_portrait_safe_width(self):
+        text = R._wrap_overlay_text("Kamera mana hasil foto paling vintage?")
+        lines = text.splitlines()
+        self.assertGreater(len(lines), 1)
+        self.assertTrue(all(len(line) <= 24 for line in lines))
+        self.assertEqual(" ".join(lines), "Kamera mana hasil foto paling vintage?")
+        with self.assertRaisesRegex(ValueError, "wrap width"):
+            R._wrap_overlay_text("headline", max_chars=4)
+
     def test_overlay_filter_uses_validated_position_and_file_backed_text(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "overlay.txt"
