@@ -13,6 +13,16 @@ MAX_OVERLAY_CHARS = 90
 MAX_STAGE_OVERLAY_SECONDS = 2.5
 
 
+def _safe_error_message(exc: Exception) -> str:
+    """Keep actionable exception context while redacting common credential fields."""
+    message = re.sub(
+        r"(?i)(api[_ -]?key|authorization|bearer|token)(\\s*[:=]\\s*|\\s+)[^\\s,;]+",
+        r"\\1=[REDACTED]",
+        str(exc),
+    )
+    return message[:240]
+
+
 def _clean_text(value: Any, field: str) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{field} harus berupa teks")
@@ -169,9 +179,10 @@ def direct_candidates(
         ]
         bounded = [candidates[index] for index in selected_indices]
         specs_by_index = [_stage_specs(candidate) for candidate in bounded]
-    except (TypeError, ValueError, OverflowError):
+    except (TypeError, ValueError, OverflowError) as exc:
         return {
             "status": "unavailable", "directions": [],
+            "reason": f"candidate_validation:{type(exc).__name__}:{_safe_error_message(exc)}",
             "candidates": [dict(candidate) for candidate in candidates],
             "execution_authorized": False, "drive_write_authorized": False,
         }
@@ -247,9 +258,10 @@ def direct_candidates(
             "status": "success", "directions": normalized, "candidates": enriched,
             "execution_authorized": False, "drive_write_authorized": False,
         }
-    except Exception:
+    except Exception as exc:
         return {
             "status": "unavailable", "directions": [],
+            "reason": f"provider_or_parse_error:{type(exc).__name__}:{_safe_error_message(exc)}",
             "candidates": [dict(candidate) for candidate in candidates],
             "execution_authorized": False, "drive_write_authorized": False,
         }
