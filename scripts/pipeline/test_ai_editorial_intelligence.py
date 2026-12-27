@@ -144,6 +144,8 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertIn("close-up camera",prompt)
         self.assertIn("Payoff",prompt)
         self.assertIn("candidates kosong",prompt)
+        self.assertIn("pembuka yang hanya deskriptif",prompt)
+        self.assertIn("perbandingan",prompt)
 
     def test_discovery_calls_router_and_returns_advisory_only(self):
         router=FakeRouter()
