@@ -10,6 +10,7 @@ import json
 import math
 from fractions import Fraction
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any, Callable
@@ -20,6 +21,16 @@ MAX_REVIEW_CLIPS = 5
 VISION_FRAMES_PER_CLIP = 2
 MIN_PASS_SCORE = 7
 MAX_PROMPT_CHARS = 18_000
+
+
+def _safe_error_message(exc: Exception) -> str:
+    """Keep actionable exception context while redacting common credential fields."""
+    message = re.sub(
+        r"(?i)(api[_ -]?key|authorization|bearer|token)(\\s*[:=]\\s*|\\s+)[^\\s,;]+",
+        r"\\1=[REDACTED]",
+        str(exc),
+    )
+    return message[:240]
 
 
 def inspect_rendered_clip(
@@ -287,6 +298,7 @@ def assess_rendered_clips(
 
     inspected: list[dict[str, Any]] = []
     prompt_items: list[dict[str, Any]] = []
+    diagnostics: dict[str, str] | None = None
     for index, clip in enumerate(render_results):
         if not isinstance(clip, dict) or clip.get("ok") is not True:
             inspected.append({
@@ -376,6 +388,11 @@ def assess_rendered_clips(
         except Exception as exc:
             overall = "review"
             ai_reason = f"ai_quality_review_unavailable:{type(exc).__name__}"
+            diagnostics = {
+                "stage": "ai_review",
+                "error_type": type(exc).__name__,
+                "error_message": _safe_error_message(exc),
+            }
             for item in inspected:
                 if item["status"] != "rejected":
                     item["status"] = "review"
@@ -383,6 +400,7 @@ def assess_rendered_clips(
     return {
         "status": overall,
         "reason": ai_reason,
+        "diagnostics": diagnostics,
         "clips_reviewed": len(inspected),
         "clips_passed": sum(item["status"] == "passed" for item in inspected),
         "clips_review": sum(item["status"] == "review" for item in inspected),
