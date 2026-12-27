@@ -167,7 +167,9 @@ def _rejection_context(raw, segments, reason):
     }
     match = re.search(r"stage (hook|attention|reveal|payoff)", reason)
     if not match:
-        if "moment evidence" in reason:
+        if "does not start at a valid hook" in reason or "starts after its hook" in reason:
+            match_name = "hook"
+        elif "moment evidence" in reason:
             match_name = "moment"
         else:
             return context
@@ -296,8 +298,18 @@ def _parse_candidate(raw,index,segments,source_duration):
         stages[name]={"start":round(left,3),"end":round(right,3),"teks":" ".join(text.split()),
                       "skor":round(float(score),1),"sentence_boundary":boundary}
     hook,attention,reveal,payoff=(stages[x] for x in STAGES)
-    if abs(hook["start"]-start)>0.15 or hook["end"]-hook["start"]>MAX_HOOK_SECONDS+0.001:
-        raise ValueError(f"candidate {index} does not start at a valid hook")
+    # AI sometimes proposes a clip window with a short pre-hook lead-in. Keep
+    # the verbatim, timestamp-grounded hook and trim that lead-in instead of
+    # discarding an otherwise valid story. Never extend the clip before the
+    # model-selected window, because that would invent unreviewed context.
+    if hook["start"] < start - 0.05:
+        raise ValueError(f"candidate {index} starts after its hook; hook is outside the clip")
+    if hook["end"]-hook["start"]>MAX_HOOK_SECONDS+0.001:
+        raise ValueError(f"candidate {index} hook exceeds the 3-second limit")
+    start=hook["start"]
+    duration=end-start
+    if not MIN_CLIP_SECONDS<=duration<=MAX_CLIP_SECONDS:
+        raise ValueError(f"candidate {index} duration invalid after trimming pre-hook lead-in")
     if not (hook["end"]<=attention["start"]<=attention["end"]<=reveal["start"]<=reveal["end"]<=payoff["start"]<=payoff["end"]):
         raise ValueError(f"candidate {index} stage order invalid")
     if not 0.40<=(reveal["start"]-start)/duration<=0.75: raise ValueError(f"candidate {index} reveal outside 40-75 percent")
@@ -395,7 +407,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                 result["repair_attempted"]=attempt > 0
                 result["recovery_attempts"]=attempt + 1
                 if repair_notes:
-                    result["repair_feedback"]=repair_notes[-1200:]
+                    result["repair_feedback"]=repair_notes[-3000:]
                 try:
                     states=router.states
                     if states:
@@ -432,8 +444,10 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
             repair_notes=(
                 "\\n\\nREPAIR REQUIRED: " + feedback + " " + recovery_strategy
                 + " Buat ulang kandidat dari timestamp segmen transkrip yang tepat. "
-                "Hook harus dimulai persis pada start_seconds klip (selisih maksimal 0.15s), "
-                "setiap kutipan stage harus cocok verbatim dengan segmen yang overlap timestamp-nya, "
+                "Gunakan timestamp hook sebagai awal final klip. Jika window usulan memiliki lead-in sebelum hook, "
+                "potong lead-in dengan mengatur start_seconds sama persis dengan hook.start_seconds; jangan menggeser hook "
+                "atau mengarang konteks. Jika hook berada sebelum window usulan, kandidat tidak valid. "
+                "Setiap kutipan stage harus cocok verbatim dengan segmen yang overlap timestamp-nya, "
                 "stage berurutan, reveal 40-75%, attention tanpa gap lebih dari 2 detik, "
                 "payoff menyisakan 0.5 detik. Jangan mengubah standar atau mengarang bukti. "
                 "Kembalikan JSON saja."
