@@ -23,7 +23,7 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
         "Each item is a complete proposed clip; assess the whole mini-story, not only its first sentence.",
         "For story candidates, inspect Hook, Attention, Reveal, and Payoff together and verify that their sequence is coherent and transcript-grounded.",
         "The candidate category labels the opening stage, not the genre of the whole clip; do not reject a complete product-review story as a category mismatch merely because its opening is labeled HOOK.",
-        "For product reviews, a concise selection challenge or comparative question is a valid HOOK when the clip then provides product context, a grounded demonstration, and a spoken verdict; a bare product name alone is not a valid hook.",
+        "For product reviews, a concise selection challenge or comparative question is a valid HOOK when the clip then provides product context, a grounded demonstration, and a spoken verdict. A product-name opening may provide context when a concrete differentiator follows immediately and the same clip contains a grounded demonstration or verdict; a bare product name alone is not a valid hook.",
         "A feature -> demonstration -> verdict sequence is one cohesive product-review mini-story when every stage refers to the same named product, even if the visuals move from presenter to sample photos or include a brief relevant reaction.",
         "Do not call a single-product feature/demo/result sequence mixed categories merely because it contains specifications, sample images, and a spoken verdict; reject it only when stages switch to a different product or unrelated subject.",
         "Judge semantic meaning, not keyword overlap or generic narration.",
@@ -45,7 +45,7 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
         clip_type = c.get("tipe", c.get("type", "story"))
         reason = str(c.get("ai_discovery_reason", c.get("reason", "")))[:240]
         text = (c.get("evidence", "") or "")[:EVIDENCE_MAX_CHARS]
-        lines.append(f"[{i}] type={clip_type}; opening_category={cat} | full transcript evidence: {text}")
+        lines.append(f"[{i}] {cat} | type={clip_type} | full transcript evidence: {text}")
         if reason:
             lines.append(f"    editorial_reason: {reason}")
         stages = c.get("segmen") or c.get("stages")
