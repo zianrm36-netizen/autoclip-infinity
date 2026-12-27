@@ -15,3 +15,5 @@ Retry authorization: attempt 4 after adding transcript-grounded product-review r
 Retry authorization: attempt 5 after verifier schema normalization and one bounded provider-rotation retry; AI verification and QC remain mandatory.
 
 Retry authorization: attempt 6 after preserving transcript-grounded product-review recovery when the AI provider pool is exhausted; candidate remains subject to independent AI verification and rendered QC.
+
+Retry authorization: attempt 7 after retaining and repairing the AI-proposed Kodak Pix Pro P1 story with a verbatim sub-3-second product hook; independent AI verification and rendered QC remain mandatory.
