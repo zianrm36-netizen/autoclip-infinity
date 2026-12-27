@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from scripts.pipeline.ai_editorial_intelligence import (
-    build_prompt, discover_candidates, parse_response,
+    build_moment_prompt, build_prompt, discover_candidates, parse_response,
 )
 
 SEGMENTS = [
@@ -252,24 +252,44 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
-    def test_empty_editorial_result_gets_second_alternative_recovery_pass(self):
-        class EmptyTwiceThenValidRouter(FakeRouter):
+    def test_empty_editorial_result_gets_final_moment_only_recovery_pass(self):
+        moment = {"candidates": [{
+            "type": "moment",
+            "start_seconds": 5.0,
+            "end_seconds": 30.0,
+            "category": "HOOK",
+            "moment": {
+                "start_seconds": 5.0,
+                "end_seconds": 8.0,
+                "text": "Tapi hasil fotonya berbeda ketika digunakan.",
+                "score": 8,
+                "sentence_boundary": True,
+            },
+            "editorial_score": 8,
+            "reason": "kontras hasil foto yang jelas",
+        }]}
+
+        class EmptyTwiceThenMomentRouter(FakeRouter):
             def __init__(self):
                 super().__init__()
                 self.responses = [
                     SimpleNamespace(ok=True, content='{"candidates":[]}'),
                     SimpleNamespace(ok=True, content='{"candidates":[]}'),
-                    SimpleNamespace(ok=True, content=json.dumps(payload(), ensure_ascii=False)),
+                    SimpleNamespace(ok=True, content=json.dumps(moment, ensure_ascii=False)),
                 ]
             def route_call(self, messages):
                 self.calls.append(messages)
                 return self.responses.pop(0)
-        router = EmptyTwiceThenValidRouter()
+
+        router = EmptyTwiceThenMomentRouter()
         result = discover_candidates(SEGMENTS, [], {}, router, 35.0)
         self.assertEqual(len(router.calls), 3)
         self.assertEqual(len(result["candidates"]), 1)
+        self.assertEqual(result["candidates"][0]["tipe"], "moment")
         self.assertEqual(result["recovery_attempts"], 3)
-        self.assertIn("Putaran pemulihan terakhir", router.calls[2][0]["content"])
+        final_prompt = router.calls[2][0]["content"]
+        self.assertIn("Fokus HANYA pada type=moment", final_prompt)
+        self.assertIn("jangan keluarkan type=story", final_prompt)
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
