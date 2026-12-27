@@ -5,6 +5,12 @@ on:
   # out explicitly from cloud-agent-integration-staging.
   schedule:
     - cron: "17 * * * *"
+  # Run one bootstrap scan when this scheduler definition is first installed or updated.
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/auto-intake-staging.yml"
 
 permissions:
   contents: write
@@ -15,7 +21,7 @@ concurrency:
 
 jobs:
   process-one-input-video:
-    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'push')
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
