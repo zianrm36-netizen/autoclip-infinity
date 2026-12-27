@@ -13,3 +13,5 @@ Retry authorization: attempt 3 after retaining hook evidence through all AI reco
 Retry authorization: attempt 4 after adding transcript-grounded product-review recovery; candidate remains subject to AI verification and rendered QC.
 
 Retry authorization: attempt 5 after verifier schema normalization and one bounded provider-rotation retry; AI verification and QC remain mandatory.
+
+Retry authorization: attempt 6 after preserving transcript-grounded product-review recovery when the AI provider pool is exhausted; candidate remains subject to independent AI verification and rendered QC.
