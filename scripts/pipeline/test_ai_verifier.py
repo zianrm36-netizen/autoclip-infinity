@@ -110,6 +110,18 @@ class TestParseResponse(unittest.TestCase):
         parsed = V.parse_response(text)
         self.assertEqual(len(parsed), 1)
 
+    def test_json_payload_followed_by_second_json_object(self):
+        text = '{"results":[{"index":0,"verified":true,"confidence":8,"reason":"ok"}]}\\n{"usage":{"tokens":123}}'
+        parsed = V.parse_response(text)
+        self.assertEqual(parsed[0]["verified"], True)
+        self.assertEqual(parsed[0]["confidence"], 8)
+
+    def test_json_payload_with_trailing_structured_text(self):
+        text = '{"results":[{"index":0,"verified":false,"confidence":9,"reason":"not supported"}]}\\n{ "provider_note": "complete" }'
+        parsed = V.parse_response(text)
+        self.assertEqual(parsed[0]["verified"], False)
+        self.assertEqual(parsed[0]["reason"], "not supported")
+
     def test_empty_raises(self):
         with self.assertRaises(ValueError):
             V.parse_response("")

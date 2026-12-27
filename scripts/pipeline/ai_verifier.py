@@ -84,19 +84,31 @@ def parse_response(text: str) -> dict[int, dict[str, Any]]:
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
         cleaned = re.sub(r"\s*```$", "", cleaned)
-    start = cleaned.find("{")
-    end = cleaned.rfind("}")
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError("no JSON object found")
-    try:
-        data = json.loads(cleaned[start:end + 1])
-    except json.JSONDecodeError as exc:
-        raise ValueError(f"invalid JSON: {exc}") from exc
-    if not isinstance(data, dict):
-        raise ValueError("top-level JSON value must be an object")
-    items = data.get("results")
-    if not isinstance(items, list):
+    decoder = json.JSONDecoder()
+    last_error: json.JSONDecodeError | None = None
+    data: dict[str, Any] | None = None
+
+    # Models occasionally append a second JSON object or a short structured
+    # trailer after the requested payload. Decode balanced JSON objects one
+    # at a time and select the first object that satisfies our response shape,
+    # rather than greedily parsing from the first "{" to the last "}".
+    for match in re.finditer("{", cleaned):
+        try:
+            candidate, _end = decoder.raw_decode(cleaned[match.start():])
+        except json.JSONDecodeError as exc:
+            last_error = exc
+            continue
+        if isinstance(candidate, dict) and isinstance(candidate.get("results"), list):
+            data = candidate
+            break
+
+    if data is None:
+        if last_error is not None:
+            raise ValueError(f"invalid JSON: {last_error}") from last_error
+        if "{" not in cleaned:
+            raise ValueError("no JSON object found")
         raise ValueError("results field missing or not a list")
+    items = data["results"]
     parsed: dict[int, dict[str, Any]] = {}
     for position, item in enumerate(items):
         if not isinstance(item, dict):
