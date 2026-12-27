@@ -373,7 +373,14 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
     repair_notes=""
     for attempt in range(3):
         try:
-            response=router.route_call([{"role":"user","content":prompt + repair_notes}])
+            active_prompt = (
+                build_moment_prompt(
+                    segments, scenes, campaign_result, float(source_duration),
+                    max_candidates=max_candidates, shot_boundaries=shot_boundaries,
+                )
+                if attempt == 2 else prompt + repair_notes
+            )
+            response=router.route_call([{"role":"user","content":active_prompt}])
             if not getattr(response,"ok",False) or not isinstance(getattr(response,"content",None),str):
                 raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")
             result=parse_response(response.content,segments,float(source_duration),max_candidates)
