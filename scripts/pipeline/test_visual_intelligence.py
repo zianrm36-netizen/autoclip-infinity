@@ -46,7 +46,7 @@ class VisualIntelligenceTests(unittest.TestCase):
         valid = json.dumps({"scenes": [
             {"description": "Motor terlihat dari samping", "action": "Diam", "objects": ["motor"], "text_regions": []}
         ]})
-        result = _parse_model_json("Berikut hasil analisis:\\n```json\\n" + valid + "\\n```", [2.0])
+        result = _parse_model_json("Berikut hasil analisis:\n```json\n" + valid + "\n```", [2.0])
         self.assertEqual(result[0]["description"], "Motor terlihat dari samping")
 
     def test_attaches_only_nearby_frame_evidence(self):
