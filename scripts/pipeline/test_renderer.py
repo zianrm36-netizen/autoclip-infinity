@@ -224,6 +224,7 @@ class TestAdaptiveStageOverlays(unittest.TestCase):
             self.assertTrue(results[0]["ok"])
             self.assertEqual(captured["text"], "HASIL AKHIR")
             self.assertTrue(captured["exists_during_render"])
+            self.assertEqual(captured["events"][0]["stage"], "reveal")
             self.assertEqual(captured["events"][0]["start_seconds"], 2.0)
             self.assertEqual(captured["events"][0]["end_seconds"], 4.5)
             self.assertFalse(Path(captured["events"][0]["text_path"]).exists())

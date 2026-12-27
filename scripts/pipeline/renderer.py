@@ -357,7 +357,9 @@ def render_all(
                     text = event.get("on_screen_text")
                     event_placement = event.get("text_placement")
                     event_start, event_end = event.get("start_seconds"), event.get("end_seconds")
+                    event_stage = str(event.get("stage", "")).casefold()
                     if (not isinstance(text, str) or not text.strip()
+                            or event_stage not in {"hook", "attention", "reveal", "payoff", "moment", "clip"}
                             or event_placement not in {
                                 "top", "upper_third", "center", "lower_third", "bottom", "dynamic_safe_area"
                             }
@@ -381,6 +383,7 @@ def render_all(
                         text_path = Path(temp_text.name)
                     overlay_text_paths.append(text_path)
                     timed_events.append({
+                        "stage": event_stage,
                         "text_path": str(text_path),
                         "text_placement": event_placement,
                         "start_seconds": round(relative_start, 3),
