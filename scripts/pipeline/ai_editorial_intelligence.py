@@ -404,7 +404,7 @@ def _transcript_window_text(segments, start, end):
 def _grounded_product_demo_recovery(segments, source_duration):
     """Build a cohesive single-product feature -> demo -> verdict story from transcript evidence."""
     intro_pattern = re.compile(
-        r"\\bkamera\\s+(?:pertama|kedua|ketiga|keempat|terakhir|ke[- ]?\\d+|\\d+)\\b",
+        r"\bkamera\s+(?:pertama|kedua|ketiga|keempat|terakhir|ke[- ]?\d+|\d+)\b",
         flags=re.IGNORECASE,
     )
     feature_markers = (
@@ -412,11 +412,11 @@ def _grounded_product_demo_recovery(segments, source_duration):
         "traveling", "adventure", "wide angle", "baterai", "lensa", "zoom",
     )
     demo_pattern = re.compile(
-        r"\\b(?:coba|lihat|hasil)\\b.*\\b(?:foto|gambar)\\b",
+        r"\b(?:coba|lihat|hasil)\b.*\b(?:foto|gambar)\b",
         flags=re.IGNORECASE,
     )
     verdict_pattern = re.compile(
-        r"\\b(?:juara|bagus|lebih bagus|lebih baik|suka|keren|vintage|terbaik)\\b",
+        r"\b(?:juara|bagus|lebih bagus|lebih baik|suka|keren|vintage|terbaik)\b",
         flags=re.IGNORECASE,
     )
 
@@ -429,7 +429,7 @@ def _grounded_product_demo_recovery(segments, source_duration):
             index for index in range(intro_index + 1, min(len(segments), intro_index + 3))
             if isinstance(segments[index], dict)
             and isinstance(segments[index].get("text"), str)
-            and re.search(r"\\b(?:kodak|canon|sony|nikon|fujifilm|fujifilm|gopro|instax)\\b",
+            and re.search(r"\b(?:kodak|canon|sony|nikon|fujifilm|gopro|instax)\b",
                           segments[index]["text"], flags=re.IGNORECASE)
             and _number(segments[index].get("start"))
             and _number(segments[index].get("end"))
