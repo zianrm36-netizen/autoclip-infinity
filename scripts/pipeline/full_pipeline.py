@@ -292,7 +292,7 @@ def run_pipeline(
             "execution_authorized": False, "drive_write_authorized": False,
         }
 
-    campaign_result = _cached_stage("campaign_intelligence", "campaign-v1", _analyze_campaign)
+    campaign_result = _cached_stage("campaign_intelligence", "campaign-v2-grounded-fallback", _analyze_campaign)
     campaign_path = output_dir / "campaign_strategy.json"
     campaign_path.write_text(json.dumps(campaign_result, indent=2, ensure_ascii=False), encoding="utf-8")
     report["files"]["campaign_strategy"] = str(campaign_path)
