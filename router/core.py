@@ -39,7 +39,7 @@ def classify_response(resp: AdapterResponse) -> str:
     if resp.ok:
         return "OK"
     status = resp.http_status
-    if status is None:
+    if status is None or resp.reason == "empty_response":
         return "RETRY_BACKOFF"
     if status == 429:
         if resp.retry_after_s is not None and resp.retry_after_s <= MAX_RETRY_AFTER_S:
@@ -47,6 +47,8 @@ def classify_response(resp: AdapterResponse) -> str:
         return "SWITCH_NOW"
     if status in (401, 402, 403):
         return "DISABLE_PROVIDER"
+    if status in (502, 503, 504):
+        return "RETRY_BACKOFF"
     if status == 404 or 500 <= status < 600:
         return "SWITCH_NOW"
     if 400 <= status < 500:
