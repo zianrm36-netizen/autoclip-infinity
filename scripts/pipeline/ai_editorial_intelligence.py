@@ -412,7 +412,7 @@ def _grounded_product_demo_recovery(segments, source_duration):
         "traveling", "adventure", "wide angle", "baterai", "lensa", "zoom",
     )
     demo_pattern = re.compile(
-        r"\b(?:coba|lihat|hasil)\b.*\b(?:foto|gambar)\b",
+        r"\b(?:coba|lihat|hasil)\b.*\b(?:foto|gambar)",
         flags=re.IGNORECASE,
     )
     verdict_pattern = re.compile(
