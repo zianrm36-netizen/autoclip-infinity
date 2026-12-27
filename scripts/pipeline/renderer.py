@@ -379,7 +379,7 @@ def render_all(
         embedded_captions = _candidate_has_embedded_captions(c)
         suppress_overlays = not has_visual_context or embedded_captions
         try:
-            if subtitle_segments:
+            if subtitle_segments and not embedded_captions:
                 with tempfile.NamedTemporaryFile(
                     mode="w", suffix=".srt", prefix=f".{idx:02d}_",
                     dir=output_dir, encoding="utf-8", delete=False,
@@ -462,6 +462,7 @@ def render_all(
             "rule_score": c.get("rule_score", 0),
             "evidence": c.get("evidence", ""),
             "overlays_suppressed": suppress_overlays,
+            "subtitles_suppressed": embedded_captions,
             "overlay_suppression_reason": (
                 "source_caption_text_detected" if embedded_captions
                 else "visual_context_unavailable" if not has_visual_context
