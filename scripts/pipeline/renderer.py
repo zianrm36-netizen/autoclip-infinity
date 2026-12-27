@@ -89,7 +89,7 @@ def _wrap_overlay_text(text: str, max_chars: int = 24) -> str:
     if isinstance(max_chars, bool) or not isinstance(max_chars, int) or max_chars < 8:
         raise ValueError("overlay wrap width must be an integer >= 8")
     normalized = " ".join(text.split())[:90]
-    return "\\n".join(textwrap.wrap(
+    return "\n".join(textwrap.wrap(
         normalized,
         width=max_chars,
         break_long_words=True,
