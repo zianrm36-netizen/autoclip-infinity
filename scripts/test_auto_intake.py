@@ -100,7 +100,8 @@ class IntakeLedgerTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertIn("INTAKE_SCAN_ELIGIBLE=true", output.getvalue())
         self.assertEqual(state["files"], {})
-        self.assertIsNotNone(state["updated_at"])
+        self.assertIsNone(state["updated_at"])
+        self.assertFalse(path.exists())
 
     def test_listing_skips_unsafe_unsupported_and_duplicate_names(self):
         entries = [
