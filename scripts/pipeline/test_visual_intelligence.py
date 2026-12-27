@@ -95,6 +95,38 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertEqual(len(image_parts), 2)
         self.assertTrue(image_parts[0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 
+    def test_zai_rate_limit_falls_back_to_gemini(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"20.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        zai_response = Mock()
+        zai_response.status_code = 429
+        gemini_response = Mock()
+        gemini_response.status_code = 200
+        gemini_response.json.return_value = {"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"scenes": [
+                {"description": "Kamera terlihat", "action": "dipegang", "objects": ["kamera"], "text_regions": []}
+            ]})
+        }]}}]}
+        post = Mock(side_effect=[zai_response, gemini_response])
+        with patch.dict("os.environ", {
+            "ZAI_API_KEY": "zai-secret",
+            "GEMINI_API_KEY": "gemini-secret",
+            "GEMINI_VISION_MODEL": "gemini-2.5-flash",
+        }, clear=True):
+            result = analyze_video("video.mp4", runner=runner, post=post)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(result["primary_provider"], "zai")
+        self.assertEqual(result["fallback_reason"], "zai_rate_limit")
+        self.assertEqual(result["frames_analyzed"], 1)
+        self.assertEqual(post.call_count, 2)
+        self.assertNotIn("zai-secret", json.dumps(result))
+        self.assertNotIn("gemini-secret", json.dumps(result))
+
     def test_live_request_uses_bounded_frames_and_redacts_api_key(self):
         def runner(args, **kwargs):
             if args[0] == "ffprobe":
