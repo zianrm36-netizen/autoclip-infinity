@@ -109,7 +109,7 @@ class TestBuildStoryReport(unittest.TestCase):
         cands = [{"category": "HOOK", "rule_score": 35}]
         seqs = [{"stages": {}, "completed_stages": [], "sequence_complete": False}]
         report = FP.build_story_report(segs, cands, seqs, "test.srt")
-        self.assertEqual(report["analyzer_version"], "AI_EDITORIAL_1.5")
+        self.assertEqual(report["analyzer_version"], "AI_EDITORIAL_1.6")
         self.assertEqual(report["editorial_policy"]["status"], "ai_decided_with_deterministic_safety_validation")
         self.assertEqual(report["editorial_policy"]["accepted"], 1)
         self.assertEqual(report["source"], "test.srt")
