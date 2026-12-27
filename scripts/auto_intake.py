@@ -98,11 +98,14 @@ def list_input_files() -> list[dict[str, Any]]:
             continue
         hashes = entry.get("Hashes") if isinstance(entry.get("Hashes"), dict) else {}
         remote_hash = str(hashes.get("md5") or hashes.get("sha1") or "")
+        drive_id = str(entry.get("ID") or "")
+        if not drive_id and not remote_hash:
+            continue
         files.append({
             "name": name,
             "size_bytes": size,
             "modified_at": entry.get("ModTime") if isinstance(entry.get("ModTime"), str) else "",
-            "drive_id": str(entry.get("ID") or ""),
+            "drive_id": drive_id,
             "remote_hash": remote_hash,
         })
 
@@ -160,7 +163,10 @@ def completed_duplicate(
         same_identity = (
             record.get("drive_id") == item["drive_id"]
             if item["drive_id"]
-            else record.get("name") == item["name"]
+            else (
+                bool(item.get("remote_hash"))
+                and record.get("remote_hash") == item.get("remote_hash")
+            )
         )
         if same_identity:
             return record
