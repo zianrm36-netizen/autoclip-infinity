@@ -1,5 +1,19 @@
 {
   "schema_version": 1,
-  "updated_at": null,
-  "files": {}
+  "updated_at": "2026-12-27T06:34:23.595453+00:00",
+  "files": {
+    "4cf5e215fa39a342e081102b0e5903fbf6d0fd55b0fac153b9175f5230e72f7c": {
+      "name": "tikmate.app_7713142697971797268.mp4",
+      "size_bytes": 14459004,
+      "modified_at": "2026-12-23T19:34:18.123Z",
+      "drive_id": "1IZpItAXO_-3_tg1SWJWYgbl6ukfhWhX2",
+      "remote_hash": "293ec4700e054a0ce4fa133e57f7f998",
+      "attempt_count": 1,
+      "status": "failed",
+      "job_id": "AUTO-4cf5e215fa39a342",
+      "started_at": "2026-12-27T06:34:04.008938+00:00",
+      "last_error": "ValueError: 'auto' is not a valid language code (accepted language codes: af, am, ar, as, az, ba, be, bg, bn, bo, br, bs, ca, cs, cy, da, de, el, en, es, et, eu, fa, fi, fo, fr, gl, gu, ha, haw, he, hi, hr, ht, hu, hy, id, is, it, ja, jw, ka, kk, km, kn, ko, la, lb, ln, lo, lt, lv, mg, mi, mk, ml, mn, mr, ms, mt, my, ne, nl, nn, no, oc, pa, pl, ps, pt, ro, ru, sa, sd, si, sk, sl, sn, so, sq, sr, su, sv, sw, ta, te, tg, th, tk, tl, tr, tt, uk, ur, uz, vi, yi, yo, zh, yue)",
+      "failed_at": "2026-12-27T06:34:23.595348+00:00"
+    }
+  }
 }
