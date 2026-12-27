@@ -1,4 +1,15 @@
-## Current staging integration — AI Editorial Engine + Z.AI (verified 2026-12-27)
+## Current staging integration — Clipyyy-inspired editorial and resumable stages (verified 2026-12-27)
+
+- **Latest staging head:** `9c078d3f09bc29ca0ca2842b0556f93dc40aee83` (PR #173 squash merge). The change is on `cloud-agent-integration-staging`; `main` was not changed.
+- **Selective Clipyyy integration:** added an integrity-checked stage cache for shot detection, visual analysis, campaign intelligence, editorial discovery, AI verification, and editing direction. Cache entries are bound to job ID, source SHA-256, transcript SHA-256, analyzer version, router mode, and pipeline options; mismatches, symlinks, and tampered payloads are rejected.
+- **Retry behavior:** GitHub Actions cache persists stage checkpoints between workflow attempts. Failed/unavailable AI stages are not cached, so transient provider failures remain retryable. Rendering and QC still run as final execution gates rather than trusting cached MP4 results.
+- **Editorial improvement:** each candidate must be understandable without the source video, contain enough context, and complete its payoff. Dangling references are explicitly discouraged.
+- **Post-merge CI:** AUTOCLIP Pipeline Tests [run #52076028995](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076028995), AUTOCLIP Bridge Tests [run #52076029026](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076029026), Workflow Quality/Security Audit [run #52076029041](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076029041), and Cloud Runner validation [run #52076028997](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52076028997) all completed SUCCESS on the merge commit.
+- **Cloud Runner safety:** the push-triggered validation run skipped queue claim, rclone installation, Drive configuration, and processing. No task was claimed and no Drive OUTPUT write occurred.
+- **Not transplanted:** Clipyyy UI, SQLite/local worker, OpenRouter dependency, Pexels B-roll fetching, and talking-head face tracking. Word-by-word animated captions remain deferred because AUTOCLIP's current full-pipeline input is sentence-level SRT; inventing word timings would produce inaccurate subtitles.
+- **Real-source status:** this integration is CI-verified, but a real source video has not yet completed a fresh end-to-end MP4 render and QC. Synthetic tests are not proof of a real-video success. Drive publication remains separately gated and unauthorized.
+
+## Previous baseline — AI Editorial Engine + Z.AI (verified 2026-12-27)
 
 - **Latest runtime-code checkpoint:** `1061b529a940e26ad8faec708d6cc85cd4c947d2` (PR #151 squash merge). PR #152 subsequently updated documentation only; no runtime code changed after this checkpoint. Post-merge Pipeline Tests [run #52017409005](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52017409005) completed SUCCESS on this runtime-code checkpoint.
 - **AI Editorial Engine:** PR #138 is merged. AI-first editorial discovery replaces the standalone lexical HARP candidate generator. Visual Intelligence and Campaign Intelligence precede discovery; HARP Hook/Attention/Reveal/Payoff standards are embedded as AI editorial policy. AI Verifier, Editing Director, FFmpeg Renderer, and Adaptive QC remain in the pipeline.
