@@ -24,6 +24,7 @@
 - **PR #200:** archived legacy HARP v2 clip-engine, single-provider transcription, and old Drive-test workflows outside `.github/workflows`; Actionlint now checks every active workflow.
 - **PR #202:** archived production and main-branch staging Cloudflare Worker/D1 deploy workflows pending separate approval.
 - **PR #201:** refreshed the main README and current project-state documentation.
+- **PR #206:** finalized the cross-branch readiness and deployment-archive status.
 
 Post-merge main checks on `4977e0e`: Full Test Suite, Actionlint, HARP Unit Tests, Bridge Tests, and Workflow Quality/Security Audit all SUCCESS.
 
