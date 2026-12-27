@@ -7,6 +7,7 @@ import os
 import re
 import tempfile
 import json
+import textwrap
 from pathlib import Path
 from typing import Any
 
@@ -79,6 +80,21 @@ def _escape_filter_path(path: Path) -> str:
                  .replace(",", "\\,")
                  .replace("[", "\\[")
                  .replace("]", "\\]"))
+
+
+def _wrap_overlay_text(text: str, max_chars: int = 24) -> str:
+    """Wrap short AI overlay headlines so drawtext never clips beyond the portrait frame."""
+    if not isinstance(text, str) or not text.strip():
+        return ""
+    if isinstance(max_chars, bool) or not isinstance(max_chars, int) or max_chars < 8:
+        raise ValueError("overlay wrap width must be an integer >= 8")
+    normalized = " ".join(text.split())[:90]
+    return "\n".join(textwrap.wrap(
+        normalized,
+        width=max_chars,
+        break_long_words=True,
+        break_on_hyphens=False,
+    ))
 
 
 def build_video_filter(
@@ -372,7 +388,7 @@ def render_all(
                     if relative_end <= relative_start:
                         continue
                     safe_text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
-                    safe_text = " ".join(safe_text.split())[:90]
+                    safe_text = _wrap_overlay_text(safe_text)
                     if not safe_text:
                         continue
                     with tempfile.NamedTemporaryFile(
