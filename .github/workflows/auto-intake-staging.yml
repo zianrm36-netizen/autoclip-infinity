@@ -54,6 +54,18 @@ jobs:
           curl -fsS https://rclone.org/install.sh | sudo bash
           rclone version
 
+      - name: Configure dedicated AUTOCLIP Drive root
+        env:
+          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python staging-src/scripts/configure_rclone_from_secrets.py
+          python staging-src/scripts/verify_drive_root.py
+          rclone listremotes | grep -Fx 'gdrive:'
+
       - name: Scan INPUT before installing heavy media dependencies
         id: scan
         shell: bash
@@ -85,18 +97,6 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -r staging-src/requirements-cloud.txt scenedetect-headless==0.7.4
           python -c "import av, faster_whisper, scenedetect, requests; print('Cloud pipeline dependencies ready')"
-
-      - name: Configure dedicated AUTOCLIP Drive root
-        env:
-          RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
-          RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
-          RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          python staging-src/scripts/configure_rclone_from_secrets.py
-          python staging-src/scripts/verify_drive_root.py
-          rclone listremotes | grep -Fx 'gdrive:'
 
       - name: Process at most one eligible INPUT video
         if: steps.scan.outputs.eligible == 'true'
