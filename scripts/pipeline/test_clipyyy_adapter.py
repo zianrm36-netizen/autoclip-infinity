@@ -28,6 +28,22 @@ class ClipyyyAdapterContractTests(unittest.TestCase):
         self.assertEqual(mapped[0]["rule_score"], 8.4)
         self.assertEqual(mapped[0]["subtitle_style"], "bold")
 
+    def test_maps_native_autoclip_segmen_schema(self):
+        item = candidate()
+        item["segmen"] = {
+            name: {
+                "start": stage["start_seconds"],
+                "end": stage["end_seconds"],
+                "teks": stage["text"],
+                "skor": stage["score"],
+                "sentence_boundary": stage["sentence_boundary"],
+            }
+            for name, stage in item.pop("stages").items()
+        }
+        mapped = map_harp_candidates([item], 60)
+        self.assertEqual(mapped[0]["stages"]["hook"]["text"], "Pernyataan mengejutkan")
+        self.assertEqual(mapped[0]["rule_score"], 8.4)
+
     def test_rejects_missing_harp_stage(self):
         item = candidate()
         del item["stages"]["payoff"]
