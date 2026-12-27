@@ -407,7 +407,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                 result["repair_attempted"]=attempt > 0
                 result["recovery_attempts"]=attempt + 1
                 if repair_notes:
-                    result["repair_feedback"]=repair_notes[-1200:]
+                    result["repair_feedback"]=repair_notes[-3000:]
                 try:
                     states=router.states
                     if states:
