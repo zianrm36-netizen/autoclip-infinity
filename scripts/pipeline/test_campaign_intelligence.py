@@ -48,6 +48,12 @@ class CampaignIntelligenceTests(unittest.TestCase):
             with self.subTest(field=field, value=value), self.assertRaises(ValueError):
                 parse_campaign_strategy(json.dumps(invalid))
 
+    def test_blank_strategy_copy_uses_safe_neutral_defaults(self):
+        invalid = dict(VALID, audience_promise="", cta_strategy=None)
+        result = parse_campaign_strategy(json.dumps(invalid, ensure_ascii=False))
+        self.assertEqual(result["audience_promise"], "Membantu penonton memahami isi video.")
+        self.assertEqual(result["cta_strategy"], "Tutup tanpa CTA promosi.")
+
     def test_rejects_ungrounded_evidence(self):
         with self.assertRaisesRegex(ValueError, "tidak ditemukan"):
             parse_campaign_strategy(
