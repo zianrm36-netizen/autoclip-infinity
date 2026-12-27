@@ -333,6 +333,31 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
+    def test_final_recovery_keeps_overlong_hook_evidence_after_empty_retry(self):
+        invalid = payload()
+        invalid["candidates"][0]["stages"]["hook"]["end_seconds"] = 4.0
+
+        class InvalidThenEmptyThenValidRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.responses = [
+                    SimpleNamespace(ok=True, content=json.dumps(invalid, ensure_ascii=False)),
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                    SimpleNamespace(ok=True, content=json.dumps(payload(), ensure_ascii=False)),
+                ]
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+
+        router = InvalidThenEmptyThenValidRouter()
+        result = discover_candidates(SEGMENTS, [], {}, router, 35.0)
+        self.assertEqual(len(router.calls), 3)
+        self.assertEqual(len(result["candidates"]), 1)
+        final_prompt = router.calls[2][0]["content"]
+        self.assertIn("HOOK REPAIR WAJIB", final_prompt)
+        self.assertIn("Kali ini kita bandingkan lima kamera Kodak.", final_prompt)
+        self.assertIn("FINAL EDITORIAL RECOVERY", final_prompt)
+
     def test_empty_editorial_result_gets_final_story_focused_recovery_pass(self):
         class EmptyTwiceThenStoryRouter(FakeRouter):
             def __init__(self):
