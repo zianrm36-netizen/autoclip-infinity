@@ -480,6 +480,76 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
+    def test_overlong_product_review_hook_is_repaired_from_verbatim_model_name_segment(self):
+        segments = [
+            {"start": 0.0, "end": 2.0, "text": "Sekarang kamera kedua ya"},
+            {"start": 2.0, "end": 4.0, "text": "Kodak Pix Pro P1"},
+            {"start": 4.0, "end": 7.0, "text": "Ini dia udah waterproof, shockproof, layarnya bisa di-flip temen-temen"},
+            {"start": 7.0, "end": 16.0, "text": "Cocok buat traveling sama adventure, cocok sih ya buat traveling ya Coba kita hasil fotonya"},
+            {"start": 16.0, "end": 26.0, "text": "Wih, dia sih kena di ombak ya Kena di Jepang"},
+            {"start": 26.0, "end": 30.0, "text": "Tapi kalau foto alam sih, dia juara sih ya Foto alam juara"},
+            {"start": 30.0, "end": 31.0, "text": "Selesai"},
+        ]
+        raw = {
+            "type": "story",
+            "start_seconds": 0.0,
+            "end_seconds": 31.0,
+            "category": "HOOK",
+            "stages": {
+                "hook": {
+                    "start_seconds": 0.0, "end_seconds": 4.0,
+                    "text": "Sekarang kamera kedua ya Kodak Pix Pro P1",
+                    "score": 8.0, "sentence_boundary": True,
+                },
+                "attention": {
+                    "start_seconds": 4.0, "end_seconds": 16.0,
+                    "text": "Ini dia udah waterproof, shockproof, layarnya bisa di-flip temen-temen Cocok buat traveling sama adventure, cocok sih ya buat traveling ya Coba kita hasil fotonya",
+                    "score": 8.0, "sentence_boundary": True,
+                },
+                "reveal": {
+                    "start_seconds": 16.0, "end_seconds": 26.0,
+                    "text": "Wih, dia sih kena di ombak ya Kena di Jepang",
+                    "score": 8.0, "sentence_boundary": True,
+                },
+                "payoff": {
+                    "start_seconds": 26.0, "end_seconds": 30.0,
+                    "text": "Tapi kalau foto alam sih, dia juara sih ya Foto alam juara",
+                    "score": 8.0, "sentence_boundary": True,
+                },
+            },
+            "editorial_score": 8.0,
+            "loop_connected": False,
+            "reason": "Fitur kamera diikuti contoh hasil foto dan penilaian foto alam.",
+        }
+
+        class OverlongThenEmptyRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.responses = [
+                    SimpleNamespace(ok=True, content=json.dumps({"candidates": [raw]}, ensure_ascii=False)),
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                ]
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+
+        result = discover_candidates(
+            segments, [], {"strategy": {"campaign_type": "product_review"}},
+            OverlongThenEmptyRouter(), 31.0,
+        )
+        self.assertEqual(len(result["candidates"]), 1)
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["start_seconds"], 2.0)
+        self.assertEqual(candidate["segmen"]["hook"]["teks"], "Kodak Pix Pro P1")
+        self.assertLessEqual(candidate["segmen"]["hook"]["end"] - candidate["segmen"]["hook"]["start"], 3.0)
+        self.assertIn("foto alam", candidate["segmen"]["payoff"]["teks"])
+        self.assertFalse(result["ai_verified"])
+        self.assertTrue(result["fallback_used"])
+        self.assertIn("overlong_ai_hook_repaired", result["fallback_reason"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+
     def test_provider_failure_fails_closed(self):
         result=discover_candidates(SEGMENTS,[],{},FakeRouter(ok=False),35.0)
         self.assertEqual(result["status"],"unavailable")
