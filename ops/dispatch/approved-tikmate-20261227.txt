@@ -7,3 +7,5 @@ Drive OUTPUT upload: separately approved
 Scope: staging branch only; never modify or delete the INPUT source.
 
 Retry authorization: existing owner approval for the same exact source and output destination; attempt 2 after editorial hook recovery and cache invalidation.
+
+Retry authorization: attempt 3 after retaining hook evidence through all AI recovery passes and invalidating stale editorial cache.
