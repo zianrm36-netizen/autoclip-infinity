@@ -35,7 +35,7 @@ Post-merge main checks on `4977e0e`: Full Test Suite, Actionlint, HARP Unit Test
 - **PR #203:** archived the staging Cloudflare Worker/D1 deployment workflow pending separate approval.
 - **PR #204:** updated the Cloud Runner contract test to assert that the staging deployment workflow is archived and not active.
 
-Post-merge staging checks on `46d8a332` are pending final verification after PR #204; the PR's Pipeline Tests and Bridge Tests passed.
+Post-merge staging checks on `46d8a332`: Pipeline Tests, Bridge Tests, and Cloud Runner validation all SUCCESS. Actionlint and Workflow Quality/Security Audit passed on PR #203; PR #204 only updated the regression test.
 
 ## Dispatch and safety verification
 
