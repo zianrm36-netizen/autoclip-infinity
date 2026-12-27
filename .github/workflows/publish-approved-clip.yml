@@ -142,7 +142,6 @@ jobs:
       - name: Refuse overwrite and check destination capacity
         run: |
           set -euo pipefail
-          DEST="gdrive:OUTPUT/$EXPECTED_CLIP"
           if rclone lsf "gdrive:OUTPUT" --files-only | grep -Fx -- "$EXPECTED_CLIP" >/dev/null; then
             echo "A file with this exact name already exists in OUTPUT; refusing to overwrite."
             exit 1
