@@ -17,6 +17,7 @@ from scripts.harp_v3.srt_parser import parse_srt  # noqa: E402
 from ai_editorial_intelligence import discover_candidates  # noqa: E402
 from ai_verifier import verify_candidates  # noqa: E402
 from renderer import render_all  # noqa: E402
+from clipyyy_adapter import map_harp_candidates  # noqa: E402
 from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
 from editing_director import direct_candidates  # noqa: E402
 from campaign_intelligence import analyze_campaign  # noqa: E402
@@ -431,17 +432,21 @@ def run_pipeline(
     report["editing_directions_status"] = director_result["status"]
     report["stage_timings_seconds"]["editing_direction"] = round(time.perf_counter() - director_started, 3)
 
-    # 8. Render
+    # 8. Render through the Clipyyy-compatible adapter. HARP evidence remains
+    # AUTOCLIP-owned and is revalidated at the engine boundary before FFmpeg.
     render_started = time.perf_counter()
     clips_dir = output_dir / "clips"
     try:
+        renderer_candidates = map_harp_candidates(candidates_for_render, source_duration)
         render_results = render_all(
             video_path,
-            candidates_for_render,
+            renderer_candidates,
             clips_dir,
             max_clips=max_clips,
             subtitle_segments=segments,
         )
+        report["render_engine"] = "clipyyy-compatible-adapter";
+        report["render_engine_harp_gate"] = "passed";
     except Exception as exc:
         report["stage_timings_seconds"]["rendering"] = round(time.perf_counter() - render_started, 3)
         report["status"] = "failed"
