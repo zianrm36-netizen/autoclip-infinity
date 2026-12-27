@@ -327,6 +327,26 @@ def _safe_category(value: Any) -> str:
     return (safe[:40] or "MISC")
 
 
+def _candidate_has_embedded_captions(candidate: dict[str, Any]) -> bool:
+    """Detect long source-burned captions from temporally local visual evidence."""
+    scenes = candidate.get("visual_context")
+    if not isinstance(scenes, list):
+        return False
+    for scene in scenes:
+        if not isinstance(scene, dict):
+            continue
+        regions = scene.get("text_regions")
+        if not isinstance(regions, list):
+            continue
+        for region in regions:
+            if not isinstance(region, str):
+                continue
+            normalized = " ".join(region.split())
+            if len(normalized) >= 24 and len(normalized.split()) >= 4:
+                return True
+    return False
+
+
 def render_all(
     video_path: Path,
     candidates: list[dict[str, Any]],
@@ -355,6 +375,9 @@ def render_all(
         if subtitle_style not in SUBTITLE_STYLES:
             subtitle_style = "default"
         timed_events: list[dict[str, Any]] = []
+        has_visual_context = isinstance(c.get("visual_context"), list) and bool(c.get("visual_context"))
+        embedded_captions = _candidate_has_embedded_captions(c)
+        suppress_overlays = not has_visual_context or embedded_captions
         try:
             if subtitle_segments:
                 with tempfile.NamedTemporaryFile(
@@ -365,7 +388,7 @@ def render_all(
                 if not write_clip_srt(subtitle_segments, start, end, subtitle_path):
                     subtitle_path.unlink(missing_ok=True)
                     subtitle_path = None
-            events = c.get("overlay_events", [])
+            events = [] if suppress_overlays else c.get("overlay_events", [])
             if isinstance(events, list) and events:
                 for event_index, event in enumerate(events):
                     if not isinstance(event, dict):
@@ -405,7 +428,7 @@ def render_all(
                         "start_seconds": round(relative_start, 3),
                         "end_seconds": round(relative_end, 3),
                     })
-            elif isinstance(overlay_text, str) and overlay_text.strip():
+            elif not suppress_overlays and isinstance(overlay_text, str) and overlay_text.strip():
                 safe_text = re.sub(r"[\x00-\x1f\x7f]", " ", overlay_text)
                 safe_text = " ".join(safe_text.split())[:90]
                 if safe_text and placement in {
@@ -438,6 +461,12 @@ def render_all(
             "output_path": str(out_path),
             "rule_score": c.get("rule_score", 0),
             "evidence": c.get("evidence", ""),
+            "overlays_suppressed": suppress_overlays,
+            "overlay_suppression_reason": (
+                "source_caption_text_detected" if embedded_captions
+                else "visual_context_unavailable" if not has_visual_context
+                else None
+            ),
             "ok": ok,
             "error": err,
         })

@@ -214,6 +214,7 @@ class TestAdaptiveStageOverlays(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             output = Path(td) / "clips"
             candidate = mk_cand("HOOK", 10.0, 20.0)
+            candidate["visual_context"] = [{"timestamp_seconds": 15.0, "text_regions": []}]
             candidate["overlay_events"] = [{
                 "stage": "reveal", "start_seconds": 12.0, "end_seconds": 14.5,
                 "on_screen_text": "HASIL AKHIR", "text_placement": "upper_third",
@@ -494,6 +495,66 @@ class TestRenderAll(unittest.TestCase):
         self.assertEqual(R._safe_category("../../"), "MISC")
         self.assertEqual(R._safe_category("A" * 100), "A" * 40)
         self.assertEqual(R._safe_category("HOOK / PAYOFF"), "HOOK_PAYOFF")
+
+    def test_existing_burned_in_captions_suppress_ai_overlays_but_keep_subtitles(self):
+        with tempfile.TemporaryDirectory() as td:
+            candidate = mk_cand("HOOK", 10.0, 20.0)
+            candidate["visual_context"] = [{
+                "timestamp_seconds": 15.0,
+                "text_regions": [
+                    "10 orang yang ada di belakang akan menentukan kamera Kodak mana yang paling vintage"
+                ],
+            }]
+            candidate["overlay_events"] = [{
+                "stage": "hook",
+                "start_seconds": 10.0,
+                "end_seconds": 12.5,
+                "on_screen_text": "Kamera Kodak Paling Vintage?",
+                "text_placement": "top",
+            }]
+            captured = {}
+
+            def fake_render(*args):
+                captured["subtitle_path"] = args[5]
+                captured["overlay_text_path"] = args[6]
+                captured["overlay_events"] = args[8]
+                return True, ""
+
+            with patch.object(R, "render_clip", side_effect=fake_render):
+                results = R.render_all(
+                    Path("source.mp4"), [candidate], Path(td),
+                    subtitle_segments=[{"start": 10.0, "end": 12.0, "text": "kamera Kodak"}],
+                )
+
+            self.assertTrue(results[0]["ok"])
+            self.assertTrue(results[0]["overlays_suppressed"])
+            self.assertEqual(results[0]["overlay_suppression_reason"], "source_caption_text_detected")
+            self.assertIsNone(captured["overlay_text_path"])
+            self.assertEqual(captured["overlay_events"], [])
+            self.assertIsNotNone(captured["subtitle_path"])
+
+    def test_missing_visual_context_suppresses_ai_overlay_placement(self):
+        with tempfile.TemporaryDirectory() as td:
+            candidate = mk_cand("HOOK", 10.0, 20.0)
+            candidate["overlay_events"] = [{
+                "stage": "hook",
+                "start_seconds": 10.0,
+                "end_seconds": 12.5,
+                "on_screen_text": "Kamera Kodak Paling Vintage?",
+                "text_placement": "top",
+            }]
+            captured = {}
+
+            def fake_render(*args):
+                captured["overlay_events"] = args[8]
+                return True, ""
+
+            with patch.object(R, "render_clip", side_effect=fake_render):
+                results = R.render_all(Path("source.mp4"), [candidate], Path(td))
+
+            self.assertTrue(results[0]["overlays_suppressed"])
+            self.assertEqual(results[0]["overlay_suppression_reason"], "visual_context_unavailable")
+            self.assertEqual(captured["overlay_events"], [])
 
     def test_single_success(self):
         with tempfile.TemporaryDirectory() as td:
