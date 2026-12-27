@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   dispatch-staging-pipeline:
-    if: github.event_name == 'issues' && github.event.action == 'opened'
+    if: github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.login == 'zianrm36-netizen' && github.event.issue.user.login == 'zianrm36-netizen' && github.event.issue.title == '[AUTOCLIP RELAY] Dispatch staging pipeline'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
