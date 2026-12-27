@@ -92,7 +92,7 @@ def parse_response(text: str) -> dict[int, dict[str, Any]]:
     # trailer after the requested payload. Decode balanced JSON objects one
     # at a time and select the first object that satisfies our response shape,
     # rather than greedily parsing from the first "{" to the last "}".
-    for match in re.finditer(r"\\{", cleaned):
+    for match in re.finditer("{", cleaned):
         try:
             candidate, _end = decoder.raw_decode(cleaned[match.start():])
         except json.JSONDecodeError as exc:
