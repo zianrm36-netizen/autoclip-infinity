@@ -191,6 +191,39 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertEqual(candidate["end_seconds"], 35.0)
         self.assertAlmostEqual(candidate["duration_seconds"], 34.5)
 
+    def test_overlong_hook_rejection_includes_nearby_verbatim_context(self):
+        data = payload()["candidates"][0]
+        data["stages"]["hook"]["end_seconds"] = 4.0
+        result = parse_response(json.dumps({"candidates": [data]}, ensure_ascii=False), SEGMENTS, 35.0)
+        rejected = result["rejected_candidates"][0]
+        self.assertIn("hook exceeds the 3-second limit", rejected["reason"])
+        self.assertEqual(rejected["rejected_stage"]["name"], "hook")
+        self.assertTrue(rejected["rejected_stage"]["nearby_transcript"])
+        self.assertIn("Kali ini kita bandingkan lima kamera Kodak.", rejected["rejected_stage"]["nearby_transcript"][0]["text"])
+
+    def test_overlong_hook_repair_prompt_requests_short_verbatim_hook(self):
+        invalid = payload()
+        invalid["candidates"][0]["stages"]["hook"]["end_seconds"] = 4.0
+
+        class InvalidHookThenValidRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.responses = [
+                    SimpleNamespace(ok=True, content=json.dumps(invalid, ensure_ascii=False)),
+                    SimpleNamespace(ok=True, content=json.dumps(payload(), ensure_ascii=False)),
+                ]
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+
+        router = InvalidHookThenValidRouter()
+        result = discover_candidates(SEGMENTS, [], {}, router, 35.0)
+        self.assertEqual(len(result["candidates"]), 1)
+        repair_prompt = router.calls[1][0]["content"]
+        self.assertIn("HOOK REPAIR WAJIB", repair_prompt)
+        self.assertIn("berdurasi 1-3 detik", repair_prompt)
+        self.assertIn("Kali ini kita bandingkan lima kamera Kodak.", repair_prompt)
+
     def test_rejected_hook_timestamp_is_included_in_repair_context(self):
         from scripts.pipeline.ai_editorial_intelligence import _rejection_context
         data = payload()["candidates"][0]
