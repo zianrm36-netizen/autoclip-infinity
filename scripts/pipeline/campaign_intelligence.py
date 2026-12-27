@@ -139,7 +139,20 @@ def analyze_campaign(
     if not transcript and not visual and not candidate_context:
         return {"status": "unavailable", "reason": "no_evidence", "strategy": None,
                 "execution_authorized": False, "drive_write_authorized": False}
+    # Permit a verbatim quote to span adjacent Whisper segments while
+    # still grounding it in text that actually exists in the source. Build
+    # contiguous pairs from the full transcript, not from the sparse prompt
+    # sample, so gaps between sampled segments are never stitched together.
     allowed_evidence = list(transcript)
+    full_segment_texts = [
+        " ".join(item.get("text", "").split())
+        for item in segments
+        if isinstance(item, dict) and isinstance(item.get("text"), str) and item.get("text", "").strip()
+    ]
+    allowed_evidence.extend(
+        f"{left} {right}"
+        for left, right in zip(full_segment_texts, full_segment_texts[1:])
+    )
     for scene in visual:
         allowed_evidence.extend([scene.get("description", ""), scene.get("action", "")])
         allowed_evidence.extend(scene.get("objects", []))
