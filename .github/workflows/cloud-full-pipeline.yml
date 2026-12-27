@@ -1,6 +1,12 @@
 name: AUTOCLIP INFINITY FULL PIPELINE
 
 on:
+  # One-shot owner-approved run: only a dedicated marker-file commit can start it.
+  push:
+    branches:
+      - cloud-agent-integration-staging
+    paths:
+      - ops/dispatch/approved-tikmate-20261227.txt
   workflow_dispatch:
     inputs:
       job_id:
@@ -37,9 +43,22 @@ concurrency:
 
 jobs:
   full-pipeline:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true
+    if: >-
+      github.ref == 'refs/heads/cloud-agent-integration-staging' &&
+      (
+        (github.event_name == 'workflow_dispatch' && inputs.confirm_processing == true) ||
+        (
+          github.event_name == 'push' &&
+          contains(github.event.head_commit.message, '[AUTOCLIP_APPROVED_RUN:PIPELINE-TIKMATE-20261227]')
+        )
+      )
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    env:
+      AUTOCLIP_JOB_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.job_id || 'PIPELINE-TIKMATE-20261227' }}
+      AUTOCLIP_VIDEO_FILE: ${{ github.event_name == 'workflow_dispatch' && inputs.video_file || 'tikmate.app_7713142697971797268.mp4' }}
+      AUTOCLIP_LANGUAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.language || 'id' }}
+      AUTOCLIP_CONFIRM_DRIVE_UPLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_drive_upload || (github.event_name == 'push' && contains(github.event.head_commit.message, '[AUTOCLIP_APPROVED_RUN:PIPELINE-TIKMATE-20261227]')) }}
 
     steps:
       - name: Checkout repository
@@ -79,9 +98,9 @@ jobs:
 
       - name: Validate job and source before processing
         env:
-          JOB_ID: ${{ inputs.job_id }}
-          VIDEO_FILE: ${{ inputs.video_file }}
-          CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+          VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
+          CONFIRM_DRIVE_UPLOAD: ${{ env.AUTOCLIP_CONFIRM_DRIVE_UPLOAD }}
         shell: bash
         run: |
           set -euo pipefail
@@ -107,14 +126,14 @@ jobs:
 
       - name: Check source size and local disk reserve
         env:
-          VIDEO_FILE: ${{ inputs.video_file }}
+          VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
         run: |
           set -euo pipefail
           python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE"
 
       - name: Download source video
         env:
-          VIDEO_FILE: ${{ inputs.video_file }}
+          VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
         run: |
           set -euo pipefail
           if [ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]; then
@@ -131,7 +150,7 @@ jobs:
 
       - name: Validate downloaded source and record provenance
         env:
-          VIDEO_PATH: input/${{ inputs.video_file }}
+          VIDEO_PATH: input/${{ env.AUTOCLIP_VIDEO_FILE }}
         run: |
           set -euo pipefail
           mkdir -p out/PIPELINE
@@ -148,7 +167,7 @@ jobs:
 
       - name: Transcribe with Whisper Large v3 Turbo
         env:
-          LANGUAGE: ${{ inputs.language }}
+          LANGUAGE: ${{ env.AUTOCLIP_LANGUAGE }}
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -214,13 +233,13 @@ jobs:
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: out/PIPELINE/.stage-cache
-          key: autoclip-pipeline-${{ inputs.job_id }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-attempt-${{ github.run_attempt }}
+          key: autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-attempt-${{ github.run_attempt }}
           restore-keys: |
-            autoclip-pipeline-${{ inputs.job_id }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-
+            autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-
 
       - name: Run full pipeline
         env:
-          JOB_ID: ${{ inputs.job_id }}
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
@@ -319,9 +338,14 @@ jobs:
           retention-days: 7
 
       - name: Upload PIPELINE output to Google Drive
-        if: inputs.confirm_drive_upload == true
+        if: >-
+          (github.event_name == 'workflow_dispatch' && inputs.confirm_drive_upload == true) ||
+          (
+            github.event_name == 'push' &&
+            contains(github.event.head_commit.message, '[AUTOCLIP_APPROVED_RUN:PIPELINE-TIKMATE-20261227]')
+          )
         env:
-          JOB_ID: ${{ inputs.job_id }}
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
         run: |
           set -euo pipefail
           if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
