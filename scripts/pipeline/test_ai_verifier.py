@@ -62,6 +62,26 @@ class TestBuildPrompt(unittest.TestCase):
         self.assertIn("same named product", prompt)
         self.assertIn("generic wide shot", prompt)
 
+    def test_product_review_challenge_is_valid_hook_not_category_mismatch(self):
+        candidate = mk_cand(
+            "HOOK",
+            "kamera Kodak Fix Pro mana yang hasil fotonya paling vintage "
+            "fitur 16MP optical zoom contoh foto tone yellowish",
+        )
+        candidate["tipe"] = "ai_editorial"
+        candidate["ai_discovery_reason"] = "Tantangan memilih kamera berdasarkan hasil foto vintage."
+        candidate["segmen"] = {
+            "hook": {"start": 8.66, "end": 11.06, "teks": "kamera Kodak Fix Pro mana yang hasil fotonya paling vintage"},
+            "attention": {"start": 11.06, "end": 36.16, "teks": "fitur dan contoh hasil foto"},
+            "reveal": {"start": 36.16, "end": 53.18, "teks": "perbandingan hasil foto"},
+            "payoff": {"start": 53.18, "end": 55.98, "teks": "Tonenya juga ngedukung sih, agak kuning-kuning yellowish"},
+        }
+        prompt = V.build_prompt([candidate])
+        self.assertIn("opening stage, not the genre of the whole clip", prompt)
+        self.assertIn("concise selection challenge or comparative question is a valid HOOK", prompt)
+        self.assertIn("[0] HOOK | type=ai_editorial", prompt)
+        self.assertIn("Tantangan memilih kamera", prompt)
+
     def test_prompt_separates_confidence_from_validity(self):
         prompt = V.build_prompt([mk_cand("ATTENTION", "kita lihat hasil fotonya")])
         self.assertIn("confidence score means you are confident in your judgment", prompt)
