@@ -13,10 +13,14 @@ MIN_CLIP_SECONDS=25.0
 MAX_CLIP_SECONDS=60.0
 MAX_HOOK_SECONDS=3.0
 MAX_ATTENTION_GAP_SECONDS=2.0
+EVIDENCE_TIMESTAMP_TOLERANCE_SECONDS=0.75
 PAYOFF_BREATH_SECONDS=0.5
 
 def _norm(value: str) -> str:
-    return re.sub(r"\s+"," ",value.casefold()).strip()
+    # Punctuation differences do not change the spoken words, but word order
+    # and spelling remain exact so transcript grounding is never fuzzy.
+    without_punctuation = re.sub(r"[^\w\s]", " ", value.casefold())
+    return re.sub(r"\s+", " ", without_punctuation).strip()
 
 def _number(value: Any) -> bool:
     return isinstance(value,(int,float)) and not isinstance(value,bool) and math.isfinite(float(value))
@@ -79,10 +83,14 @@ def build_prompt(segments,scenes,campaign_result,source_duration,max_candidates=
 
 def _grounded(text,segments,start,end):
     needle=_norm(text)
+    # Whisper segment boundaries and model-selected stage boundaries are not
+    # identical. Include only a narrow margin around the requested interval;
+    # this tolerates boundary jitter without allowing evidence from elsewhere.
+    margin=EVIDENCE_TIMESTAMP_TOLERANCE_SECONDS
     window=_norm(" ".join(
         str(x.get("text","")) for x in segments
         if isinstance(x,dict) and _number(x.get("start")) and _number(x.get("end"))
-        and float(x["end"])>start and float(x["start"])<end
+        and float(x["end"])>start-margin and float(x["start"])<end+margin
     ))
     return len(needle)>=4 and needle in window
 

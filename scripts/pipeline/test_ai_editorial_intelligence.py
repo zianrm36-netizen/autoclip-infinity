@@ -87,6 +87,31 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["candidates"],[])
         self.assertEqual(result["candidates_before"],0)
 
+    def test_grounding_tolerates_small_timestamp_boundary_jitter(self):
+        segments = [
+            {"start": 1.0, "end": 2.0, "text": "Pembuka yang memancing rasa penasaran"},
+            {"start": 2.0, "end": 3.0, "text": "lalu hasilnya ternyata berbeda."},
+        ]
+        from scripts.pipeline.ai_editorial_intelligence import _grounded
+        self.assertTrue(_grounded(
+            "Pembuka yang memancing rasa penasaran, lalu hasilnya ternyata berbeda",
+            segments, 1.25, 2.75,
+        ))
+
+    def test_grounding_ignores_punctuation_but_not_word_changes(self):
+        from scripts.pipeline.ai_editorial_intelligence import _grounded
+        segments = [{"start": 1.0, "end": 4.0, "text": "Hasilnya, ternyata berbeda!"}]
+        self.assertTrue(_grounded("Hasilnya ternyata berbeda", segments, 1.0, 4.0))
+        self.assertFalse(_grounded("Hasilnya ternyata paling berbeda", segments, 1.0, 4.0))
+
+    def test_grounding_does_not_accept_evidence_outside_timestamp_window(self):
+        from scripts.pipeline.ai_editorial_intelligence import _grounded
+        segments = [
+            {"start": 1.0, "end": 2.0, "text": "Kamera terlihat dari depan"},
+            {"start": 8.0, "end": 9.0, "text": "Hasil fotonya sangat tajam"},
+        ]
+        self.assertFalse(_grounded("Hasil fotonya sangat tajam", segments, 1.0, 2.0))
+
     def test_rejects_unverifiable_transcript_evidence(self):
         data=payload()
         data["candidates"][0]["stages"]["hook"]["text"]="Kamera ini harganya paling murah."
