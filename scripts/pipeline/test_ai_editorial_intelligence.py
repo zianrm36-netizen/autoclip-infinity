@@ -210,6 +210,27 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
+    def test_empty_editorial_result_gets_second_alternative_recovery_pass(self):
+        class EmptyTwiceThenValidRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.responses = [
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                    SimpleNamespace(ok=True, content=json.dumps(payload(), ensure_ascii=False)),
+                ]
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+        router = EmptyTwiceThenValidRouter()
+        result = discover_candidates(SEGMENTS, [], {}, router, 35.0)
+        self.assertEqual(len(router.calls), 3)
+        self.assertEqual(len(result["candidates"]), 1)
+        self.assertEqual(result["recovery_attempts"], 3)
+        self.assertIn("Putaran pemulihan terakhir", router.calls[2][0]["content"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+
     def test_provider_failure_fails_closed(self):
         result=discover_candidates(SEGMENTS,[],{},FakeRouter(ok=False),35.0)
         self.assertEqual(result["status"],"unavailable")

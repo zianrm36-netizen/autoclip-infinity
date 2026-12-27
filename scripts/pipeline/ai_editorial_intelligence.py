@@ -254,14 +254,15 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
     last_error=None
     result=None
     repair_notes=""
-    for attempt in range(2):
+    for attempt in range(3):
         try:
             response=router.route_call([{"role":"user","content":prompt + repair_notes}])
             if not getattr(response,"ok",False) or not isinstance(getattr(response,"content",None),str):
                 raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")
             result=parse_response(response.content,segments,float(source_duration),max_candidates)
-            if result["candidates"] or attempt == 1:
+            if result["candidates"] or attempt == 2:
                 result["repair_attempted"]=attempt > 0
+                result["recovery_attempts"]=attempt + 1
                 if repair_notes:
                     result["repair_feedback"]=repair_notes[-1200:]
                 try:
@@ -278,11 +279,22 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                 feedback = (
                     "output sebelumnya mengembalikan candidates kosong tanpa alasan penolakan. "
                     "Evaluasi ulang seluruh transkrip dan visual; cari cerita atau momen utuh yang benar-benar memenuhi standar. "
-                    "Jika tidak ada kandidat yang memenuhi semua syarat, tetap kembalikan list kosong."
+                    "Jangan hanya memilih pembuka video atau ringkasan produk."
+                )
+            if attempt == 0:
+                recovery_strategy = (
+                    "Putaran pemulihan 1: cari beberapa alur cerita berbeda, utamakan konflik, tantangan, perubahan, "
+                    "perbandingan, proses menuju hasil, dan payoff yang jelas. Evaluasi bagian awal, tengah, dan akhir."
+                )
+            else:
+                recovery_strategy = (
+                    "Putaran pemulihan terakhir: lakukan pencarian editorial alternatif berbasis momen utuh "
+                    "(reaksi, kejutan, hasil, atau keputusan) dan story yang paling kuat. Periksa ulang timestamp "
+                    "asli serta kutipan transkrip; jangan mengarang atau menurunkan standar."
                 )
             repair_notes=(
-                "\\\\n\\\\nREPAIR REQUIRED: " + feedback
-                + ". Buat ulang kandidat dari timestamp segmen transkrip yang tepat. "
+                "\\n\\nREPAIR REQUIRED: " + feedback + " " + recovery_strategy
+                + " Buat ulang kandidat dari timestamp segmen transkrip yang tepat. "
                 "Hook harus dimulai persis pada start_seconds klip (selisih maksimal 0.15s), "
                 "setiap kutipan stage harus cocok verbatim dengan segmen yang overlap timestamp-nya, "
                 "stage berurutan, reveal 40-75%, attention tanpa gap lebih dari 2 detik, "
@@ -291,10 +303,13 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
             )
         except Exception as exc:
             last_error=f"{type(exc).__name__}:{str(exc)[:180]}"
-            if attempt == 0:
+            if attempt < 2:
                 repair_notes=(
                     "\\n\\nREPAIR REQUIRED: output sebelumnya gagal diparse/validasi: "
-                    + last_error + ". Kembalikan JSON valid sesuai schema dan semua aturan."
+                    + last_error + ". " +
+                    ("Perbaiki format JSON dan schema tanpa mengubah standar." if attempt == 0 else
+                     "Lakukan satu pencarian editorial alternatif dengan bukti transkrip yang benar-benar cocok.") +
+                    " Kembalikan JSON valid saja."
                 )
     if result is not None:
         result["repair_attempted"]=True

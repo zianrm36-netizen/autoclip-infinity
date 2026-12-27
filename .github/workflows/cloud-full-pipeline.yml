@@ -283,18 +283,21 @@ jobs:
               "rejected": report["counts"].get("quality_rejected", 0),
           })
 
-          successful_states = {
-              "completed",
-              "completed_partial",
-              "completed_no_candidates",
-              "completed_no_verified_candidates",
-              "completed_qc_review",
-              "quality_rejected",
-          }
+          successful_states = {"completed"}
           if report.get("status") not in successful_states:
               raise SystemExit(
-                  f"Pipeline did not reach a successful terminal state: {report.get('status')!r}; refusing Drive upload."
+                  f"No production-ready clip set: pipeline status={report.get('status')!r}; "
+                  "inspect pipeline_report.json and quality_control.json. Refusing Drive upload."
               )
+          passed = int(report.get("counts", {}).get("quality_passed", 0))
+          rendered = list((output_dir / "clips").rglob("*.mp4")) if (output_dir / "clips").is_dir() else []
+          if passed < 1 or not rendered:
+              raise SystemExit(
+                  f"Pipeline reported completion without a QC-passed MP4 (passed={passed}, mp4_files={len(rendered)}); "
+                  "refusing to label this run successful or upload it."
+              )
+          print(f"PRODUCTION_READY_MP4_COUNT={len(rendered)}")
+          print(f"QC_PASSED_COUNT={passed}")
           PY
 
       - name: Save cloud artifacts before optional Drive upload
