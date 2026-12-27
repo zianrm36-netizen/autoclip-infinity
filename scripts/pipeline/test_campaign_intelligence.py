@@ -89,6 +89,19 @@ class CampaignIntelligenceTests(unittest.TestCase):
         self.assertIn("restoration_transformation", prompt)
         self.assertIn("motor sedang dicat", prompt)
 
+    def test_evidence_can_span_adjacent_transcript_segments(self):
+        router = Router()
+        class JoinedEvidenceResponse:
+            ok = True
+            content = json.dumps(dict(VALID, evidence=["potongan pertama dilanjutkan potongan kedua"]), ensure_ascii=False)
+        router = Router(JoinedEvidenceResponse())
+        result = analyze_campaign(
+            [{"text": "potongan pertama"}, {"text": "dilanjutkan potongan kedua"}],
+            [], [], router,
+        )
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["strategy"]["evidence"], ["potongan pertama dilanjutkan potongan kedua"])
+
     def test_transcript_sampling_covers_full_source(self):
         router = Router()
         segments = [{"text": f"segmen-{index}"} for index in range(80)]

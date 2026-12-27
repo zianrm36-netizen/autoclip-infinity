@@ -127,6 +127,37 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertNotIn("zai-secret", json.dumps(result))
         self.assertNotIn("gemini-secret", json.dumps(result))
 
+    def test_zai_timeout_falls_back_to_gemini(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"20.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        gemini_response = Mock()
+        gemini_response.status_code = 200
+        gemini_response.json.return_value = {"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"scenes": [
+                {"description": "Kamera sedang diuji", "action": "dipegang", "objects": ["kamera"], "text_regions": []}
+            ]})
+        }]}}]}
+        def post(url, **kwargs):
+            if "api.z.ai" in url:
+                raise __import__("requests").Timeout("read timed out")
+            return gemini_response
+
+        with patch.dict("os.environ", {
+            "ZAI_API_KEY": "zai-secret",
+            "GEMINI_API_KEY": "gemini-secret",
+            "GEMINI_VISION_MODEL": "gemini-2.5-flash",
+        }, clear=True):
+            result = analyze_video("video.mp4", runner=runner, post=post)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(result["primary_provider"], "zai")
+        self.assertEqual(result["fallback_reason"], "zai_timeout")
+        self.assertEqual(result["frames_analyzed"], 1)
+
     def test_live_request_uses_bounded_frames_and_redacts_api_key(self):
         def runner(args, **kwargs):
             if args[0] == "ffprobe":
