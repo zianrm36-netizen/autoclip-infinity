@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import io
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from contextlib import redirect_stdout
 
 from scripts import auto_intake
 
@@ -64,6 +66,19 @@ class IntakeLedgerTests(unittest.TestCase):
         selected, selected_key = auto_intake.choose_candidate([item], state, 2)
         self.assertEqual(selected, item)
         self.assertEqual(selected_key, key)
+
+    def test_scan_only_reports_eligibility_without_claiming_attempt(self):
+        item = {"drive_id": "scan-1", "name": "scan.mp4", "size_bytes": 100, "modified_at": "t"}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "processed.json"
+            output = io.StringIO()
+            with patch.object(auto_intake, "list_input_files", return_value=[item]), redirect_stdout(output):
+                result = auto_intake.scan_only(path, 2)
+            state = auto_intake.read_state(path)
+        self.assertEqual(result, 0)
+        self.assertIn("INTAKE_SCAN_ELIGIBLE=true", output.getvalue())
+        self.assertEqual(state["files"], {})
+        self.assertIsNotNone(state["updated_at"])
 
     def test_listing_skips_unsafe_unsupported_and_duplicate_names(self):
         entries = [
