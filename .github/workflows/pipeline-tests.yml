@@ -117,6 +117,9 @@ jobs:
       - name: Test cloud runner and rendered-output QC
         run: python -m unittest scripts.test_cloud_runner -v
 
+      - name: Test automatic Drive INPUT intake and idempotency ledger
+        run: python -m unittest scripts.test_auto_intake -v
+
       - name: Test Cloud Runner Supervisor failure simulation
         run: python -m unittest scripts.test_supervisor_cloud_runner_simulation -v
 
