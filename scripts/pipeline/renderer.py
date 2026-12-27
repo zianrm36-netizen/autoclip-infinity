@@ -375,6 +375,9 @@ def render_all(
         if subtitle_style not in SUBTITLE_STYLES:
             subtitle_style = "default"
         timed_events: list[dict[str, Any]] = []
+        has_visual_context = isinstance(c.get("visual_context"), list) and bool(c.get("visual_context"))
+        embedded_captions = _candidate_has_embedded_captions(c)
+        suppress_overlays = not has_visual_context or embedded_captions
         try:
             if subtitle_segments:
                 with tempfile.NamedTemporaryFile(
@@ -385,9 +388,6 @@ def render_all(
                 if not write_clip_srt(subtitle_segments, start, end, subtitle_path):
                     subtitle_path.unlink(missing_ok=True)
                     subtitle_path = None
-            has_visual_context = isinstance(c.get("visual_context"), list) and bool(c.get("visual_context"))
-            embedded_captions = _candidate_has_embedded_captions(c)
-            suppress_overlays = not has_visual_context or embedded_captions
             events = [] if suppress_overlays else c.get("overlay_events", [])
             if isinstance(events, list) and events:
                 for event_index, event in enumerate(events):
