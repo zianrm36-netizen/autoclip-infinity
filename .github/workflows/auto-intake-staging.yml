@@ -116,7 +116,7 @@ jobs:
           python staging-src/scripts/auto_intake.py \
             --state-file intake-state/.autoclip-intake/processed.json \
             --work-dir auto-intake-work \
-            --language id \
+            --language auto \
             --max-attempts 2
 
       - name: Publish MP4 and diagnostics as a GitHub Actions artifact
