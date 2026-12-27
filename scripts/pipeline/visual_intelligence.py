@@ -176,6 +176,23 @@ def analyze_video(
             )
             if response.status_code != 200:
                 reason = "rate_limit" if response.status_code == 429 else f"http_{response.status_code}"
+                # Z.AI free vision quota can be exhausted independently of text
+                # inference. On rate limiting only, retry the same bounded frames
+                # through the configured Gemini free-tier key instead of silently
+                # losing all visual evidence. Explicit api_key selects Gemini and
+                # prevents recursive Z.AI selection.
+                if response.status_code == 429 and key:
+                    fallback = analyze_video(
+                        video_path,
+                        api_key=key,
+                        model=model or os.environ.get("GEMINI_VISION_MODEL", DEFAULT_MODEL),
+                        max_frames=max_frames,
+                        runner=runner,
+                        post=post,
+                    )
+                    fallback["primary_provider"] = "zai"
+                    fallback["fallback_reason"] = "zai_rate_limit"
+                    return fallback
                 return {"status": "unavailable", "provider": "zai", "model": ZAI_VISION_MODEL, "reason": reason, "scenes": []}
             body = response.json()
             text = body["choices"][0]["message"]["content"]
