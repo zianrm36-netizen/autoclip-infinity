@@ -243,7 +243,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
             if not getattr(response,"ok",False) or not isinstance(getattr(response,"content",None),str):
                 raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")
             result=parse_response(response.content,segments,float(source_duration),max_candidates)
-            if result["candidates"] or not result["rejected_candidates"] or attempt == 1:
+            if result["candidates"] or attempt == 1:
                 result["repair_attempted"]=attempt > 0
                 if repair_notes:
                     result["repair_feedback"]=repair_notes[-1200:]
@@ -255,9 +255,16 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                 except Exception: pass
                 return result
             reasons=[item.get("reason","invalid candidate") for item in result["rejected_candidates"][:5]]
+            if reasons:
+                feedback = "kandidat sebelumnya ditolak validator: " + json.dumps(reasons,ensure_ascii=False)
+            else:
+                feedback = (
+                    "output sebelumnya mengembalikan candidates kosong tanpa alasan penolakan. "
+                    "Evaluasi ulang seluruh transkrip dan visual; cari cerita atau momen utuh yang benar-benar memenuhi standar. "
+                    "Jika tidak ada kandidat yang memenuhi semua syarat, tetap kembalikan list kosong."
+                )
             repair_notes=(
-                "\\n\\nREPAIR REQUIRED: kandidat sebelumnya ditolak validator: "
-                + json.dumps(reasons,ensure_ascii=False)
+                "\\\\n\\\\nREPAIR REQUIRED: " + feedback
                 + ". Buat ulang kandidat dari timestamp segmen transkrip yang tepat. "
                 "Hook harus dimulai persis pada start_seconds klip (selisih maksimal 0.15s), "
                 "setiap kutipan stage harus cocok verbatim dengan segmen yang overlap timestamp-nya, "

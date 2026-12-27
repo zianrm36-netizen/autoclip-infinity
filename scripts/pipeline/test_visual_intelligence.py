@@ -42,6 +42,13 @@ class VisualIntelligenceTests(unittest.TestCase):
         with self.assertRaises(VisualAnalysisError):
             _parse_model_json('{"scenes":[]}', [2.0])
 
+    def test_model_response_accepts_fenced_json_and_surrounding_text(self):
+        valid = json.dumps({"scenes": [
+            {"description": "Motor terlihat dari samping", "action": "Diam", "objects": ["motor"], "text_regions": []}
+        ]})
+        result = _parse_model_json("Berikut hasil analisis:\n```json\n" + valid + "\n```", [2.0])
+        self.assertEqual(result[0]["description"], "Motor terlihat dari samping")
+
     def test_attaches_only_nearby_frame_evidence(self):
         candidates = [{"start_seconds": 10, "end_seconds": 20}]
         scenes = [
