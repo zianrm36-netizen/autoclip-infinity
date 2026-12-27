@@ -233,6 +233,10 @@ def run_pipeline(
     report["ai_editorial_status"] = discovery_result.get("status", "unavailable")
     report["ai_editorial_provider_used"] = discovery_result.get("ai_provider_used")
     report["ai_editorial_fallback_reason"] = discovery_result.get("fallback_reason")
+    report["ai_editorial_recovery_attempts"] = discovery_result.get("recovery_attempts")
+    report["ai_editorial_repair_attempted"] = discovery_result.get("repair_attempted", False)
+    if discovery_result.get("repair_feedback"):
+        report["ai_editorial_repair_feedback"] = discovery_result["repair_feedback"][-1200:]
     report["ai_verified"] = discovery_result.get("ai_verified") is True
     report["legacy_harp_checkpoint_ignored"] = any(value is not None for value in (checkpoint_dir, checkpoint_restore_dir, checkpoint_identity))
     report["stage_timings_seconds"]["ai_editorial_discovery"] = round(
