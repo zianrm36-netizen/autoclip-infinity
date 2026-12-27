@@ -66,7 +66,7 @@ def write_state(path: Path, state: dict[str, Any]) -> None:
 
 
 def list_input_files() -> list[dict[str, Any]]:
-    result = run(["rclone", "lsjson", "gdrive:INPUT", "--files-only"], timeout=180)
+    result = run(["rclone", "lsjson", "gdrive:INPUT", "--files-only", "--hash"], timeout=180)
     try:
         entries = json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -96,11 +96,14 @@ def list_input_files() -> list[dict[str, Any]]:
             or PurePosixPath(name).suffix.lower() not in SUPPORTED_EXTENSIONS
         ):
             continue
+        hashes = entry.get("Hashes") if isinstance(entry.get("Hashes"), dict) else {}
+        remote_hash = str(hashes.get("md5") or hashes.get("sha1") or "")
         files.append({
             "name": name,
             "size_bytes": size,
             "modified_at": entry.get("ModTime") if isinstance(entry.get("ModTime"), str) else "",
             "drive_id": str(entry.get("ID") or ""),
+            "remote_hash": remote_hash,
         })
 
     # Duplicate names in Drive's root cannot be addressed unambiguously by rclone
@@ -119,6 +122,7 @@ def source_key(item: dict[str, Any]) -> str:
         "name": item["name"],
         "size_bytes": item["size_bytes"],
         "modified_at": item["modified_at"],
+        "remote_hash": item.get("remote_hash", ""),
     }
     encoded = json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
