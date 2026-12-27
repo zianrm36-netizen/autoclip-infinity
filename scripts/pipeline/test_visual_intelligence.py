@@ -367,6 +367,9 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["frames_analyzed"], 4)
         self.assertNotIn("secret-test", json.dumps(result))
         payload = post.call_args.kwargs["json"]
+        prompt_text = payload["contents"][0]["parts"][0]["text"]
+        self.assertIn("teks/caption yang sudah terlihat atau tertanam", prompt_text)
+        self.assertIn("bukan lokasi area kosong atau safe zone", prompt_text)
         self.assertLessEqual(len(payload["contents"][0]["parts"]), 1 + 2 * 4)
 
 
