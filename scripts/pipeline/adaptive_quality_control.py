@@ -18,7 +18,7 @@ from typing import Any, Callable
 from scripts.pipeline.visual_intelligence import analyze_video
 
 MAX_REVIEW_CLIPS = 5
-VISION_FRAMES_PER_CLIP = 2
+VISION_FRAMES_PER_CLIP = 4
 MIN_PASS_SCORE = 7
 MAX_PROMPT_CHARS = 18_000
 MAX_AI_REVIEW_ATTEMPTS = 2
@@ -276,6 +276,10 @@ def _build_review_prompt(items: list[dict[str, Any]], campaign: dict[str, Any]) 
         "the payoff. Judge whether the actual sampled visuals support the stated content, "
         "whether the overlay text is evidence-aligned, and whether the narrative fulfills "
         "its hook/payoff. A sparse frame sample is not proof of continuous visual quality. "
+        "For product-review clips, distinguish spoken specifications from demonstrations: "
+        "do not require a live waterproof/shockproof stress test unless the clip claims that "
+        "such a test is actually performed. A visible product plus a sample photo can support "
+        "a spoken review of that sample even when a presenter or studio audience remains in frame. "
         "Return JSON only: {results:[{index,score,decision,campaign_alignment,story_coherence,"
         "text_evidence_alignment,visual_alignment,issues,recommendations}]}. score is integer "
         "0-10; decision is pass/review/reject. Use review if evidence is insufficient. "
