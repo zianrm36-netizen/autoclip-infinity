@@ -33,11 +33,14 @@ permissions:
 jobs:
   import-video:
     if: github.ref == 'refs/heads/main'
-    uses: zianrm36-netizen/autoclip-infinity/.github/workflows/youtube-url-drive-import.yml@cloud-agent-integration-staging
+    uses: zianrm36-netizen/autoclip-infinity/.github/workflows/youtube-url-drive-import.yml@7c8785cc37c04d874ab27f0b3a9f6151fa2f5c88
     with:
       video_url: ${{ inputs.video_url }}
       import_id: ${{ inputs.import_id }}
       confirm_import: ${{ inputs.confirm_import }}
       confirm_rights: ${{ inputs.confirm_rights }}
       confirm_drive_upload: ${{ inputs.confirm_drive_upload }}
-    secrets: inherit
+    secrets:
+      RCLONE_REFRESH_TOKEN: ${{ secrets.RCLONE_REFRESH_TOKEN }}
+      RCLONE_CONFIG_ID: ${{ secrets.RCLONE_CONFIG_ID }}
+      RCLONE_CONFIG_SECRET: ${{ secrets.RCLONE_CONFIG_SECRET }}
