@@ -185,56 +185,58 @@ def transcribe(video: Path, output_dir: Path, language: str) -> None:
     from faster_whisper import WhisperModel
 
     audio = output_dir / "audio.wav"
-    run([
-        "ffmpeg", "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
-        "-c:a", "pcm_s16le", str(audio),
-    ], timeout=1800)
+    try:
+        run([
+            "ffmpeg", "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
+            "-c:a", "pcm_s16le", str(audio),
+        ], timeout=1800)
+        model = WhisperModel(
+            "large-v3-turbo", device="cpu", compute_type="int8",
+            cpu_threads=4, num_workers=1,
+        )
+        segments, info = model.transcribe(
+            str(audio), language=None if language == "auto" else language,
+            beam_size=5, vad_filter=True, condition_on_previous_text=True,
+        )
+        segments = list(segments)
 
-    model = WhisperModel(
-        "large-v3-turbo", device="cpu", compute_type="int8",
-        cpu_threads=4, num_workers=1,
-    )
-    segments, info = model.transcribe(
-        str(audio), language=language, beam_size=5,
-        vad_filter=True, condition_on_previous_text=True,
-    )
-    segments = list(segments)
+        def stamp(seconds: float) -> str:
+            milliseconds = round(seconds * 1000)
+            hours, milliseconds = divmod(milliseconds, 3_600_000)
+            minutes, milliseconds = divmod(milliseconds, 60_000)
+            seconds_part, milliseconds = divmod(milliseconds, 1000)
+            return f"{hours:02}:{minutes:02}:{seconds_part:02},{milliseconds:03}"
 
-    def stamp(seconds: float) -> str:
-        milliseconds = round(seconds * 1000)
-        hours, milliseconds = divmod(milliseconds, 3_600_000)
-        minutes, milliseconds = divmod(milliseconds, 60_000)
-        seconds_part, milliseconds = divmod(milliseconds, 1000)
-        return f"{hours:02}:{minutes:02}:{seconds_part:02},{milliseconds:03}"
-
-    srt: list[str] = []
-    transcript: list[str] = []
-    for index, segment in enumerate(segments, 1):
-        text = segment.text.strip()
-        if not text:
-            continue
-        srt.extend([
-            str(index),
-            f"{stamp(segment.start)} --> {stamp(segment.end)}",
-            text,
-            "",
-        ])
-        transcript.append(text)
-    if not transcript:
-        raise RuntimeError("Whisper returned no transcript segments")
-    (output_dir / "transcript.srt").write_text("\n".join(srt), encoding="utf-8")
-    (output_dir / "transcript.txt").write_text("\n".join(transcript), encoding="utf-8")
-    (output_dir / "whisper_report.json").write_text(
-        json.dumps({
-            "model": "large-v3-turbo",
-            "language": info.language,
-            "language_probability": info.language_probability,
-            "segment_count": len(segments),
-            "status": "success",
-        }, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    audio.unlink(missing_ok=True)
+        srt: list[str] = []
+        transcript: list[str] = []
+        for index, segment in enumerate(segments, 1):
+            text = segment.text.strip()
+            if not text:
+                continue
+            srt.extend([
+                str(index),
+                f"{stamp(segment.start)} --> {stamp(segment.end)}",
+                text,
+                "",
+            ])
+            transcript.append(text)
+        if not transcript:
+            raise RuntimeError("Whisper returned no transcript segments")
+        (output_dir / "transcript.srt").write_text("\n".join(srt), encoding="utf-8")
+        (output_dir / "transcript.txt").write_text("\n".join(transcript), encoding="utf-8")
+        (output_dir / "whisper_report.json").write_text(
+            json.dumps({
+                "model": "large-v3-turbo",
+                "language": info.language,
+                "language_probability": info.language_probability,
+                "segment_count": len(segments),
+                "status": "success",
+            }, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    finally:
+        # Never leave a potentially large temporary WAV in the artifact on failure.
+        audio.unlink(missing_ok=True)
 
 
 def run_pipeline(video: Path, output_dir: Path, job_id: str, language: str) -> dict[str, Any]:
