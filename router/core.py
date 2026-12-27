@@ -178,6 +178,14 @@ class AIClipRouter:
                 remaining_calls -= 1
                 calls_executed += 1
                 elapsed_ms = resp.latency_ms or (now_ms() - started_ms)
+                # HTTP 200 is not a successful AI result when the model returns
+                # an empty/whitespace-only body. Treat it as provider failure so
+                # the global router can move on to another configured AI.
+                if resp.ok and (
+                    not isinstance(resp.content, str) or not resp.content.strip()
+                ):
+                    resp.ok = False
+                    resp.reason = "empty_response"
                 action = classify_response(resp)
                 outcome = classify_provider_outcome(
                     resp.http_status,
