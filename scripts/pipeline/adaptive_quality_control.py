@@ -21,6 +21,7 @@ MAX_REVIEW_CLIPS = 5
 VISION_FRAMES_PER_CLIP = 2
 MIN_PASS_SCORE = 7
 MAX_PROMPT_CHARS = 18_000
+MAX_AI_REVIEW_ATTEMPTS = 2
 
 
 def _safe_error_message(exc: Exception) -> str:
@@ -207,11 +208,24 @@ def _candidate_evidence(candidate: dict[str, Any]) -> dict[str, Any]:
 def _parse_ai_review(content: str, expected_count: int) -> dict[int, dict[str, Any]]:
     if not isinstance(content, str) or len(content) > MAX_PROMPT_CHARS:
         raise ValueError("AI quality response missing or oversized")
+    raw = content.strip()
+    fenced = re.fullmatch(r"\`\`\`(?:json)?\s*(.*?)\s*\`\`\`", raw, flags=re.IGNORECASE | re.DOTALL)
+    if fenced:
+        raw = fenced.group(1).strip()
     try:
-        payload = json.loads(content)
+        payload = json.loads(raw)
     except json.JSONDecodeError as exc:
-        raise ValueError("AI quality response is not valid JSON") from exc
-    rows = payload.get("results") if isinstance(payload, dict) else None
+        start, end = raw.find("{"), raw.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                payload = json.loads(raw[start:end + 1])
+            except json.JSONDecodeError as nested:
+                raise ValueError("AI quality response is not valid JSON") from nested
+        else:
+            raise ValueError("AI quality response is not valid JSON") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("AI quality response must be an object")
+    rows = payload.get("results")
     if not isinstance(rows, list) or len(rows) != expected_count:
         raise ValueError("AI quality response count mismatch")
     parsed: dict[int, dict[str, Any]] = {}
@@ -298,7 +312,8 @@ def assess_rendered_clips(
 
     inspected: list[dict[str, Any]] = []
     prompt_items: list[dict[str, Any]] = []
-    diagnostics: dict[str, str] | None = None
+    diagnostics: dict[str, Any] | None = None
+    review_attempts = 0
     for index, clip in enumerate(render_results):
         if not isinstance(clip, dict) or clip.get("ok") is not True:
             inspected.append({
@@ -356,15 +371,39 @@ def assess_rendered_clips(
                 item["status"] = "review"
     else:
         try:
-            response = router.route_call([{
-                "role": "user", "content": _build_review_prompt(
-                    prompt_items,
-                    (campaign_result or {}).get("strategy") or {},
-                ),
-            }])
-            if not getattr(response, "ok", False):
-                raise ValueError("AI Router did not return a successful response")
-            ai_results = _parse_ai_review(response.content or "", len(inspected))
+            review_prompt = _build_review_prompt(
+                prompt_items,
+                (campaign_result or {}).get("strategy") or {},
+            )
+            review_messages = [{"role": "user", "content": review_prompt}]
+            ai_results = None
+            for attempt in range(1, MAX_AI_REVIEW_ATTEMPTS + 1):
+                review_attempts = attempt
+                response = router.route_call(review_messages)
+                if not getattr(response, "ok", False):
+                    raise ValueError("AI Router did not return a successful response")
+                try:
+                    ai_results = _parse_ai_review(response.content or "", len(inspected))
+                    break
+                except ValueError as exc:
+                    if attempt >= MAX_AI_REVIEW_ATTEMPTS:
+                        raise
+                    # A schema failure is not a technical pass. Give the same
+                    # provider router one bounded repair attempt; the router
+                    # re-evaluates its live provider plan for the next call.
+                    review_messages = [{
+                        "role": "user",
+                        "content": (
+                            review_prompt
+                            + "\n\nFORMAT REPAIR REQUIRED: The previous response failed strict "
+                            "schema validation ("
+                            + _safe_error_message(exc)
+                            + "). Return one complete JSON object matching the requested "
+                            "schema exactly. Do not add markdown fences or commentary."
+                        ),
+                    }]
+            if ai_results is None:
+                raise ValueError("AI quality review attempts exhausted")
             for item in inspected:
                 review = ai_results[item["index"]]
                 item["ai_review"] = review
@@ -392,6 +431,8 @@ def assess_rendered_clips(
                 "stage": "ai_review",
                 "error_type": type(exc).__name__,
                 "error_message": _safe_error_message(exc),
+                "attempts": review_attempts,
+                "max_attempts": MAX_AI_REVIEW_ATTEMPTS,
             }
             for item in inspected:
                 if item["status"] != "rejected":
@@ -401,6 +442,7 @@ def assess_rendered_clips(
         "status": overall,
         "reason": ai_reason,
         "diagnostics": diagnostics,
+        "ai_review_attempts": review_attempts,
         "clips_reviewed": len(inspected),
         "clips_passed": sum(item["status"] == "passed" for item in inspected),
         "clips_review": sum(item["status"] == "review" for item in inspected),
