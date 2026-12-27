@@ -296,7 +296,7 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertEqual(len(router.calls), 2)
         self.assertEqual(len(result["candidates"]), 1)
         self.assertTrue(result["repair_attempted"])
-        self.assertIn("candidates kosong", result["repair_feedback"])
+        self.assertIn("output sebelumnya mengembalikan candidates kosong", result["repair_feedback"])
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
