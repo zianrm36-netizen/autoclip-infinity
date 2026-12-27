@@ -38,7 +38,7 @@ jobs:
         with:
           ref: autoclip-intake-state
           path: intake-state
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
@@ -131,6 +131,8 @@ jobs:
 
       - name: Persist idempotency and retry ledger
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         working-directory: intake-state
         shell: bash
         run: |
@@ -143,7 +145,9 @@ jobs:
             exit 0
           fi
           git commit -m "chore: update automatic intake ledger"
-          git push origin HEAD:autoclip-intake-state
+          AUTH_HEADER="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH_HEADER" \
+            push origin HEAD:autoclip-intake-state
 
       - name: Confirm strict publication boundary
         if: always()
