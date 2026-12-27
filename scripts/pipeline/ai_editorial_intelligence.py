@@ -401,8 +401,153 @@ def _transcript_window_text(segments, start, end):
     return " ".join(rows)
 
 
+def _grounded_product_demo_recovery(segments, source_duration):
+    """Build a cohesive single-product feature -> demo -> verdict story from transcript evidence."""
+    intro_pattern = re.compile(
+        r"\\bkamera\\s+(?:pertama|kedua|ketiga|keempat|terakhir|ke[- ]?\\d+|\\d+)\\b",
+        flags=re.IGNORECASE,
+    )
+    feature_markers = (
+        "waterproof", "shockproof", "optical zoom", "16mp", "flip", "ring light",
+        "traveling", "adventure", "wide angle", "baterai", "lensa", "zoom",
+    )
+    demo_pattern = re.compile(
+        r"\\b(?:coba|lihat|hasil)\\b.*\\b(?:foto|gambar)\\b",
+        flags=re.IGNORECASE,
+    )
+    verdict_pattern = re.compile(
+        r"\\b(?:juara|bagus|lebih bagus|lebih baik|suka|keren|vintage|terbaik)\\b",
+        flags=re.IGNORECASE,
+    )
+
+    for intro_index, intro in enumerate(segments):
+        if not isinstance(intro, dict) or not isinstance(intro.get("text"), str):
+            continue
+        if not intro_pattern.search(intro["text"].casefold()):
+            continue
+        model_index = next((
+            index for index in range(intro_index + 1, min(len(segments), intro_index + 3))
+            if isinstance(segments[index], dict)
+            and isinstance(segments[index].get("text"), str)
+            and re.search(r"\\b(?:kodak|canon|sony|nikon|fujifilm|fujifilm|gopro|instax)\\b",
+                          segments[index]["text"], flags=re.IGNORECASE)
+            and _number(segments[index].get("start"))
+            and _number(segments[index].get("end"))
+            and 0.4 <= float(segments[index]["end"]) - float(segments[index]["start"]) <= MAX_HOOK_SECONDS
+        ), None)
+        if model_index is None:
+            continue
+
+        hook = segments[model_index]
+        hook_start, hook_end = float(hook["start"]), float(hook["end"])
+        model_text = " ".join(hook["text"].split())
+        demo_index = next((
+            index for index in range(model_index + 1, len(segments))
+            if isinstance(segments[index], dict)
+            and isinstance(segments[index].get("text"), str)
+            and demo_pattern.search(segments[index]["text"])
+        ), None)
+        if demo_index is None or demo_index <= model_index + 1:
+            continue
+        feature_text = " ".join(
+            str(item.get("text", "")) for item in segments[model_index + 1:demo_index]
+        ).casefold()
+        if sum(1 for marker in feature_markers if marker in feature_text) < 2:
+            continue
+
+        reveal_index = demo_index + 1
+        if reveal_index >= len(segments) or not isinstance(segments[reveal_index], dict):
+            continue
+        reveal_start = float(segments[reveal_index]["start"])
+        payoff_index = next((
+            index for index in range(reveal_index + 1, len(segments))
+            if isinstance(segments[index], dict)
+            and isinstance(segments[index].get("text"), str)
+            and verdict_pattern.search(segments[index]["text"])
+        ), None)
+        if payoff_index is None:
+            continue
+        payoff_start = float(segments[payoff_index]["start"])
+
+        target_payoff_end = hook_start + MIN_CLIP_SECONDS - PAYOFF_BREATH_SECONDS
+        payoff_end = float(segments[payoff_index]["end"])
+        cursor = payoff_index
+        while payoff_end < target_payoff_end and cursor + 1 < len(segments):
+            following = segments[cursor + 1]
+            if not isinstance(following, dict) or not _number(following.get("start")) or not _number(following.get("end")):
+                break
+            if float(following["start"]) - payoff_end > 2.0:
+                break
+            if intro_pattern.search(str(following.get("text", "")).casefold()):
+                break
+            cursor += 1
+            payoff_end = float(following["end"])
+        # Include one short contiguous reaction after the minimum duration so
+        # the payoff does not cut off a punchline or response mid-thought.
+        if cursor + 1 < len(segments):
+            following = segments[cursor + 1]
+            if (
+                isinstance(following, dict)
+                and _number(following.get("start")) and _number(following.get("end"))
+                and float(following["start"]) - payoff_end <= 0.20
+                and float(following["end"]) - float(following["start"]) <= 2.5
+                and not intro_pattern.search(str(following.get("text", "")).casefold())
+            ):
+                cursor += 1
+                payoff_end = float(following["end"])
+
+        clip_end = min(float(source_duration), payoff_end + PAYOFF_BREATH_SECONDS)
+        duration = clip_end - hook_start
+        if not MIN_CLIP_SECONDS <= duration <= MAX_CLIP_SECONDS:
+            continue
+        attention_text = _transcript_window_text(segments, hook_end, reveal_start)
+        reveal_text = _transcript_window_text(segments, reveal_start, payoff_start)
+        payoff_text = _transcript_window_text(segments, payoff_start, payoff_end)
+        if not all((model_text, attention_text, reveal_text, payoff_text)):
+            continue
+        if max(map(len, (model_text, attention_text, reveal_text, payoff_text))) > 500:
+            continue
+        raw = {
+            "type": "story",
+            "start_seconds": hook_start,
+            "end_seconds": clip_end,
+            "category": "HOOK",
+            "stages": {
+                "hook": {
+                    "start_seconds": hook_start, "end_seconds": hook_end,
+                    "text": model_text, "score": 7.5, "sentence_boundary": True,
+                },
+                "attention": {
+                    "start_seconds": hook_end, "end_seconds": reveal_start,
+                    "text": attention_text, "score": 7.5, "sentence_boundary": True,
+                },
+                "reveal": {
+                    "start_seconds": reveal_start, "end_seconds": payoff_start,
+                    "text": reveal_text, "score": 7.5, "sentence_boundary": True,
+                },
+                "payoff": {
+                    "start_seconds": payoff_start, "end_seconds": payoff_end,
+                    "text": payoff_text, "score": 7.5, "sentence_boundary": True,
+                },
+            },
+            "editorial_score": 7.5,
+            "loop_connected": False,
+            "reason": "Satu model kamera: fitur yang disebutkan, contoh hasil foto, lalu penilaian hasil yang diucapkan.",
+        }
+        parsed = parse_response(
+            json.dumps({"candidates": [raw]}, ensure_ascii=False),
+            segments, float(source_duration), max_candidates=1,
+        )
+        if parsed["candidates"]:
+            return parsed["candidates"][0]
+    return None
+
+
 def _grounded_product_review_recovery(segments, source_duration):
-    """Create one transcript-grounded comparison arc for the AI verifier to judge."""
+    """Create a coherent transcript-grounded product demo arc before broad fallback."""
+    demo_candidate = _grounded_product_demo_recovery(segments, source_duration)
+    if demo_candidate is not None:
+        return demo_candidate
     challenge_index = next((
         i for i, item in enumerate(segments)
         if isinstance(item, dict)
