@@ -101,6 +101,12 @@ jobs:
           print("DRIVE_INVENTORY_SUCCESS: INPUT and OUTPUT listed read-only.")
           for name, data in folders.items():
               print(f"{name}_FILE_COUNT: {data['file_count']}")
+              for item in data["files"][:50]:
+                  size = item["size_bytes"]
+                  size_label = f"{size} bytes" if size is not None else "size unknown"
+                  print(f"{name}_FILE: {item['name']} | {size_label}")
+              if data["file_count"] > 50:
+                  print(f"{name}_ADDITIONAL_FILES_OMITTED: {data['file_count'] - 50}")
           print("No file was downloaded, uploaded, moved, renamed, or deleted.")
           PY
 
