@@ -147,6 +147,16 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertIn("pembuka yang hanya deskriptif",prompt)
         self.assertIn("perbandingan",prompt)
 
+    def test_prompt_includes_bounded_shot_boundaries_as_non_authoritative_context(self):
+        boundaries = [
+            {"scene_index": 0, "start_seconds": 0.0, "end_seconds": 12.0, "duration_seconds": 12.0},
+            {"scene_index": 1, "start_seconds": 12.0, "end_seconds": 35.0, "duration_seconds": 23.0},
+        ]
+        prompt = build_prompt(SEGMENTS, [], {}, 35.0, shot_boundaries=boundaries)
+        self.assertIn('"shot_boundaries"', prompt)
+        self.assertIn('"end_seconds": 12.0', prompt)
+        self.assertIn("jangan memaksakan awal/akhir klip tepat pada cut", prompt)
+
     def test_discovery_calls_router_and_returns_advisory_only(self):
         router=FakeRouter()
         result=discover_candidates(SEGMENTS,[],{"strategy":{"campaign_type":"product_review"}},router,35.0)
