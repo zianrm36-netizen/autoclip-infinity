@@ -28,11 +28,9 @@ jobs:
         id: command
         env:
           GITHUB_EVENT_PATH: ${{ github.event_path }}
-          GITHUB_OUTPUT: ${{ runner.temp }}/relay-output.txt
         run: |
           set -euo pipefail
           python scripts/github_issues_relay.py
-          cat "$GITHUB_OUTPUT" >> "$GITHUB_OUTPUT"
 
       - name: Build workflow dispatch payload
         env:
