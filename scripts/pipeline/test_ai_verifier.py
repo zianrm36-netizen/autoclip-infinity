@@ -79,7 +79,7 @@ class TestBuildPrompt(unittest.TestCase):
         prompt = V.build_prompt([candidate])
         self.assertIn("opening stage, not the genre of the whole clip", prompt)
         self.assertIn("concise selection challenge or comparative question is a valid HOOK", prompt)
-        self.assertIn("opening_category=HOOK", prompt)
+        self.assertIn("[0] HOOK | type=ai_editorial", prompt)
         self.assertIn("Tantangan memilih kamera", prompt)
 
     def test_prompt_separates_confidence_from_validity(self):
