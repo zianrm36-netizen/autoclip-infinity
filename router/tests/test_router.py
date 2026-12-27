@@ -175,8 +175,8 @@ class TestRouterT7toT12(unittest.TestCase):
 
 class TestSupervisorRuntimeProviderBudget(unittest.TestCase):
     def test_runtime_failover_uses_planned_provider_order(self):
-        groq = MockAdapter("groq", [error_response(503, "server_error")])
-        gemini = MockAdapter("gemini", [error_response(503, "server_error")])
+        groq = MockAdapter("groq", [error_response(500, "server_error")])
+        gemini = MockAdapter("gemini", [error_response(500, "server_error")])
         openrouter = MockAdapter("openrouter", [ok_response("fallback worked", 5)])
         router = mk_router(
             ["groq", "gemini", "openrouter"],
@@ -235,7 +235,7 @@ if __name__ == "__main__":
 
 class TestProviderFailoverMatrix(unittest.TestCase):
     def test_server_error_then_auth_disable_then_final_provider_success(self):
-        groq = MockAdapter("groq", [error_response(503, "unavailable")])
+        groq = MockAdapter("groq", [error_response(500, "unavailable")])
         gemini = MockAdapter("gemini", [error_response(401, "bad_credentials")])
         openrouter = MockAdapter("openrouter", [ok_response("third provider", 4)])
         router = mk_router(
@@ -283,7 +283,7 @@ class TestProviderFailoverMatrix(unittest.TestCase):
 
     def test_all_providers_fail_without_exceeding_global_budget(self):
         adapters = {
-            name: MockAdapter(name, [error_response(503, "unavailable")])
+            name: MockAdapter(name, [error_response(500, "unavailable")])
             for name in ("groq", "gemini", "openrouter")
         }
         router = mk_router(
