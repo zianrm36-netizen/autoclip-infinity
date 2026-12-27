@@ -68,6 +68,12 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
     lines.append("Return ONLY JSON (no markdown, no prose):")
     lines.append('{"results":[{"index":0,"verified":true,"confidence":8,"reason":"evidence supports category"}]}')
     lines.append(
+        "Output contract: return exactly one JSON object with a top-level results array. "
+        "Include one item for every candidate, in candidate order. Each item must contain "
+        "integer index, boolean verified, integer confidence from 0 to 10, and a short reason. "
+        "Do not return a bare object, markdown, or prose."
+    )
+    lines.append(
         "Rules: confidence 0-10 measures certainty in the judgment, not validity. "
         "verified=true only when the assigned category is semantically supported. "
         "A confident rejection must use verified=false even with high confidence. "
@@ -76,31 +82,32 @@ def build_prompt(candidates: list[dict[str, Any]]) -> str:
     return "\n".join(lines)
 
 
-def parse_response(text: str) -> dict[int, dict[str, Any]]:
-    """Parse AI response. Returns {index: {verified, confidence, reason}}. Raises ValueError."""
+def parse_response(
+    text: str, expected_count: int | None = None
+) -> dict[int, dict[str, Any]]:
+    """Parse verifier output without weakening the explicit verified/confidence contract."""
     if not text or not text.strip():
         raise ValueError("empty response")
     cleaned = text.strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
+    if cleaned.startswith(chr(96) * 3):
+        cleaned = re.sub(r"^" + re.escape(chr(96) * 3) + r"(?:json)?\s*", "", cleaned)
+        cleaned = re.sub(r"\s*" + re.escape(chr(96) * 3) + r"$", "", cleaned)
     decoder = json.JSONDecoder()
     last_error: json.JSONDecodeError | None = None
     data: dict[str, Any] | None = None
-
-    # Models occasionally append a second JSON object or a short structured
-    # trailer after the requested payload. Decode balanced JSON objects one
-    # at a time and select the first object that satisfies our response shape,
-    # rather than greedily parsing from the first "{" to the last "}".
     for match in re.finditer("{", cleaned):
         try:
             candidate, _end = decoder.raw_decode(cleaned[match.start():])
         except json.JSONDecodeError as exc:
             last_error = exc
             continue
-        if isinstance(candidate, dict) and isinstance(candidate.get("results"), list):
+        if not isinstance(candidate, dict):
+            continue
+        if isinstance(candidate.get("results"), list):
             data = candidate
             break
+        if data is None:
+            data = candidate
 
     if data is None:
         if last_error is not None:
@@ -108,39 +115,68 @@ def parse_response(text: str) -> dict[int, dict[str, Any]]:
         if "{" not in cleaned:
             raise ValueError("no JSON object found")
         raise ValueError("results field missing or not a list")
-    items = data["results"]
+
+    items = data.get("results")
+    if isinstance(items, dict):
+        normalized_items = []
+        for key, value in items.items():
+            if isinstance(value, dict):
+                item = dict(value)
+                if "index" not in item and str(key).isdigit():
+                    item["index"] = int(key)
+                normalized_items.append(item)
+        items = normalized_items
+    if not isinstance(items, list):
+        for alias in ("verification_results", "verifications", "candidates", "items"):
+            if isinstance(data.get(alias), list):
+                items = data[alias]
+                break
+    if not isinstance(items, list):
+        nested = data.get("result", data.get("verification"))
+        if isinstance(nested, dict):
+            if isinstance(nested.get("results"), list):
+                items = nested["results"]
+            elif isinstance(nested.get("verified"), bool):
+                items = [nested]
+    if not isinstance(items, list) and expected_count == 1 and isinstance(data.get("verified"), bool):
+        items = [data]
+    if not isinstance(items, list):
+        raise ValueError("results field missing or not a list")
+
     parsed: dict[int, dict[str, Any]] = {}
-    for position, item in enumerate(items):
-        if not isinstance(item, dict):
+    for position, original in enumerate(items):
+        if not isinstance(original, dict):
             raise ValueError(f"result at position {position} must be an object")
+        item = dict(original)
+        if "index" not in item and "candidate_index" in item:
+            item["index"] = item["candidate_index"]
+        if "verified" not in item and isinstance(item.get("is_verified"), bool):
+            item["verified"] = item["is_verified"]
+        if "reason" not in item:
+            item["reason"] = item.get("explanation", item.get("rationale", ""))
+        if "index" not in item and expected_count is not None and len(items) == expected_count:
+            item["index"] = position
+        if "index" not in item and expected_count == 1 and len(items) == 1:
+            item["index"] = 0
 
         idx = item.get("index")
         if isinstance(idx, bool) or not isinstance(idx, int) or idx < 0:
             raise ValueError(f"result at position {position} has an invalid index")
         if idx in parsed:
             raise ValueError(f"duplicate result index: {idx}")
-
         verified = item.get("verified")
         if not isinstance(verified, bool):
             raise ValueError(f"result {idx} verified must be a boolean")
-
         confidence = item.get("confidence")
         if isinstance(confidence, bool) or not isinstance(confidence, int):
             raise ValueError(f"result {idx} confidence must be an integer")
         if not 0 <= confidence <= 10:
             raise ValueError(f"result {idx} confidence must be between 0 and 10")
-
         reason = item.get("reason", "")
         if not isinstance(reason, str):
             raise ValueError(f"result {idx} reason must be a string")
-
-        parsed[idx] = {
-            "verified": verified,
-            "confidence": confidence,
-            "reason": reason[:120],
-        }
+        parsed[idx] = {"verified": verified, "confidence": confidence, "reason": reason[:120]}
     return parsed
-
 
 def _find_provider_used(router: Any) -> str | None:
     try:
@@ -196,40 +232,55 @@ def verify_candidates(
         }
 
     prompt = build_prompt(candidates)
+    parsed: dict[int, dict[str, Any]] | None = None
+    last_failure = "empty_response"
+    for attempt in range(2):
+        active_prompt = prompt
+        if attempt == 1:
+            active_prompt += (
+                "\n\nFORMAT REPAIR REQUIRED: the previous response did not satisfy the verifier schema. "
+                "Return exactly one JSON object and no markdown/prose. The top-level key must be results, "
+                "whose value is an array with exactly one object per candidate. Each object must contain "
+                "index (integer), verified (boolean), confidence (integer 0-10), and reason (string). "
+                "Do not omit any candidate and do not return a bare verified object."
+            )
+        try:
+            resp = router.route_call([{"role": "user", "content": active_prompt}])
+        except Exception as exc:
+            last_failure = f"router_error: {type(exc).__name__}: {str(exc)[:150]}"
+            continue
+        if not getattr(resp, "ok", False):
+            last_failure = f"router_fail: {getattr(resp, 'reason', '') or 'unknown'}"
+            continue
+        content = getattr(resp, "content", "") or ""
+        if not content.strip():
+            last_failure = "empty_response"
+            continue
+        try:
+            parsed = parse_response(content, expected_count=len(candidates))
+        except (ValueError, json.JSONDecodeError) as exc:
+            last_failure = f"parse_error: {str(exc)[:150]}"
+            parsed = None
+            continue
+        if not parsed:
+            last_failure = "parse_error: no valid entries"
+            parsed = None
+            continue
+        if any(index >= len(candidates) for index in parsed):
+            last_failure = "parse_error: result index out of range"
+            parsed = None
+            continue
+        expected_indices = set(range(len(candidates)))
+        returned_indices = set(parsed)
+        if returned_indices != expected_indices:
+            missing = sorted(expected_indices - returned_indices)
+            last_failure = f"incomplete_response: missing candidate indices {missing[:20]}"
+            parsed = None
+            continue
+        break
 
-    try:
-        resp = router.route_call([{"role": "user", "content": prompt}])
-    except Exception as exc:
-        return _fallback(candidates, min_confidence, f"router_error: {type(exc).__name__}: {str(exc)[:150]}")
-
-    if not resp.ok:
-        return _fallback(candidates, min_confidence, f"router_fail: {resp.reason or 'unknown'}")
-
-    content = resp.content or ""
-    if not content.strip():
-        return _fallback(candidates, min_confidence, "empty_response")
-
-    try:
-        parsed = parse_response(content)
-    except (ValueError, json.JSONDecodeError) as exc:
-        # Never write model output to CI logs: it may contain source transcript text.
-        return _fallback(candidates, min_confidence, f"parse_error: {str(exc)[:150]}")
-
-    if not parsed:
-        return _fallback(candidates, min_confidence, "parse_error: no valid entries")
-    if any(index >= len(candidates) for index in parsed):
-        return _fallback(candidates, min_confidence, "parse_error: result index out of range")
-
-    expected_indices = set(range(len(candidates)))
-    returned_indices = set(parsed)
-    if returned_indices != expected_indices:
-        missing = sorted(expected_indices - returned_indices)
-        return _fallback(
-            candidates,
-            min_confidence,
-            f"incomplete_response: missing candidate indices {missing[:20]}",
-        )
-
+    if parsed is None:
+        return _fallback(candidates, min_confidence, last_failure)
     provider_used = _find_provider_used(router)
 
     verified_list = []

@@ -93,6 +93,20 @@ class TestParseResponse(unittest.TestCase):
         self.assertEqual(parsed[0]["confidence"], 9)
         self.assertEqual(parsed[0]["reason"], "clear hook")
 
+
+    def test_single_result_object_is_normalized_only_for_one_candidate(self):
+        text = '{"verified":true,"confidence":9,"reason":"clear product review story"}'
+        with self.assertRaisesRegex(ValueError, "results field"):
+            V.parse_response(text)
+        parsed = V.parse_response(text, expected_count=1)
+        self.assertEqual(parsed[0]["verified"], True)
+        self.assertEqual(parsed[0]["confidence"], 9)
+
+    def test_common_candidates_array_alias_is_normalized(self):
+        text = '{"candidates":[{"index":0,"verified":true,"confidence":8,"reason":"ok"}]}'
+        parsed = V.parse_response(text, expected_count=1)
+        self.assertEqual(parsed[0]["verified"], True)
+
     def test_multiple_entries(self):
         text = '{"results":[{"index":0,"verified":true,"confidence":8,"reason":"ok"},{"index":1,"verified":false,"confidence":3,"reason":"not hook"}]}'
         parsed = V.parse_response(text)
@@ -210,6 +224,28 @@ class TestVerifyCandidates(unittest.TestCase):
         self.assertTrue(result["ai_verified"])
         self.assertEqual(result["candidates_after"], 2)
         self.assertEqual(len(result["rejected_candidates"]), 0)
+        self.assertIsNone(result["fallback_reason"])
+
+
+    def test_retries_once_after_invalid_response_schema(self):
+        class SequentialRouter:
+            def __init__(self):
+                self.calls = []
+                self.states = {}
+                self.responses = [
+                    FakeResponse(ok=True, content='{"other":[]}'),
+                    FakeResponse(ok=True, content='{"results":[{"index":0,"verified":true,"confidence":9,"reason":"grounded story"}]}'),
+                ]
+            def route_call(self, messages, model_hint=None):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+
+        router = SequentialRouter()
+        result = V.verify_candidates([mk_cand("HOOK", "grounded story")], router)
+        self.assertTrue(result["ai_verified"])
+        self.assertEqual(result["candidates_after"], 1)
+        self.assertEqual(len(router.calls), 2)
+        self.assertIn("FORMAT REPAIR REQUIRED", router.calls[1][0]["content"])
         self.assertIsNone(result["fallback_reason"])
 
     def test_threshold_cutoff(self):
