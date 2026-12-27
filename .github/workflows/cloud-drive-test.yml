@@ -14,6 +14,8 @@ permissions:
 
 jobs:
   drive-test:
+    # Legacy Drive video test is disabled; use the read-only INPUT inventory or approved staging preflight.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
