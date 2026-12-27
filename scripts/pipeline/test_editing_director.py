@@ -176,6 +176,7 @@ class EditingDirectorTests(unittest.TestCase):
         candidate = harp_candidate()
         result = direct_candidates([candidate], FakeRouter('{"directions":[]}'))
         self.assertEqual(result["status"], "unavailable")
+        self.assertIn("jumlah adaptive directions", result["reason"])
         self.assertNotIn("overlay_events", result["candidates"][0])
         self.assertNotIn("on_screen_text", result["candidates"][0])
 

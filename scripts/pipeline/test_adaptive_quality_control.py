@@ -207,6 +207,9 @@ class AdaptiveQualityControlTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "review")
         self.assertIn("ai_quality_review_unavailable", result["reason"])
+        self.assertEqual(result["diagnostics"]["stage"], "ai_review")
+        self.assertEqual(result["diagnostics"]["error_type"], "ValueError")
+        self.assertIn("not valid JSON", result["diagnostics"]["error_message"])
         self.assertEqual(result["clips"][0]["status"], "review")
 
     def test_failed_render_never_reaches_ai_router(self):
