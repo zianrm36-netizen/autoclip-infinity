@@ -543,11 +543,8 @@ def _grounded_product_demo_recovery(segments, source_duration):
     return None
 
 
-def _grounded_product_review_recovery(segments, source_duration):
-    """Create a coherent transcript-grounded product demo arc before broad fallback."""
-    demo_candidate = _grounded_product_demo_recovery(segments, source_duration)
-    if demo_candidate is not None:
-        return demo_candidate
+def _grounded_product_challenge_recovery(segments, source_duration):
+    """Prefer a transcript-grounded comparison challenge and its local verdict."""
     challenge_index = next((
         i for i, item in enumerate(segments)
         if isinstance(item, dict)
@@ -644,6 +641,14 @@ def _grounded_product_review_recovery(segments, source_duration):
         max_candidates=1,
     )
     return parsed["candidates"][0] if parsed["candidates"] else None
+
+
+def _grounded_product_review_recovery(segments, source_duration):
+    """Prefer a strong comparison challenge; use a product demo arc only as fallback."""
+    challenge_candidate = _grounded_product_challenge_recovery(segments, source_duration)
+    if challenge_candidate is not None:
+        return challenge_candidate
+    return _grounded_product_demo_recovery(segments, source_duration)
 
 
 def _repair_overlong_hook_candidate(raw, segments, source_duration):
