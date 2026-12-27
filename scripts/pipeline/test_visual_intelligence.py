@@ -25,6 +25,7 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertEqual(len(stamps), 6)
         self.assertTrue(all(0 < value < 1000 for value in stamps))
         self.assertEqual(sample_timestamps(4), [2.0])
+        self.assertEqual(len(sample_timestamps(48, 4)), 4)
 
     def test_rejects_invalid_sampling_arguments(self):
         for duration in (0, -1, float("nan"), float("inf")):
@@ -93,7 +94,7 @@ class VisualIntelligenceTests(unittest.TestCase):
         response.json.return_value = {"choices": [{"message": {"content": json.dumps({
             "scenes": [
                 {"description": f"Frame {i}", "action": "terlihat", "objects": ["motor"], "text_regions": []}
-                for i in range(2)
+                for i in range(4)
             ]
         })}}]}
         post = Mock(return_value=response)
@@ -103,14 +104,14 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["status"], "success")
         self.assertEqual(result["provider"], "zai")
         self.assertEqual(result["model"], "glm-4.6v-flash")
-        self.assertEqual(result["frames_analyzed"], 2)
+        self.assertEqual(result["frames_analyzed"], 4)
         self.assertNotIn("zai-secret", json.dumps(result))
         self.assertEqual(post.call_args.args[0], "https://api.z.ai/api/paas/v4/chat/completions")
         self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer zai-secret")
         payload = post.call_args.kwargs["json"]
         self.assertEqual(payload["model"], "glm-4.6v-flash")
         image_parts = [part for part in payload["messages"][0]["content"] if part["type"] == "image_url"]
-        self.assertEqual(len(image_parts), 2)
+        self.assertEqual(len(image_parts), 4)
         self.assertTrue(image_parts[0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
 
     def test_zai_rate_limit_falls_back_to_gemini(self):
@@ -125,7 +126,8 @@ class VisualIntelligenceTests(unittest.TestCase):
         gemini_response.status_code = 200
         gemini_response.json.return_value = {"candidates": [{"content": {"parts": [{
             "text": json.dumps({"scenes": [
-                {"description": "Kamera terlihat", "action": "dipegang", "objects": ["kamera"], "text_regions": []}
+                {"description": "Kamera terlihat", "action": "dipegang", "objects": ["kamera"], "text_regions": []},
+                {"description": "Kamera ditampilkan dari dekat", "action": "dipegang", "objects": ["kamera"], "text_regions": []}
             ]})
         }]}}]}
         post = Mock(side_effect=[zai_response, gemini_response])
@@ -140,7 +142,7 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["provider"], "gemini")
         self.assertEqual(result["primary_provider"], "zai")
         self.assertEqual(result["fallback_reason"], "zai_rate_limit")
-        self.assertEqual(result["frames_analyzed"], 1)
+        self.assertEqual(result["frames_analyzed"], 2)
         self.assertEqual(post.call_count, 2)
         self.assertNotIn("zai-secret", json.dumps(result))
         self.assertNotIn("gemini-secret", json.dumps(result))
@@ -159,6 +161,11 @@ class VisualIntelligenceTests(unittest.TestCase):
                 "action": "sedang dipegang",
                 "objects": [{"name": "kamera"}, {"label": "tangan"}],
                 "text_regions": [{"text": "Kodak"}, {"content": "16MP"}],
+            }, {
+                "description": "Kamera kedua terlihat jelas",
+                "action": "sedang ditunjukkan",
+                "objects": ["kamera"],
+                "text_regions": ["Kodak"],
             }]
         })}}]}
         post = Mock(return_value=response)
@@ -185,6 +192,11 @@ class VisualIntelligenceTests(unittest.TestCase):
                 "action": "dipegang",
                 "objects": [123],
                 "text_regions": [],
+            }, {
+                "description": "Kamera kedua terlihat",
+                "action": "dipegang",
+                "objects": ["kamera"],
+                "text_regions": [],
             }]
         })}}]}
         gemini_response = Mock()
@@ -195,6 +207,11 @@ class VisualIntelligenceTests(unittest.TestCase):
                 "action": "sedang dipegang",
                 "objects": ["kamera"],
                 "text_regions": [{"text": "Kodak logo"}],
+            }, {
+                "description": "Kamera kedua terlihat jelas",
+                "action": "sedang dipegang",
+                "objects": ["kamera"],
+                "text_regions": [],
             }]})
         }]}}]}
         post = Mock(side_effect=[zai_response, gemini_response])
@@ -209,7 +226,7 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["provider"], "gemini")
         self.assertEqual(result["primary_provider"], "zai")
         self.assertEqual(result["fallback_reason"], "zai_invalid_response")
-        self.assertEqual(result["frames_analyzed"], 1)
+        self.assertEqual(result["frames_analyzed"], 2)
         self.assertEqual(post.call_count, 2)
         self.assertNotIn("zai-secret", json.dumps(result))
         self.assertNotIn("gemini-secret", json.dumps(result))
@@ -224,7 +241,8 @@ class VisualIntelligenceTests(unittest.TestCase):
         gemini_response.status_code = 200
         gemini_response.json.return_value = {"candidates": [{"content": {"parts": [{
             "text": json.dumps({"scenes": [
-                {"description": "Kamera sedang diuji", "action": "dipegang", "objects": ["kamera"], "text_regions": []}
+                {"description": "Kamera sedang diuji", "action": "dipegang", "objects": ["kamera"], "text_regions": []},
+                {"description": "Kamera ditunjukkan", "action": "dipegang", "objects": ["kamera"], "text_regions": []}
             ]})
         }]}}]}
         def post(url, **kwargs):
@@ -243,7 +261,91 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertEqual(result["provider"], "gemini")
         self.assertEqual(result["primary_provider"], "zai")
         self.assertEqual(result["fallback_reason"], "zai_timeout")
-        self.assertEqual(result["frames_analyzed"], 1)
+        self.assertEqual(result["frames_analyzed"], 2)
+
+    def test_gemini_503_retries_same_model_once_then_succeeds(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"20.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        unavailable = Mock(status_code=503)
+        success = Mock(status_code=200)
+        success.json.return_value = {"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"scenes": [
+                {"description": "Presenter memegang kamera", "action": "menunjukkan kamera", "objects": ["kamera"], "text_regions": []},
+                {"description": "Foto contoh ditampilkan", "action": "memperlihatkan foto", "objects": ["foto"], "text_regions": []},
+            ]})
+        }]}}]}
+        post = Mock(side_effect=[unavailable, success])
+        with patch.dict("os.environ", {
+            "GEMINI_VISION_MODEL": "gemini-primary",
+            "GEMINI_VISION_FALLBACK_MODELS": "",
+        }, clear=True), patch("scripts.pipeline.visual_intelligence.time.sleep"):
+            result = analyze_video("video.mp4", api_key="gemini-secret", runner=runner, post=post)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(result["model"], "gemini-primary")
+        self.assertEqual(result["frames_analyzed"], 2)
+        self.assertEqual(post.call_count, 2)
+        self.assertTrue(all("gemini-primary" in call.args[0] for call in post.call_args_list))
+
+    def test_gemini_503_rotates_to_configured_fallback_model(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"20.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        unavailable = Mock(status_code=503)
+        success = Mock(status_code=200)
+        success.json.return_value = {"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"scenes": [
+                {"description": "Presenter memegang kamera", "action": "menunjukkan kamera", "objects": ["kamera"], "text_regions": []},
+                {"description": "Foto contoh ditampilkan", "action": "memperlihatkan foto", "objects": ["foto"], "text_regions": []},
+            ]})
+        }]}}]}
+        post = Mock(side_effect=[unavailable, success])
+        with patch.dict("os.environ", {
+            "GEMINI_VISION_MODEL": "gemini-primary",
+            "GEMINI_VISION_FALLBACK_MODELS": "gemini-fallback",
+        }, clear=True), patch("scripts.pipeline.visual_intelligence.time.sleep"):
+            result = analyze_video("video.mp4", api_key="gemini-secret", runner=runner, post=post)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["model"], "gemini-fallback")
+        self.assertEqual(post.call_count, 2)
+        self.assertIn("gemini-primary", post.call_args_list[0].args[0])
+        self.assertIn("gemini-fallback", post.call_args_list[1].args[0])
+
+    def test_zai_http_503_falls_back_to_gemini(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"20.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        zai_unavailable = Mock(status_code=503)
+        gemini_success = Mock(status_code=200)
+        gemini_success.json.return_value = {"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"scenes": [
+                {"description": "Presenter memegang kamera", "action": "menunjukkan kamera", "objects": ["kamera"], "text_regions": []},
+                {"description": "Foto contoh ditampilkan", "action": "memperlihatkan foto", "objects": ["foto"], "text_regions": []},
+            ]})
+        }]}}]}
+        post = Mock(side_effect=[zai_unavailable, gemini_success])
+        with patch.dict("os.environ", {
+            "ZAI_API_KEY": "zai-secret",
+            "GEMINI_API_KEY": "gemini-secret",
+            "GEMINI_VISION_MODEL": "gemini-primary",
+        }, clear=True):
+            result = analyze_video("video.mp4", runner=runner, post=post)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(result["primary_provider"], "zai")
+        self.assertEqual(result["fallback_reason"], "zai_http_503")
+        self.assertEqual(result["frames_analyzed"], 2)
+        self.assertEqual(post.call_count, 2)
 
     def test_live_request_uses_bounded_frames_and_redacts_api_key(self):
         def runner(args, **kwargs):
@@ -256,16 +358,16 @@ class VisualIntelligenceTests(unittest.TestCase):
         response.json.return_value = {"candidates": [{"content": {"parts": [{
             "text": json.dumps({"scenes": [
                 {"description": f"Frame {i}", "action": "terlihat", "objects": ["motor"], "text_regions": []}
-                for i in range(2)
+                for i in range(4)
             ]})
         }]}}]}
         post = Mock(return_value=response)
         result = analyze_video("video.mp4", api_key="secret-test", runner=runner, post=post)
         self.assertEqual(result["status"], "success")
-        self.assertEqual(result["frames_analyzed"], 2)
+        self.assertEqual(result["frames_analyzed"], 4)
         self.assertNotIn("secret-test", json.dumps(result))
         payload = post.call_args.kwargs["json"]
-        self.assertLessEqual(len(payload["contents"][0]["parts"]), 1 + 2 * 2)
+        self.assertLessEqual(len(payload["contents"][0]["parts"]), 1 + 2 * 4)
 
 
 if __name__ == "__main__":
