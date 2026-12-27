@@ -26,7 +26,7 @@ from adaptive_quality_control import assess_rendered_clips  # noqa: E402
 from scene_detection import detect_shot_boundaries  # noqa: E402
 from stage_cache import StageCache  # noqa: E402
 
-ANALYZER_VERSION = "AI_EDITORIAL_1.5"
+ANALYZER_VERSION = "AI_EDITORIAL_1.6"
 DEFAULT_JOB_ID = "PIPELINE-001"
 
 

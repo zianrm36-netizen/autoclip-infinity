@@ -433,6 +433,53 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
+    def test_grounded_product_review_fallback_survives_provider_exhaustion(self):
+        segments = [
+            {"start": 6.26, "end": 11.06, "text": "10 orang yang ada di belakang akan menentukan kamera Kodak Fix Pro mana yang hasil fotonya paling vintage"},
+            {"start": 11.06, "end": 15.94, "text": "Menurut gue, Kodak yang ini bisa ngehasilin paling vintage"},
+            {"start": 15.94, "end": 20.90, "text": "Tapi itu menurut pendapat gue, mereka akan lihat hasil fotonya dan menentukan mana yang paling bisa menghasilkan foto vintage"},
+            {"start": 20.90, "end": 25.02, "text": "Kamera Kodak pertama adalah Kodak Fix Pro FZ55"},
+            {"start": 25.02, "end": 28.36, "text": "Ini udah 16MP, optical zoom 5x"},
+            {"start": 28.36, "end": 31.70, "text": "Baterainya rechargeable, biasa untuk daily photography sama candid"},
+            {"start": 31.70, "end": 33.24, "text": "Ini hasil fotonya ya, kita lihat ya"},
+            {"start": 33.24, "end": 34.48, "text": "Satu, nantiin"},
+            {"start": 34.48, "end": 36.16, "text": "Dua"},
+            {"start": 36.16, "end": 39.06, "text": "Yang ini ada minimalis-minimalis mau wedding"},
+            {"start": 39.06, "end": 40.82, "text": "Warna gue suka"},
+            {"start": 40.82, "end": 44.62, "text": "Menurut gue yang gedung lagi"},
+            {"start": 44.62, "end": 49.78, "text": "Karena yang bikin ngedukung tuh gedung-gedungnya kan bukan kayak gedung-gedung yang sekarang"},
+            {"start": 49.78, "end": 53.18, "text": "Maksudnya kayak full kaca and stuff, itu kayak masih banyak kaca yang biru-biru"},
+            {"start": 53.18, "end": 55.98, "text": "Tonenya juga ngedukung sih, agak kuning-kuning yellowish"},
+            {"start": 55.98, "end": 56.48, "text": "Hiu kuningnya"},
+        ]
+
+        class EmptyThenProviderExhaustedRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.calls_made = 0
+            def route_call(self, messages):
+                self.calls.append(messages)
+                self.calls_made += 1
+                if self.calls_made == 1:
+                    return SimpleNamespace(ok=True, content='{"candidates":[]}')
+                return SimpleNamespace(ok=False, reason="provider_exhausted")
+
+        result = discover_candidates(
+            segments, [], {"strategy": {"campaign_type": "product_review"}},
+            EmptyThenProviderExhaustedRouter(), 216.8,
+        )
+        self.assertEqual(len(result["candidates"]), 1)
+        self.assertFalse(result["ai_verified"])
+        self.assertTrue(result["fallback_used"])
+        self.assertIn("provider_exhausted", result["fallback_reason"])
+        self.assertLessEqual(
+            result["candidates"][0]["segmen"]["hook"]["end"]
+            - result["candidates"][0]["segmen"]["hook"]["start"],
+            3.0,
+        )
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+
     def test_provider_failure_fails_closed(self):
         result=discover_candidates(SEGMENTS,[],{},FakeRouter(ok=False),35.0)
         self.assertEqual(result["status"],"unavailable")
