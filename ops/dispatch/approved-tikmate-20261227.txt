@@ -5,3 +5,5 @@ Language: id
 Processing: approved
 Drive OUTPUT upload: separately approved
 Scope: staging branch only; never modify or delete the INPUT source.
+
+Retry authorization: existing owner approval for the same exact source and output destination; attempt 2 after editorial hook recovery and cache invalidation.
