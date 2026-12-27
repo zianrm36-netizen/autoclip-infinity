@@ -127,6 +127,49 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertNotIn("zai-secret", json.dumps(result))
         self.assertNotIn("gemini-secret", json.dumps(result))
 
+    def test_zai_malformed_scene_schema_falls_back_to_gemini(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"20.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        zai_response = Mock()
+        zai_response.status_code = 200
+        zai_response.json.return_value = {"choices": [{"message": {"content": json.dumps({
+            "scenes": [{
+                "description": "Kamera terlihat",
+                "action": "dipegang",
+                "objects": [{"name": "kamera"}],
+                "text_regions": [],
+            }]
+        })}}]}
+        gemini_response = Mock()
+        gemini_response.status_code = 200
+        gemini_response.json.return_value = {"candidates": [{"content": {"parts": [{
+            "text": json.dumps({"scenes": [{
+                "description": "Kamera terlihat jelas",
+                "action": "sedang dipegang",
+                "objects": ["kamera"],
+                "text_regions": [],
+            }]})
+        }]}}]}
+        post = Mock(side_effect=[zai_response, gemini_response])
+        with patch.dict("os.environ", {
+            "ZAI_API_KEY": "zai-secret",
+            "GEMINI_API_KEY": "gemini-secret",
+            "GEMINI_VISION_MODEL": "gemini-3.5-flash-lite",
+        }, clear=True):
+            result = analyze_video("video.mp4", runner=runner, post=post)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["provider"], "gemini")
+        self.assertEqual(result["primary_provider"], "zai")
+        self.assertEqual(result["fallback_reason"], "zai_invalid_response")
+        self.assertEqual(result["frames_analyzed"], 1)
+        self.assertEqual(post.call_count, 2)
+        self.assertNotIn("zai-secret", json.dumps(result))
+        self.assertNotIn("gemini-secret", json.dumps(result))
+
     def test_zai_timeout_falls_back_to_gemini(self):
         def runner(args, **kwargs):
             if args[0] == "ffprobe":
