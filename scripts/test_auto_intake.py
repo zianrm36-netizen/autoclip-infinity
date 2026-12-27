@@ -239,8 +239,7 @@ class IntakeLedgerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             state_path = Path(temporary) / "processed.json"
             stderr = io.StringIO()
-            with patch.object(sys, "argv", ["auto_intake", "--state-file", str(state_path)]), \\
-                 patch.object(auto_intake, "list_input_files") as listing, redirect_stderr(stderr):
+            with patch.object(sys, "argv", ["auto_intake", "--state-file", str(state_path)]), patch.object(auto_intake, "list_input_files") as listing, redirect_stderr(stderr):
                 with self.assertRaises(SystemExit) as caught:
                     auto_intake.main()
             self.assertEqual(caught.exception.code, 2)
@@ -266,8 +265,7 @@ class IntakeLedgerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             other = {"drive_id": "other", "name": "other.mp4", "size_bytes": 10, "modified_at": "t"}
-            with patch.object(auto_intake, "list_input_files", return_value=[other]), \\
-                 patch.object(auto_intake, "run") as command:
+            with patch.object(auto_intake, "list_input_files", return_value=[other]), patch.object(auto_intake, "run") as command:
                 with self.assertRaisesRegex(RuntimeError, "Exact Drive INPUT file not found"):
                     auto_intake.process_one(state_path, root / "work", "auto", 2, "wanted.mp4")
             command.assert_not_called()
