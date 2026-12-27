@@ -49,15 +49,33 @@ class VisualIntelligenceTests(unittest.TestCase):
         result = _parse_model_json("Berikut hasil analisis:\n```json\n" + valid + "\n```", [2.0])
         self.assertEqual(result[0]["description"], "Motor terlihat dari samping")
 
-    def test_attaches_only_nearby_frame_evidence(self):
+    def test_attaches_only_temporally_local_frame_evidence(self):
         candidates = [{"start_seconds": 10, "end_seconds": 20}]
         scenes = [
+            {"timestamp_seconds": 8.5, "description": "near opening"},
             {"timestamp_seconds": 15, "description": "panel motor"},
-            {"timestamp_seconds": 80, "description": "jauh"},
+            {"timestamp_seconds": 21.5, "description": "near ending"},
+            {"timestamp_seconds": 6.9, "description": "unrelated earlier scene"},
+            {"timestamp_seconds": 23.1, "description": "unrelated later scene"},
+            {"timestamp_seconds": 80, "description": "far away"},
         ]
         result = attach_visual_context(candidates, scenes)
-        self.assertEqual(len(result[0]["visual_context"]), 1)
-        self.assertEqual(result[0]["visual_context"][0]["description"], "panel motor")
+        descriptions = [scene["description"] for scene in result[0]["visual_context"]]
+        self.assertEqual(descriptions, ["panel motor", "near opening", "near ending"])
+        self.assertNotIn("unrelated earlier scene", descriptions)
+        self.assertNotIn("unrelated later scene", descriptions)
+
+    def test_does_not_attach_a_distant_frame_before_candidate_start(self):
+        candidates = [{"start_seconds": 66, "end_seconds": 91.88}]
+        scenes = [
+            {"timestamp_seconds": 54.2, "description": "unrelated earlier review segment"},
+            {"timestamp_seconds": 90.333, "description": "participants reviewing sample photos"},
+        ]
+        result = attach_visual_context(candidates, scenes)
+        self.assertEqual(
+            [scene["description"] for scene in result[0]["visual_context"]],
+            ["participants reviewing sample photos"],
+        )
 
     def test_missing_key_fails_closed_without_video_access(self):
         result = analyze_video("missing.mp4", api_key="")
