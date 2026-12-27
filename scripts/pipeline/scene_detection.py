@@ -37,7 +37,9 @@ def detect_shot_boundaries(
         for scene in scenes[:MAX_SCENES]:
             start = _seconds(scene[0])
             end = _seconds(scene[1])
-            if end <= start or end - start < MIN_SCENE_SECONDS:
+            if end <= start:
+                raise ValueError("scene end must be after scene start")
+            if end - start < MIN_SCENE_SECONDS:
                 continue
             boundaries.append({
                 "scene_index": len(boundaries),
