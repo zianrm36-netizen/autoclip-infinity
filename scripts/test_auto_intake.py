@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import io
 import tempfile
 import unittest
@@ -13,6 +14,65 @@ from scripts import auto_intake
 
 
 class IntakeLedgerTests(unittest.TestCase):
+    def test_whisper_auto_language_uses_none_and_cleans_temporary_audio(self):
+        calls = {}
+
+        class FakeWhisperModel:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def transcribe(self, audio_path, **kwargs):
+                calls.update(kwargs)
+                segment = SimpleNamespace(text="hello", start=0.0, end=1.0)
+                info = SimpleNamespace(language="id", language_probability=0.99)
+                return [segment], info
+
+        def fake_ffmpeg(command, timeout):
+            Path(command[-1]).write_bytes(b"temporary wav")
+            return SimpleNamespace(stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video = root / "source.mp4"
+            video.touch()
+            output = root / "out"
+            output.mkdir()
+            fake_module = SimpleNamespace(WhisperModel=FakeWhisperModel)
+            with patch.dict(sys.modules, {"faster_whisper": fake_module}), patch.object(
+                auto_intake, "run", side_effect=fake_ffmpeg
+            ):
+                auto_intake.transcribe(video, output, "auto")
+            self.assertIsNone(calls["language"])
+            self.assertFalse((output / "audio.wav").exists())
+            report = json.loads((output / "whisper_report.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["language"], "id")
+
+    def test_whisper_failure_still_removes_temporary_audio(self):
+        class FailingWhisperModel:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def transcribe(self, audio_path, **kwargs):
+                raise ValueError("simulated Whisper failure")
+
+        def fake_ffmpeg(command, timeout):
+            Path(command[-1]).write_bytes(b"temporary wav")
+            return SimpleNamespace(stdout="", stderr="")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video = root / "source.mp4"
+            video.touch()
+            output = root / "out"
+            output.mkdir()
+            fake_module = SimpleNamespace(WhisperModel=FailingWhisperModel)
+            with patch.dict(sys.modules, {"faster_whisper": fake_module}), patch.object(
+                auto_intake, "run", side_effect=fake_ffmpeg
+            ):
+                with self.assertRaisesRegex(ValueError, "simulated Whisper failure"):
+                    auto_intake.transcribe(video, output, "auto")
+            self.assertFalse((output / "audio.wav").exists())
+
     def test_state_round_trip_is_atomic_and_schema_checked(self):
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / "state" / "processed.json"
