@@ -1316,15 +1316,21 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
         self.assertLess(install, configure)
         self.assertIn("FIFO queue claims are disabled", workflow)
 
-    def test_bridge_staging_deployment_is_archived_and_not_active(self):
+    def test_legacy_cloudflare_and_drive_workflows_are_archived(self):
         root = Path(__file__).resolve().parents[1]
-        active = root / ".github" / "workflows" / "deploy-autoclip-bridge-staging.yml"
-        archived = root / ".github" / "legacy-workflows" / "deploy-autoclip-bridge-staging.yml"
-        self.assertFalse(active.exists())
-        self.assertTrue(archived.is_file())
-        archived_content = archived.read_text(encoding="utf-8")
-        self.assertIn("ARCHIVED", archived_content)
-        self.assertIn("Cloudflare Worker/D1 staging deployment is paused", archived_content)
+        archived_files = {
+            "deploy-autoclip-bridge-staging.yml": "Cloudflare Worker/D1 staging deployment is paused",
+            "deploy-autoclip-bridge.yml": "Production Cloudflare Worker/D1 deployment is paused",
+            "cloud-drive-test.yml": "Legacy Drive video test is paused",
+        }
+        for filename, notice in archived_files.items():
+            active = root / ".github" / "workflows" / filename
+            archived = root / ".github" / "legacy-workflows" / filename
+            self.assertFalse(active.exists(), f"{filename} must not remain an active workflow")
+            self.assertTrue(archived.is_file(), f"{filename} must be preserved in the archive")
+            archived_content = archived.read_text(encoding="utf-8")
+            self.assertIn("ARCHIVED", archived_content)
+            self.assertIn(notice, archived_content)
 
         config = (root / "bridge" / "wrangler.staging.toml").read_text(
             encoding="utf-8"

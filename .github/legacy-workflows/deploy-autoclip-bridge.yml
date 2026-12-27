@@ -1,3 +1,6 @@
+# ARCHIVED: Production Cloudflare Worker/D1 deployment is paused and requires separate explicit user approval.
+# This file is outside .github/workflows and is not executable by GitHub Actions.
+
 name: Deploy AUTOCLIP Bridge
 
 on:

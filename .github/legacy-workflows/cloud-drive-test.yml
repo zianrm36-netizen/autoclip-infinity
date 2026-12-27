@@ -1,3 +1,6 @@
+# ARCHIVED: Legacy Drive video test is paused; it downloads/processes real INPUT media and is not part of the active pipeline.
+# This file is outside .github/workflows and is not executable by GitHub Actions.
+
 name: AUTOCLIP INFINITY DRIVE TEST
 
 on:
