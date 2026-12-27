@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from scripts.pipeline.adaptive_quality_control import (
-    _parse_ai_review, assess_rendered_clips, inspect_rendered_clip,
+    VISION_FRAMES_PER_CLIP, _build_review_prompt, _parse_ai_review, assess_rendered_clips, inspect_rendered_clip,
 )
 
 
@@ -91,6 +91,20 @@ class SequenceRouter:
 
 
 class AdaptiveQualityControlTests(unittest.TestCase):
+    def test_product_review_qc_distinguishes_spoken_specs_from_live_stress_tests(self):
+        prompt = _build_review_prompt(
+            [{
+                "index": 0,
+                "clip": {"category": "HOOK", "evidence": "Waterproof dan shockproof; hasil foto alam juara"},
+                "visual_evidence": [{"description": "Kamera dipegang presenter dan foto gunung ditampilkan"}],
+            }],
+            {"campaign_type": "product_review"},
+        )
+        self.assertIn("distinguish spoken specifications from demonstrations", prompt)
+        self.assertIn("do not require a live waterproof/shockproof stress test", prompt)
+        self.assertIn("A visible product plus a sample photo can support", prompt)
+        self.assertEqual(VISION_FRAMES_PER_CLIP, 4)
+
     def test_technical_inspection_passes_h264_portrait_full_decode(self):
         with tempfile.TemporaryDirectory() as td:
             clip = clip_fixture(Path(td) / "clip.mp4")
