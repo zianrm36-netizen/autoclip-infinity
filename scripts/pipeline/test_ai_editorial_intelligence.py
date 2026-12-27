@@ -550,6 +550,59 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
+    def test_empty_product_review_prefers_single_camera_feature_demo_verdict_arc(self):
+        segments = [
+            {"start": 60.44, "end": 61.76, "text": "Satu, dua"},
+            {"start": 61.76, "end": 66.02, "text": "Sekarang kamera kedua ya"},
+            {"start": 66.02, "end": 67.98, "text": "Kodak Pix Pro P1"},
+            {"start": 67.98, "end": 71.88, "text": "Ini dia udah waterproof, shockproof, layarnya bisa di-flip temen-temen"},
+            {"start": 71.88, "end": 74.40, "text": "Sedap"},
+            {"start": 74.40, "end": 75.38, "text": "Dan ring light"},
+            {"start": 75.38, "end": 78.90, "text": "Cocok buat traveling sama adventure, cocok sih ya buat traveling ya"},
+            {"start": 78.90, "end": 79.94, "text": "Coba kita hasil fotonya"},
+            {"start": 79.94, "end": 82.00, "text": "Wih, dia sih kena di ombak ya"},
+            {"start": 82.00, "end": 83.14, "text": "Kena di Jepang"},
+            {"start": 83.14, "end": 86.44, "text": "Tapi kalau foto alam sih, dia juara sih ya"},
+            {"start": 86.44, "end": 87.38, "text": "Foto alam juara"},
+            {"start": 87.38, "end": 91.94, "text": "Ini di dalam ruangan, kesepiannya sih berasa dia"},
+            {"start": 91.94, "end": 93.40, "text": "Abis putus"},
+        ]
+
+        class AlwaysEmptyRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.responses = [
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                ]
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+
+        result = discover_candidates(
+            segments, [], {"strategy": {"campaign_type": "product_review"}},
+            AlwaysEmptyRouter(), 216.8,
+        )
+        self.assertEqual(len(result["candidates"]), 1)
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["start_seconds"], 66.02)
+        self.assertEqual(candidate["segmen"]["hook"]["teks"], "Kodak Pix Pro P1")
+        self.assertIn("waterproof", candidate["segmen"]["attention"]["teks"])
+        self.assertIn("ombak", candidate["segmen"]["reveal"]["teks"])
+        self.assertIn("Abis putus", candidate["segmen"]["payoff"]["teks"])
+        self.assertGreaterEqual(candidate["duration_seconds"], 25.0)
+        self.assertGreaterEqual(
+            (candidate["segmen"]["reveal"]["start"] - candidate["start_seconds"])
+            / candidate["duration_seconds"],
+            0.40,
+        )
+        self.assertFalse(result["ai_verified"])
+        self.assertTrue(result["fallback_used"])
+        self.assertIn("pending_ai_verification", result["fallback_reason"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+
     def test_provider_failure_fails_closed(self):
         result=discover_candidates(SEGMENTS,[],{},FakeRouter(ok=False),35.0)
         self.assertEqual(result["status"],"unavailable")
