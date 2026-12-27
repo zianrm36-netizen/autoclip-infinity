@@ -10,7 +10,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: autoclip-issues-relay-${{ github.event.issue.id }}
+  group: autoclip-issues-relay-global
   cancel-in-progress: false
 
 jobs:
@@ -52,8 +52,25 @@ jobs:
           echo "RELAY_COMMAND_CONSUMED"
           echo "proceed=true" >> "$GITHUB_OUTPUT"
 
+      - name: Skip when another staging pipeline run is queued or active
+        id: active
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+          RUNS_JSON="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/cloud-full-pipeline.yml/runs?branch=cloud-agent-integration-staging&per_page=20")"
+          ACTIVE_COUNT="$(jq '[.workflow_runs[] | select(.status == "queued" or .status == "pending" or .status == "in_progress" or .status == "waiting")] | length' <<< "$RUNS_JSON")"
+          if (( ACTIVE_COUNT > 0 )); then
+            echo "RELAY_SKIPPED_ACTIVE_PIPELINE: another staging run is already queued or active"
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" -f state=closed >/dev/null
+            echo "proceed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "proceed=true" >> "$GITHUB_OUTPUT"
+
       - name: Build workflow dispatch payload
-        if: steps.consume.outputs.proceed == 'true'
+        if: steps.consume.outputs.proceed == 'true' && steps.active.outputs.proceed == 'true'
         env:
           JOB_ID: ${{ steps.command.outputs.job_id }}
           VIDEO_FILE: ${{ steps.command.outputs.video_file }}
