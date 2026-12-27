@@ -243,7 +243,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
             if not getattr(response,"ok",False) or not isinstance(getattr(response,"content",None),str):
                 raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")
             result=parse_response(response.content,segments,float(source_duration),max_candidates)
-            if result["candidates"] or not result["rejected_candidates"] or attempt == 1:
+            if result["candidates"] or attempt == 1:
                 result["repair_attempted"]=attempt > 0
                 if repair_notes:
                     result["repair_feedback"]=repair_notes[-1200:]
