@@ -1291,7 +1291,7 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
         self.assertIn("grep -Fx 'gdrive:'", configure_block)
         self.assertIn("inputs.run_queue == true", configure_block)
 
-    def test_queue_claim_remains_manual_and_staging_only(self):
+    def test_queue_claim_remains_manual_and_requires_separate_consents_and_exact_task(self):
         workflow = (
             Path(__file__).resolve().parents[1]
             / ".github" / "workflows" / "cloud-agent-runner.yml"
@@ -1303,10 +1303,18 @@ class CloudRunnerWorkflowContractTests(unittest.TestCase):
         self.assertIn("github.event_name == 'workflow_dispatch'", condition)
         self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", condition)
         self.assertIn("inputs.run_queue == true", condition)
+        self.assertIn("inputs.confirm_processing == true", condition)
+        self.assertIn("inputs.confirm_drive_upload == true", condition)
+        self.assertIn("inputs.task_id != ''", condition)
+        self.assertIn("CLOUD_AGENT_TASK_ID: ${{ inputs.task_id }}", workflow)
+        self.assertGreaterEqual(workflow.count("inputs.confirm_processing == true"), 6)
 
-
-
-
+        validate = workflow.index("name: Validate explicit queue approvals and exact task ID")
+        install = workflow.index("name: Install rclone for cloud Drive preflight")
+        configure = workflow.index("name: Configure Google Drive for the cloud worker")
+        self.assertLess(validate, install)
+        self.assertLess(install, configure)
+        self.assertNotIn("FIFO queue claims are permitted", workflow)
 
     def test_bridge_staging_deployment_is_manual_and_staging_only(self):
         root = Path(__file__).resolve().parents[1]
