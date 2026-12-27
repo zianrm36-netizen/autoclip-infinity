@@ -145,6 +145,24 @@ def choose_candidate(
     return None, None
 
 
+def completed_duplicate(
+    state: dict[str, Any], item: dict[str, Any], source_sha256: str, current_key: str
+) -> dict[str, Any] | None:
+    for key, record in state["files"].items():
+        if key == current_key or not isinstance(record, dict):
+            continue
+        if record.get("status") != "completed" or record.get("source_sha256") != source_sha256:
+            continue
+        same_identity = (
+            record.get("drive_id") == item["drive_id"]
+            if item["drive_id"]
+            else record.get("name") == item["name"]
+        )
+        if same_identity:
+            return record
+    return None
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -314,6 +332,22 @@ def process_one(state_path: Path, work_dir: Path, language: str, max_attempts: i
         if source_path.stat().st_size != item["size_bytes"]:
             raise RuntimeError("Downloaded source size differs from Drive inventory")
         source_hash = sha256_file(source_path)
+
+        # SHA-256 is the final idempotency check for the same Drive object.
+        duplicate = completed_duplicate(state, item, source_hash, key)
+        if duplicate is not None:
+            record.update({
+                "status": "completed",
+                "source_sha256": source_hash,
+                "completed_at": utc_now(),
+                "result": {
+                    "deduplicated": True,
+                    "duplicate_of_job_id": duplicate.get("job_id"),
+                },
+            })
+            write_state(state_path, state)
+            print("INTAKE_DEDUPLICATED:", item["name"], "matches", duplicate.get("job_id"))
+            return 0
 
         # Re-read the source listing after download to detect replacement races.
         current = {source_key(value): value for value in list_input_files()}
