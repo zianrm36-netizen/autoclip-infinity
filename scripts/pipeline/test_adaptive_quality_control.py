@@ -78,6 +78,18 @@ class FakeRouter:
         return SimpleNamespace(ok=self.ok, content=self.content)
 
 
+
+class SequenceRouter:
+    def __init__(self, contents):
+        self.contents = list(contents)
+        self.calls = []
+
+    def route_call(self, messages):
+        self.calls.append(messages)
+        index = min(len(self.calls) - 1, len(self.contents) - 1)
+        return SimpleNamespace(ok=True, content=self.contents[index])
+
+
 class AdaptiveQualityControlTests(unittest.TestCase):
     def test_technical_inspection_passes_h264_portrait_full_decode(self):
         with tempfile.TemporaryDirectory() as td:
@@ -211,6 +223,30 @@ class AdaptiveQualityControlTests(unittest.TestCase):
         self.assertEqual(result["diagnostics"]["error_type"], "ValueError")
         self.assertIn("not valid JSON", result["diagnostics"]["error_message"])
         self.assertEqual(result["clips"][0]["status"], "review")
+
+
+    def test_ai_review_parser_accepts_fenced_json_without_relaxing_schema(self):
+        parsed = _parse_ai_review(" ```json" + chr(10) + ai_response() + chr(10) + "``` ", 1)
+        self.assertEqual(parsed[0]["decision"], "pass")
+        self.assertEqual(parsed[0]["score"], 9)
+
+    def test_ai_review_repairs_one_malformed_response_then_validates(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            router = SequenceRouter(["not json", ai_response()])
+            result = assess_rendered_clips(
+                [clip], [candidate_fixture()], {}, router,
+                enable_visual_review=True,
+                vision_analyzer=lambda path, max_frames: {
+                    "status": "success", "provider": "gemini",
+                    "frames_analyzed": 2, "scenes": [{"description": "visual"}],
+                },
+                runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["ai_review_attempts"], 2)
+        self.assertEqual(len(router.calls), 2)
+        self.assertIn("FORMAT REPAIR REQUIRED", router.calls[1][0]["content"])
 
     def test_failed_render_never_reaches_ai_router(self):
         router = FakeRouter()

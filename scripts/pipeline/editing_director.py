@@ -11,6 +11,8 @@ SUBTITLE_STYLES = {"default", "bold", "clean", "compact"}
 STAGE_ORDER = ("hook", "attention", "reveal", "payoff")
 MAX_OVERLAY_CHARS = 90
 MAX_STAGE_OVERLAY_SECONDS = 2.5
+MAX_SCHEMA_REPAIR_ATTEMPTS = 2
+MAX_RESPONSE_CHARS = 18_000
 
 
 def _safe_error_message(exc: Exception) -> str:
@@ -33,12 +35,33 @@ def _clean_text(value: Any, field: str) -> str:
     return value
 
 
+def _load_json_object(content: str, label: str) -> dict[str, Any]:
+    """Accept plain/fenced JSON or a single embedded object; validate schema separately."""
+    if not isinstance(content, str) or len(content) > MAX_RESPONSE_CHARS:
+        raise ValueError(f"{label} response missing or oversized")
+    raw = content.strip()
+    fenced = re.fullmatch(r"\`\`\`(?:json)?\s*(.*?)\s*\`\`\`", raw, flags=re.IGNORECASE | re.DOTALL)
+    if fenced:
+        raw = fenced.group(1).strip()
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        start, end = raw.find("{"), raw.rfind("}")
+        if start >= 0 and end > start:
+            try:
+                data = json.loads(raw[start:end + 1])
+            except json.JSONDecodeError as nested:
+                raise ValueError(f"{label} response bukan JSON valid") from nested
+        else:
+            raise ValueError(f"{label} response bukan JSON valid") from exc
+    if not isinstance(data, dict):
+        raise ValueError(f"{label} response harus berupa object")
+    return data
+
+
 def parse_directions(content: str, candidate_count: int) -> list[dict[str, str]]:
     """Legacy parser retained for callers that still request one direction per clip."""
-    try:
-        data = json.loads(content)
-    except json.JSONDecodeError as exc:
-        raise ValueError("respons editing director bukan JSON valid") from exc
+    data = _load_json_object(content, "respons editing director")
     items = data.get("directions") if isinstance(data, dict) else None
     if not isinstance(items, list) or len(items) != candidate_count:
         raise ValueError("jumlah editing directions tidak sesuai kandidat")
@@ -113,11 +136,8 @@ def _stage_specs(candidate: dict[str, Any]) -> list[dict[str, Any]]:
 
 def parse_adaptive_directions(content: str, candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Require one bounded creative direction for every available editorial stage."""
-    try:
-        data = json.loads(content)
-    except json.JSONDecodeError as exc:
-        raise ValueError("respons editing director bukan JSON valid") from exc
-    items = data.get("directions") if isinstance(data, dict) else None
+    data = _load_json_object(content, "respons editing director")
+    items = data.get("directions")
     if not isinstance(items, list) or len(items) != len(candidates):
         raise ValueError("jumlah adaptive directions tidak sesuai kandidat")
     result, seen = [], set()
@@ -220,11 +240,29 @@ def direct_candidates(
         + "\nAI-selected editorial candidates:\n"
         + json.dumps(compact, ensure_ascii=False)
     )
+    repair_attempts = 0
     try:
-        response = router.route_call([{"role": "user", "content": prompt}])
-        if not response.ok or not isinstance(response.content, str):
-            raise ValueError("provider tidak memberi jawaban")
-        directions = parse_adaptive_directions(response.content, bounded)
+        directions = None
+        for attempt in range(1, MAX_SCHEMA_REPAIR_ATTEMPTS + 1):
+            repair_attempts = attempt
+            response = router.route_call([{"role": "user", "content": prompt}])
+            if not response.ok or not isinstance(response.content, str):
+                raise ValueError("provider tidak memberi jawaban")
+            try:
+                directions = parse_adaptive_directions(response.content, bounded)
+                break
+            except ValueError as exc:
+                if attempt >= MAX_SCHEMA_REPAIR_ATTEMPTS:
+                    raise
+                prompt = (
+                    prompt
+                    + "\n\nFORMAT REPAIR REQUIRED: Previous response failed strict schema "
+                    + "validation (" + _safe_error_message(exc) + "). Return one complete "
+                    + "JSON object matching the requested schema exactly, without markdown "
+                    + "fences or commentary."
+                )
+        if directions is None:
+            raise ValueError("editing director schema repair attempts exhausted")
         enriched = [dict(candidate) for candidate in candidates]
         normalized = []
         for direction in directions:
@@ -256,11 +294,13 @@ def direct_candidates(
             })
         return {
             "status": "success", "directions": normalized, "candidates": enriched,
+            "repair_attempts": repair_attempts,
             "execution_authorized": False, "drive_write_authorized": False,
         }
     except Exception as exc:
         return {
             "status": "unavailable", "directions": [],
+            "repair_attempts": repair_attempts,
             "reason": f"provider_or_parse_error:{type(exc).__name__}:{_safe_error_message(exc)}",
             "candidates": [dict(candidate) for candidate in candidates],
             "execution_authorized": False, "drive_write_authorized": False,

@@ -23,6 +23,18 @@ class FakeRouter:
         return FakeResponse(self.content, self.ok)
 
 
+
+class SequenceRouter:
+    def __init__(self, contents):
+        self.contents = list(contents)
+        self.calls = []
+
+    def route_call(self, messages):
+        self.calls.append(messages)
+        index = min(len(self.calls) - 1, len(self.contents) - 1)
+        return FakeResponse(self.contents[index])
+
+
 def harp_candidate():
     return {
         "tipe": "harp",
@@ -177,8 +189,25 @@ class EditingDirectorTests(unittest.TestCase):
         result = direct_candidates([candidate], FakeRouter('{"directions":[]}'))
         self.assertEqual(result["status"], "unavailable")
         self.assertIn("jumlah adaptive directions", result["reason"])
+        self.assertEqual(result["repair_attempts"], 2)
         self.assertNotIn("overlay_events", result["candidates"][0])
         self.assertNotIn("on_screen_text", result["candidates"][0])
+
+
+    def test_adaptive_parser_accepts_fenced_json(self):
+        parsed = parse_adaptive_directions(
+            " ```json" + chr(10) + json.dumps(adaptive_payload()) + chr(10) + "``` ",
+            [harp_candidate()],
+        )
+        self.assertEqual(parsed[0]["stages"][0]["stage"], "hook")
+
+    def test_director_repairs_one_invalid_schema_response(self):
+        router = SequenceRouter(['{"directions":[]}', json.dumps(adaptive_payload())])
+        result = direct_candidates([harp_candidate()], router)
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["repair_attempts"], 2)
+        self.assertEqual(len(router.calls), 2)
+        self.assertIn("FORMAT REPAIR REQUIRED", router.calls[1][0]["content"])
 
     def test_rejects_model_authored_timing_fields(self):
         candidate = harp_candidate()
