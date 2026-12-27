@@ -180,6 +180,28 @@ class EditorialDiscoveryTests(unittest.TestCase):
             segments, 1.0, 1.5,
         ))
 
+    def test_candidate_window_is_trimmed_to_the_grounded_hook_start(self):
+        data = payload()
+        data["candidates"][0]["start_seconds"] = 0.0
+        data["candidates"][0]["stages"]["hook"]["start_seconds"] = 0.5
+        result = parse_response(json.dumps(data, ensure_ascii=False), SEGMENTS, 35.0)
+        self.assertEqual(len(result["candidates"]), 1)
+        candidate = result["candidates"][0]
+        self.assertEqual(candidate["start_seconds"], 0.5)
+        self.assertEqual(candidate["end_seconds"], 35.0)
+        self.assertAlmostEqual(candidate["duration_seconds"], 34.5)
+
+    def test_rejected_hook_timestamp_is_included_in_repair_context(self):
+        from scripts.pipeline.ai_editorial_intelligence import _rejection_context
+        data = payload()["candidates"][0]
+        data["start_seconds"] = 0.0
+        data["stages"]["hook"]["start_seconds"] = 2.5
+        context = _rejection_context(
+            data, SEGMENTS, "candidate 0 does not start at a valid hook"
+        )
+        self.assertEqual(context["rejected_stage"]["name"], "hook")
+        self.assertTrue(context["rejected_stage"]["nearby_transcript"])
+
     def test_rejects_unverifiable_transcript_evidence(self):
         data=payload()
         data["candidates"][0]["stages"]["hook"]["text"]="Kamera ini harganya paling murah."
