@@ -2,7 +2,7 @@
 
 **Last updated:** 2026-12-27  
 **Repository:** `zianrm36-netizen/autoclip-infinity`  
-**Main head:** `c44f792529a7aab8759ca16a30c19b76287c5606`  
+**Main code baseline at audit time (before this docs-only PR):** `c44f792529a7aab8759ca16a30c19b76287c5606`  
 **Staging head:** `8848b8658ba3d37eaea2ab76b8e30f4472cb4df6`  
 **Status:** Engineering hardening and CI are green. Real-source QC and publication verification remain open; production readiness is not claimed.
 
