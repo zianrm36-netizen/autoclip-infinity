@@ -13,7 +13,6 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -263,6 +262,19 @@ def run_pipeline(video: Path, output_dir: Path, job_id: str, language: str) -> d
     }
 
 
+def scan_only(state_path: Path, max_attempts: int) -> int:
+    state = read_state(state_path)
+    files = list_input_files()
+    item, key = choose_candidate(files, state, max_attempts)
+    write_state(state_path, state)
+    if item is None or key is None:
+        print("INTAKE_SCAN_ELIGIBLE=false")
+    else:
+        print("INTAKE_SCAN_ELIGIBLE=true")
+        print("INTAKE_SCAN_SOURCE:", json.dumps(item, ensure_ascii=False))
+    return 0
+
+
 def process_one(state_path: Path, work_dir: Path, language: str, max_attempts: int) -> int:
     state = read_state(state_path)
     files = list_input_files()
@@ -350,11 +362,14 @@ def main() -> int:
     parser.add_argument("--work-dir", type=Path, default=Path("auto-intake-work"))
     parser.add_argument("--language", default="id")
     parser.add_argument("--max-attempts", type=int, default=MAX_ATTEMPTS)
+    parser.add_argument("--scan-only", action="store_true", help="List eligibility without downloading or processing")
     args = parser.parse_args()
     if args.max_attempts < 1 or args.max_attempts > 2:
         parser.error("--max-attempts must be 1 or 2")
     if not args.language.isalpha() or len(args.language) > 8:
         parser.error("--language must be a short language code")
+    if args.scan_only:
+        return scan_only(args.state_file, args.max_attempts)
     args.work_dir.mkdir(parents=True, exist_ok=True)
     return process_one(args.state_file, args.work_dir, args.language, args.max_attempts)
 
