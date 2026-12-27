@@ -23,6 +23,8 @@ permissions:
 
 jobs:
   transcription:
+    # Legacy single-provider transcription workflow is disabled; use the approved cloud-full-pipeline workflow.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 180
 
