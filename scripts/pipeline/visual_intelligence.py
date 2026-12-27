@@ -80,16 +80,11 @@ def extract_frame(video_path: Path, timestamp: float, runner=subprocess.run) -> 
 def _parse_model_json(text: str, timestamps: list[float]) -> list[dict[str, Any]]:
     if not isinstance(text, str) or not text.strip():
         raise VisualAnalysisError("respons vision provider kosong")
-    cleaned = text.strip()
-    if cleaned.startswith("```"):
-        import re
-        cleaned = re.sub(r"^```(?:json)?\\s*", "", cleaned, flags=re.IGNORECASE)
-        cleaned = re.sub(r"\\s*```$", "", cleaned)
-    first, last = cleaned.find("{"), cleaned.rfind("}")
-    if first < 0 or last <= first:
+    match = re.search(r"\{.*\}", text.strip(), flags=re.DOTALL)
+    if not match:
         raise VisualAnalysisError("respons vision provider tidak berisi object JSON")
     try:
-        payload = json.loads(cleaned[first:last + 1])
+        payload = json.loads(match.group(0))
     except json.JSONDecodeError as exc:
         raise VisualAnalysisError("respons vision provider bukan JSON valid") from exc
     scenes = payload.get("scenes") if isinstance(payload, dict) else None
@@ -119,7 +114,6 @@ def _parse_model_json(text: str, timestamps: list[float]) -> list[dict[str, Any]
             "text_regions": text_regions,
         })
     return normalized
-
 
 def analyze_video(
     video_path: Path | str,
