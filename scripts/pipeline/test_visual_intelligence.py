@@ -127,6 +127,32 @@ class VisualIntelligenceTests(unittest.TestCase):
         self.assertNotIn("zai-secret", json.dumps(result))
         self.assertNotIn("gemini-secret", json.dumps(result))
 
+    def test_zai_structured_scene_labels_are_normalized(self):
+        def runner(args, **kwargs):
+            if args[0] == "ffprobe":
+                return FakeCompleted(b"20.0")
+            return FakeCompleted(b"jpeg-bytes")
+
+        response = Mock()
+        response.status_code = 200
+        response.json.return_value = {"choices": [{"message": {"content": json.dumps({
+            "scenes": [{
+                "description": "Kamera terlihat jelas",
+                "action": "sedang dipegang",
+                "objects": [{"name": "kamera"}, {"label": "tangan"}],
+                "text_regions": [{"text": "Kodak"}, {"content": "16MP"}],
+            }]
+        })}}]}
+        post = Mock(return_value=response)
+        with patch.dict("os.environ", {"ZAI_API_KEY": "zai-secret", "GEMINI_API_KEY": ""}, clear=True):
+            result = analyze_video("video.mp4", runner=runner, post=post)
+
+        self.assertEqual(result["status"], "success")
+        self.assertEqual(result["provider"], "zai")
+        self.assertEqual(result["scenes"][0]["objects"], ["kamera", "tangan"])
+        self.assertEqual(result["scenes"][0]["text_regions"], ["Kodak", "16MP"])
+        post.assert_called_once()
+
     def test_zai_malformed_scene_schema_falls_back_to_gemini(self):
         def runner(args, **kwargs):
             if args[0] == "ffprobe":
@@ -139,7 +165,7 @@ class VisualIntelligenceTests(unittest.TestCase):
             "scenes": [{
                 "description": "Kamera terlihat",
                 "action": "dipegang",
-                "objects": [{"name": "kamera"}],
+                "objects": [123],
                 "text_regions": [],
             }]
         })}}]}
@@ -150,7 +176,7 @@ class VisualIntelligenceTests(unittest.TestCase):
                 "description": "Kamera terlihat jelas",
                 "action": "sedang dipegang",
                 "objects": ["kamera"],
-                "text_regions": [],
+                "text_regions": [{"text": "Kodak logo"}],
             }]})
         }]}}]}
         post = Mock(side_effect=[zai_response, gemini_response])
