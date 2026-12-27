@@ -1455,7 +1455,7 @@ class HarpStageCheckpointTests(unittest.TestCase):
                 analyzer_version="3.2",
             ))
 
-    def test_pipeline_ignores_legacy_harp_checkpoint_arguments(self):
+    def test_pipeline_resumes_editorial_stages_from_checkpoint_cache(self):
         from scripts.pipeline import full_pipeline as pipeline
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
