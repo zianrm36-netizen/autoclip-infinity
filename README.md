@@ -17,9 +17,9 @@ Cloud-operated, free-first AI video clipping pipeline. GitHub Actions is the exe
 
 - **Execution:** GitHub Actions cloud runners; no local Android video processing.
 - **Storage:** dedicated Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT`.
-- **AI:** dynamic, free-first provider routing with bounded fallback and response validation. The real-video workflow can route dynamically across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider eligibility and quota are evaluated per run; no paid service may be activated without separate approval.
+- **AI:** dynamic, free-first provider routing with bounded fallback and response validation. The real-video workflow can route dynamically across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider availability, health, and response validity are evaluated per run; no paid service may be activated without separate approval.
 - **Editorial:** AI-first discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg 720×1280 rendering, FFprobe/FFmpeg integrity checks, and post-render Adaptive QC.
-- **Mobile control:** Termux `workspace` launcher is optional. Codespaces is optional for development. Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path.
+- **Mobile control:** Termux is optional mobile remote-control tooling. Codespaces is optional for development. Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path.
 
 ## Safety and execution rules
 
