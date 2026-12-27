@@ -1455,7 +1455,7 @@ class HarpStageCheckpointTests(unittest.TestCase):
                 analyzer_version="3.2",
             ))
 
-    def test_pipeline_ignores_legacy_harp_checkpoint_arguments(self):
+    def test_pipeline_resumes_editorial_stages_from_checkpoint_cache(self):
         from scripts.pipeline import full_pipeline as pipeline
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1499,9 +1499,11 @@ class HarpStageCheckpointTests(unittest.TestCase):
                 )
             self.assertEqual(first["status"], "completed_no_candidates")
             self.assertEqual(second["status"], "completed_no_candidates")
-            self.assertTrue(first["legacy_harp_checkpoint_ignored"])
-            self.assertTrue(second["legacy_harp_checkpoint_ignored"])
-            self.assertEqual(discover.call_count, 2)
+            self.assertTrue(first["stage_cache_enabled"])
+            self.assertTrue(second["stage_cache_enabled"])
+            self.assertIn("editorial_discovery", first["stage_cache"]["saved"])
+            self.assertIn("editorial_discovery", second["stage_cache"]["restored"])
+            self.assertEqual(discover.call_count, 1)
             verify.assert_not_called()
             render.assert_not_called()
             self.assertFalse((old_checkpoint / "harp_analysis.json").exists())

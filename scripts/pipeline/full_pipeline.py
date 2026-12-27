@@ -22,6 +22,7 @@ from editing_director import direct_candidates  # noqa: E402
 from campaign_intelligence import analyze_campaign  # noqa: E402
 from adaptive_quality_control import assess_rendered_clips  # noqa: E402
 from scene_detection import detect_shot_boundaries  # noqa: E402
+from stage_cache import StageCache  # noqa: E402
 
 ANALYZER_VERSION = "AI_EDITORIAL_1.0"
 DEFAULT_JOB_ID = "PIPELINE-001"
@@ -172,9 +173,64 @@ def run_pipeline(
 
     report["counts"]["segments"] = len(segments)
 
+    # Resume only when job, source bytes, transcript bytes and stage version match.
+    def _file_sha256(path: Path) -> str:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
+    cache_identity = {
+        "task_id": (checkpoint_identity or {}).get("task_id", job_id),
+        "job_id": job_id,
+        "source_sha256": _file_sha256(video_path),
+        "transcript_sha256": _file_sha256(transcript_srt_path),
+        "analyzer_version": ANALYZER_VERSION,
+        "caller_identity": checkpoint_identity or {},
+        "router_enabled": router is not None,
+        "router_type": (
+            f"{type(router).__module__}.{type(router).__qualname__}"
+            if router is not None else "none"
+        ),
+        "max_clips": max_clips,
+        "min_confidence": min_confidence,
+    }
+    stage_cache = StageCache(
+        save_dir=checkpoint_dir,
+        restore_dir=checkpoint_restore_dir if checkpoint_restore_dir is not None else checkpoint_dir,
+        identity=cache_identity,
+    )
+    cache_report = {"enabled": stage_cache.enabled, "restored": [], "saved": [], "not_cached": []}
+    report["stage_cache"] = cache_report
+
+    def _cached_stage(name: str, version: str, compute):
+        cached = stage_cache.load(name, version)
+        if cached is not None:
+            cache_report["restored"].append(name)
+            return cached
+        value = compute()
+        retryable_failure = (
+            isinstance(value, dict)
+            and (
+                value.get("status") in {"unavailable", "failed", "error"}
+                or (
+                    value.get("ai_verified") is False
+                    and bool(value.get("fallback_reason"))
+                )
+            )
+        )
+        if retryable_failure:
+            cache_report["not_cached"].append(name)
+        else:
+            stage_cache.save(name, version, value)
+            if stage_cache.save_dir is not None:
+                cache_report["saved"].append(name)
+        return value
+
     # 3. Deterministic shot boundaries supplement (never replace) AI visual evidence.
     shot_started = time.perf_counter()
-    shot_result = detect_shot_boundaries(video_path)
+    shot_result = _cached_stage("shot_detection", "shot-v1", lambda: detect_shot_boundaries(video_path))
     shot_path = output_dir / "shot_boundaries.json"
     shot_path.write_text(json.dumps(shot_result, indent=2, ensure_ascii=False), encoding="utf-8")
     report["files"]["shot_boundaries"] = str(shot_path)
@@ -187,10 +243,14 @@ def run_pipeline(
     if enable_visual_analysis is None:
         import os
         enable_visual_analysis = os.environ.get("AUTOCLIP_ENABLE_VISION", "0").lower() == "true"
-    visual_result = (
-        analyze_video(video_path)
-        if enable_visual_analysis
-        else {"status": "disabled", "provider": None, "scenes": []}
+    visual_result = _cached_stage(
+        "visual_analysis",
+        "vision-enabled-v1" if enable_visual_analysis else "vision-disabled-v1",
+        lambda: (
+            analyze_video(video_path)
+            if enable_visual_analysis
+            else {"status": "disabled", "provider": None, "scenes": []}
+        ),
     )
     visual_path = output_dir / "visual_analysis.json"
     visual_path.write_text(json.dumps(visual_result, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -201,13 +261,15 @@ def run_pipeline(
 
     # 4. Campaign Intelligence understands the source before clip discovery.
     campaign_started = time.perf_counter()
-    if router is not None:
-        campaign_result = analyze_campaign(segments, visual_result.get("scenes", []), [], router)
-    else:
-        campaign_result = {
+    def _analyze_campaign():
+        if router is not None:
+            return analyze_campaign(segments, visual_result.get("scenes", []), [], router)
+        return {
             "status": "unavailable", "reason": "no_router_provided", "strategy": None,
             "execution_authorized": False, "drive_write_authorized": False,
         }
+
+    campaign_result = _cached_stage("campaign_intelligence", "campaign-v1", _analyze_campaign)
     campaign_path = output_dir / "campaign_strategy.json"
     campaign_path.write_text(json.dumps(campaign_result, indent=2, ensure_ascii=False), encoding="utf-8")
     report["files"]["campaign_strategy"] = str(campaign_path)
@@ -223,10 +285,14 @@ def run_pipeline(
     # 5. AI Editorial Intelligence discovers and scores story candidates.
     editorial_started = time.perf_counter()
     source_duration = max(float(segment["end"]) for segment in segments)
-    discovery_result = discover_candidates(
-        segments, visual_result.get("scenes", []), campaign_result, router,
-        source_duration=source_duration, max_candidates=max_clips,
-        shot_boundaries=shot_result.get("scenes", []),
+    discovery_result = _cached_stage(
+        "editorial_discovery",
+        ANALYZER_VERSION,
+        lambda: discover_candidates(
+            segments, visual_result.get("scenes", []), campaign_result, router,
+            source_duration=source_duration, max_candidates=max_clips,
+            shot_boundaries=shot_result.get("scenes", []),
+        ),
     )
     candidates = discovery_result.get("candidates", [])
     rejected_candidates = discovery_result.get("rejected_candidates", [])
@@ -238,7 +304,7 @@ def run_pipeline(
     if discovery_result.get("repair_feedback"):
         report["ai_editorial_repair_feedback"] = discovery_result["repair_feedback"][-1200:]
     report["ai_verified"] = discovery_result.get("ai_verified") is True
-    report["legacy_harp_checkpoint_ignored"] = any(value is not None for value in (checkpoint_dir, checkpoint_restore_dir, checkpoint_identity))
+    report["stage_cache_enabled"] = stage_cache.enabled
     report["stage_timings_seconds"]["ai_editorial_discovery"] = round(
         time.perf_counter() - editorial_started, 3
     )
@@ -267,27 +333,27 @@ def run_pipeline(
 
     # 5. AI verify (optional)
     verify_started = time.perf_counter()
-    if router is not None:
-        try:
-            verify_result = verify_candidates(
-                candidates_for_verification, router, min_confidence=min_confidence
-            )
-        except Exception as exc:
-            verify_result = {
-                "ai_verified": False,
-                "ai_provider_used": None,
-                "ai_confidence_threshold": min_confidence,
-                "candidates_before": len(candidates_for_verification),
-                "candidates_after": len(candidates_for_verification),
-                "verified_candidates": [
-                    dict(c, ai_verified=False, ai_confidence=None, ai_reason="")
-                    for c in candidates_for_verification
-                ],
-                "rejected_candidates": [],
-                "fallback_reason": f"verify_exception: {type(exc).__name__}: {str(exc)[:150]}",
-            }
-    else:
-        verify_result = {
+    def _verify_candidates():
+        if router is not None:
+            try:
+                return verify_candidates(
+                    candidates_for_verification, router, min_confidence=min_confidence
+                )
+            except Exception as exc:
+                return {
+                    "ai_verified": False,
+                    "ai_provider_used": None,
+                    "ai_confidence_threshold": min_confidence,
+                    "candidates_before": len(candidates_for_verification),
+                    "candidates_after": len(candidates_for_verification),
+                    "verified_candidates": [
+                        dict(c, ai_verified=False, ai_confidence=None, ai_reason="")
+                        for c in candidates_for_verification
+                    ],
+                    "rejected_candidates": [],
+                    "fallback_reason": f"verify_exception: {type(exc).__name__}: {str(exc)[:150]}",
+                }
+        return {
             "ai_verified": False,
             "ai_provider_used": None,
             "ai_confidence_threshold": min_confidence,
@@ -300,6 +366,8 @@ def run_pipeline(
             "rejected_candidates": [],
             "fallback_reason": "no_router_provided",
         }
+
+    verify_result = _cached_stage("ai_verification", "verify-v1", _verify_candidates)
 
     verify_path = output_dir / "verified_candidates.json"
     verify_path.write_text(
@@ -334,24 +402,26 @@ def run_pipeline(
 
     # 7. AI editing direction adapts each verified clip to the campaign brief.
     director_started = time.perf_counter()
-    if router is not None:
-        campaign_strategy = campaign_result.get("strategy")
-        if (
-            not isinstance(campaign_strategy, dict)
-            or campaign_strategy.get("confidence", 0) < 6
-        ):
-            campaign_strategy = None
-        director_result = direct_candidates(
-            candidates_for_render, router, campaign_strategy, max_candidates=max_clips
-        )
-    else:
-        director_result = {
+    def _direct_candidates():
+        if router is not None:
+            campaign_strategy = campaign_result.get("strategy")
+            if (
+                not isinstance(campaign_strategy, dict)
+                or campaign_strategy.get("confidence", 0) < 6
+            ):
+                campaign_strategy = None
+            return direct_candidates(
+                candidates_for_render, router, campaign_strategy, max_candidates=max_clips
+            )
+        return {
             "status": "unavailable",
             "directions": [],
             "candidates": [dict(candidate) for candidate in candidates_for_render],
             "execution_authorized": False,
             "drive_write_authorized": False,
         }
+
+    director_result = _cached_stage("editing_direction", "director-v1", _direct_candidates)
     candidates_for_render = director_result["candidates"]
     director_path = output_dir / "editing_directions.json"
     director_path.write_text(

@@ -51,6 +51,9 @@ def build_prompt(segments,scenes,campaign_result,source_duration,max_candidates=
     prompt=(
       "Kamu AI Editorial Director video pendek vertikal Indonesia. Pahami keseluruhan cerita dari transkrip dan visual; "
       f"temukan maksimal {max_candidates} klip terbaik, atau candidates kosong bila tidak ada. Jangan memakai pencocokan kata kunci saja. "
+      "Setiap klip wajib berdiri sendiri: penonton harus memahami siapa/apa yang dibahas, konteks masalah, dan payoff tanpa melihat video sumber. "
+      "Tolak pembuka yang bergantung pada referensi menggantung seperti 'ini', 'itu', 'dia', 'tadi' atau 'seperti ini' bila referennya belum jelas di dalam klip. "
+      "Nilai kejelasan konteks dan kelengkapan payoff sebagai syarat kelayakan, bukan sekadar skor hook yang menarik. "
       "Pilih type=story untuk cerita lengkap dengan HOOK, ATTENTION, REVEAL, PAYOFF yang benar-benar ada. "
       "Jika hanya ada momen emosional/lucu/reaksi yang kuat dan utuh, boleh pilih type=moment "
       "dengan satu segmen moment di awal klip; jangan memaksakan Reveal/Payoff untuk moment. "

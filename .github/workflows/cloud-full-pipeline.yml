@@ -210,6 +210,14 @@ jobs:
           print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
           PY
 
+      - name: Restore and persist resumable pipeline stages
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: out/PIPELINE/.stage-cache
+          key: autoclip-pipeline-${{ inputs.job_id }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-attempt-${{ github.run_attempt }}
+          restore-keys: |
+            autoclip-pipeline-${{ inputs.job_id }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-
+
       - name: Run full pipeline
         env:
           JOB_ID: ${{ inputs.job_id }}
@@ -265,6 +273,8 @@ jobs:
               output_dir=output_dir,
               router=router,
               job_id=job_id,
+              checkpoint_dir=output_dir / ".stage-cache",
+              checkpoint_restore_dir=output_dir / ".stage-cache",
           )
           provenance_path = output_dir / "source_provenance.json"
           if provenance_path.is_file():
