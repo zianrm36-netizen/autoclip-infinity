@@ -310,3 +310,23 @@ class TestProviderFailoverMatrix(unittest.TestCase):
             with self.assertRaises(AllProvidersExhausted):
                 router.route_call([{"role": "user", "content": "exception"}])
         self.assertEqual(adapter.calls, 4)
+
+
+class TestEmptyBodyCrossProviderFailover(unittest.TestCase):
+    def test_http_200_empty_body_switches_to_next_configured_ai(self):
+        empty_groq = MockAdapter("groq", [ok_response("   ", 8)])
+        working_gemini = MockAdapter("gemini", [ok_response("valid editorial JSON", 12)])
+        router = mk_router(
+            ["groq", "gemini"],
+            {"groq": empty_groq, "gemini": working_gemini},
+            max_retries=0,
+        )
+
+        response = router.route_call([{"role": "user", "content": "return JSON"}])
+
+        self.assertTrue(response.ok)
+        self.assertEqual(response.content, "valid editorial JSON")
+        self.assertEqual(len(empty_groq.calls), 1)
+        self.assertEqual(len(working_gemini.calls), 1)
+        self.assertEqual(router.states["groq"].status, ProviderStatus.DEGRADED)
+        self.assertEqual(router.states["gemini"].status, ProviderStatus.HEALTHY)

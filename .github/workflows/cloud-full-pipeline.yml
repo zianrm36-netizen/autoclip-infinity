@@ -223,11 +223,11 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
           AI_ROUTER_MAX_RETRIES: "0"
           AUTOCLIP_ENABLE_VISION: "true"
           AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
-          GEMINI_VISION_MODEL: gemini-3.5-flash-lite
         run: |
           set -euo pipefail
           python - <<'PY'
@@ -246,6 +246,7 @@ jobs:
           key_map = {
               "groq": "GROQ_API_KEY",
               "gemini": "GEMINI_API_KEY",
+              "openrouter": "OPENROUTER_API_KEY",
               "zai": "ZAI_API_KEY",
           }
           for name, env_var in key_map.items():
