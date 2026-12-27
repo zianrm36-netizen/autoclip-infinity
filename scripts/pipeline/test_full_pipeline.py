@@ -177,7 +177,7 @@ class TestLegacyHarpCheckpointRetirement(unittest.TestCase):
             self.assertEqual(first["status"], "completed_ai_unavailable")
             self.assertEqual(second["status"], "completed_ai_unavailable")
             self.assertTrue(second["stage_cache_enabled"])
-            self.assertIn("shot_detection", second["stage_cache"]["restored"])
+            self.assertIn("visual_analysis", second["stage_cache"]["restored"])
             self.assertFalse((checkpoint_dir / "harp_analysis.json").exists())
 
 
