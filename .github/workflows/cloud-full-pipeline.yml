@@ -220,7 +220,7 @@ jobs:
           AI_ROUTER_MAX_RETRIES: "0"
           AUTOCLIP_ENABLE_VISION: "true"
           AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
-          GEMINI_VISION_MODEL: gemini-2.5-flash
+          GEMINI_VISION_MODEL: gemini-3.5-flash-lite
         run: |
           set -euo pipefail
           python - <<'PY'
