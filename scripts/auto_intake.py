@@ -185,12 +185,11 @@ def transcribe(video: Path, output_dir: Path, language: str) -> None:
     from faster_whisper import WhisperModel
 
     audio = output_dir / "audio.wav"
-    run([
-        "ffmpeg", "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
-        "-c:a", "pcm_s16le", str(audio),
-    ], timeout=1800)
-
     try:
+        run([
+            "ffmpeg", "-y", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
+            "-c:a", "pcm_s16le", str(audio),
+        ], timeout=1800)
         model = WhisperModel(
             "large-v3-turbo", device="cpu", compute_type="int8",
             cpu_threads=4, num_workers=1,
