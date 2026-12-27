@@ -136,9 +136,9 @@ def _rejection_context(raw, segments, reason):
             nearby.append({
                 "start": round(float(segment["start"]), 3),
                 "end": round(float(segment["end"]), 3),
-                "text": " ".join(segment["text"].split())[:180],
+                "text": " ".join(segment["text"].split())[:140],
             })
-            if len(nearby) >= 8:
+            if len(nearby) >= 5:
                 break
     context["rejected_stage"] = {
         "name": match_name,
