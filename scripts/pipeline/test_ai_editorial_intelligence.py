@@ -3,7 +3,7 @@ import unittest
 from types import SimpleNamespace
 
 from scripts.pipeline.ai_editorial_intelligence import (
-    build_moment_prompt, build_prompt, discover_candidates, parse_response,
+    build_moment_prompt, build_prompt, discover_candidates, parse_response, _sample,
 )
 
 SEGMENTS = [
@@ -59,6 +59,24 @@ class EditorialDiscoveryTests(unittest.TestCase):
         )
         self.assertIn("Setiap klip wajib berdiri sendiri", prompt)
         self.assertIn("referensi menggantung", prompt)
+
+    def test_product_review_prompt_supports_complete_comparison_mini_arcs(self):
+        prompt = build_prompt(
+            [{"start": 0.0, "end": 2.0, "text": "Kita bandingkan dua kamera."}],
+            [], {"strategy": {"campaign_type": "product_review"}}, 120.0,
+        )
+        self.assertIn("jangan mensyaratkan konflik dramatis", prompt)
+        self.assertIn("mini-arc yang lengkap", prompt)
+        self.assertIn("verdict lokal", prompt)
+
+    def test_editorial_sampling_preserves_all_segments_up_to_128(self):
+        segments = [
+            {"start": float(i), "end": float(i + 0.8), "text": f"segmen {i}"}
+            for i in range(102)
+        ]
+        sampled = _sample(segments)
+        self.assertEqual(len(sampled), 102)
+        self.assertEqual(sampled[-1]["text"], "segmen 101")
 
     def test_valid_ai_story_becomes_renderer_compatible_candidate(self):
         result=parse_response(json.dumps(payload(),ensure_ascii=False),SEGMENTS,35.0)
