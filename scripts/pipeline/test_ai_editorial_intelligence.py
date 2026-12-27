@@ -41,14 +41,6 @@ def payload():
         "reason":"Perbandingan memiliki pembuka, proses evaluasi, hasil dan pilihan akhir."
     }]}
 
-    def test_editorial_prompt_requires_standalone_context(self):
-        prompt = E.build_prompt(
-            [{"start": 0.0, "end": 2.0, "text": "Ini hasilnya bagus."}],
-            [], {}, 30.0,
-        )
-        self.assertIn("Setiap klip wajib berdiri sendiri", prompt)
-        self.assertIn("referensi menggantung", prompt)
-
 class FakeRouter:
     def __init__(self, content=None, ok=True):
         self.content=json.dumps(content if content is not None else payload(),ensure_ascii=False)
@@ -60,6 +52,14 @@ class FakeRouter:
         return SimpleNamespace(ok=self.ok,content=self.content,reason="provider unavailable")
 
 class EditorialDiscoveryTests(unittest.TestCase):
+    def test_editorial_prompt_requires_standalone_context(self):
+        prompt = build_prompt(
+            [{"start": 0.0, "end": 2.0, "text": "Ini hasilnya bagus."}],
+            [], {}, 30.0,
+        )
+        self.assertIn("Setiap klip wajib berdiri sendiri", prompt)
+        self.assertIn("referensi menggantung", prompt)
+
     def test_valid_ai_story_becomes_renderer_compatible_candidate(self):
         result=parse_response(json.dumps(payload(),ensure_ascii=False),SEGMENTS,35.0)
         self.assertEqual(result["status"],"success")
