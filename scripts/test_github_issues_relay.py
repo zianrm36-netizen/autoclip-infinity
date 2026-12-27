@@ -1,5 +1,6 @@
 import json
 import unittest
+from pathlib import Path
 
 from scripts.github_issues_relay import (
     ISSUE_TITLE,
@@ -151,6 +152,23 @@ class RelayValidationTests(unittest.TestCase):
         payload["action"] = "edited"
         with self.assertRaises(RelayValidationError):
             validate_event(payload)
+
+
+class RelayWorkflowContractTests(unittest.TestCase):
+    def test_duplicate_issue_delivery_is_consumed_before_dispatch(self):
+        root = Path(__file__).resolve().parents[1]
+        workflow = (root / ".github" / "workflows" / "github-issues-relay.yml").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("issues: write", workflow)
+        self.assertIn("Consume one-shot relay issue and ignore duplicate delivery", workflow)
+        self.assertIn("RELAY_DUPLICATE_IGNORED", workflow)
+        self.assertIn("state=closed", workflow)
+        self.assertIn("if: steps.consume.outputs.proceed == 'true'", workflow)
+        self.assertLess(
+            workflow.index("Consume one-shot relay issue"),
+            workflow.index("Dispatch the staging full pipeline"),
+        )
 
 
 if __name__ == "__main__":
