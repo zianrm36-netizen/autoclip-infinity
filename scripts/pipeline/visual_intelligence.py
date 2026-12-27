@@ -10,6 +10,7 @@ import base64
 import json
 import math
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
