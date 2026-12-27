@@ -47,6 +47,29 @@ class IntakeLedgerTests(unittest.TestCase):
             report = json.loads((output / "whisper_report.json").read_text(encoding="utf-8"))
             self.assertEqual(report["language"], "id")
 
+    def test_ffmpeg_failure_removes_partial_temporary_audio(self):
+        class UnusedWhisperModel:
+            def __init__(self, *args, **kwargs):
+                pass
+
+        def failing_ffmpeg(command, timeout):
+            Path(command[-1]).write_bytes(b"partial wav")
+            raise RuntimeError("simulated FFmpeg failure")
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            video = root / "source.mp4"
+            video.touch()
+            output = root / "out"
+            output.mkdir()
+            fake_module = SimpleNamespace(WhisperModel=UnusedWhisperModel)
+            with patch.dict(sys.modules, {"faster_whisper": fake_module}), patch.object(
+                auto_intake, "run", side_effect=failing_ffmpeg
+            ):
+                with self.assertRaisesRegex(RuntimeError, "simulated FFmpeg failure"):
+                    auto_intake.transcribe(video, output, "auto")
+            self.assertFalse((output / "audio.wav").exists())
+
     def test_whisper_failure_still_removes_temporary_audio(self):
         class FailingWhisperModel:
             def __init__(self, *args, **kwargs):
