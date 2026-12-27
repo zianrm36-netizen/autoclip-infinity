@@ -64,7 +64,7 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
-          python -m pip install --upgrade faster-whisper av requests
+          python -m pip install --upgrade faster-whisper av requests scenedetect-headless==0.7.4
 
       - name: Configure Google Drive
         env:

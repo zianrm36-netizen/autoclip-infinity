@@ -63,7 +63,6 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertEqual(candidate["segmen"]["payoff"]["teks"],payload()["candidates"][0]["stages"]["payoff"]["text"])
         self.assertFalse(candidate["ai_verified"])
 
-
     def test_ai_can_choose_a_standalone_moment_without_forcing_four_story_stages(self):
         segments=[dict(x) for x in SEGMENTS]
         segments.append({"start":5.0,"end":7.0,"text":"Wah, hasilnya keren banget!"})
@@ -124,7 +123,6 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["candidates"],[])
         self.assertIn("gap exceeds 2",result["rejected_candidates"][0]["reason"])
 
-
     def test_overlapping_story_candidates_are_deduplicated(self):
         data=payload()
         duplicate=json.loads(json.dumps(data["candidates"][0]))
@@ -146,6 +144,17 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertIn("candidates kosong",prompt)
         self.assertIn("pembuka yang hanya deskriptif",prompt)
         self.assertIn("perbandingan",prompt)
+
+    def test_prompt_includes_bounded_shot_boundaries_as_non_authoritative_context(self):
+        boundaries = [
+            {"scene_index": 0, "start_seconds": 0.0, "end_seconds": 12.0, "duration_seconds": 12.0},
+            {"scene_index": 1, "start_seconds": 12.0, "end_seconds": 35.0, "duration_seconds": 23.0},
+        ]
+        prompt = build_prompt(SEGMENTS, [], {}, 35.0, shot_boundaries=boundaries)
+        decoded = json.loads(prompt[prompt.rfind("{"):]) if False else None
+        self.assertIn('"shot_boundaries"', prompt)
+        self.assertIn('"end_seconds":12.0', prompt)
+        self.assertIn("jangan memaksakan awal/akhir klip tepat pada cut", prompt)
 
     def test_discovery_calls_router_and_returns_advisory_only(self):
         router=FakeRouter()

@@ -21,6 +21,7 @@ from visual_intelligence import analyze_video, attach_visual_context  # noqa: E4
 from editing_director import direct_candidates  # noqa: E402
 from campaign_intelligence import analyze_campaign  # noqa: E402
 from adaptive_quality_control import assess_rendered_clips  # noqa: E402
+from scene_detection import detect_shot_boundaries  # noqa: E402
 
 ANALYZER_VERSION = "AI_EDITORIAL_1.0"
 DEFAULT_JOB_ID = "PIPELINE-001"
@@ -171,7 +172,17 @@ def run_pipeline(
 
     report["counts"]["segments"] = len(segments)
 
-    # 3. Visual Intelligence runs before editorial candidate discovery.
+    # 3. Deterministic shot boundaries supplement (never replace) AI visual evidence.
+    shot_started = time.perf_counter()
+    shot_result = detect_shot_boundaries(video_path)
+    shot_path = output_dir / "shot_boundaries.json"
+    shot_path.write_text(json.dumps(shot_result, indent=2, ensure_ascii=False), encoding="utf-8")
+    report["files"]["shot_boundaries"] = str(shot_path)
+    report["shot_detection_status"] = shot_result.get("status", "unavailable")
+    report["shot_count"] = shot_result.get("scene_count", 0)
+    report["stage_timings_seconds"]["shot_detection"] = round(time.perf_counter() - shot_started, 3)
+
+    # 4. Visual Intelligence runs before editorial candidate discovery.
     visual_started = time.perf_counter()
     if enable_visual_analysis is None:
         import os
@@ -215,6 +226,7 @@ def run_pipeline(
     discovery_result = discover_candidates(
         segments, visual_result.get("scenes", []), campaign_result, router,
         source_duration=source_duration, max_candidates=max_clips,
+        shot_boundaries=shot_result.get("scenes", []),
     )
     candidates = discovery_result.get("candidates", [])
     rejected_candidates = discovery_result.get("rejected_candidates", [])

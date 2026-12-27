@@ -30,15 +30,20 @@ def _sample(segments):
             for x in segments if isinstance(x,dict) and _number(x.get("start"))
             and _number(x.get("end")) and x["end"]>x["start"] and isinstance(x.get("text"),str)]
 
-def build_prompt(segments,scenes,campaign_result,source_duration,max_candidates=MAX_CANDIDATES):
+def build_prompt(segments,scenes,campaign_result,source_duration,max_candidates=MAX_CANDIDATES,shot_boundaries=None):
     visual=[{"timestamp_seconds":x.get("timestamp_seconds"),
              "description":str(x.get("description",""))[:220],
              "action":str(x.get("action",""))[:120],
              "objects":x.get("objects",[])[:8] if isinstance(x.get("objects",[]),list) else []}
             for x in scenes[:6] if isinstance(x,dict)]
     strategy=campaign_result.get("strategy") if isinstance(campaign_result,dict) and isinstance(campaign_result.get("strategy"),dict) else {}
+    boundaries = [
+        {"scene_index": item.get("scene_index"), "start_seconds": item.get("start_seconds"),
+         "end_seconds": item.get("end_seconds"), "duration_seconds": item.get("duration_seconds")}
+        for item in (shot_boundaries or [])[:80] if isinstance(item,dict)
+    ]
     payload={"source_duration_seconds":round(source_duration,3),"transcript_segments":_sample(segments),
-             "visual_scenes":visual,"campaign_strategy":strategy}
+             "visual_scenes":visual,"shot_boundaries":boundaries,"campaign_strategy":strategy}
     prompt=(
       "Kamu AI Editorial Director video pendek vertikal Indonesia. Pahami keseluruhan cerita dari transkrip dan visual; "
       f"temukan maksimal {max_candidates} klip terbaik, atau candidates kosong bila tidak ada. Jangan memakai pencocokan kata kunci saja. "
@@ -51,6 +56,8 @@ def build_prompt(segments,scenes,campaign_result,source_duration,max_candidates=
       "Prioritaskan momen dengan kontras, keputusan, tantangan, hasil yang ditunggu, reaksi kuat, atau klaim yang segera dibuktikan; bila ada beberapa, keluarkan beberapa kandidat berbeda untuk diverifikasi. "
       "Klip dimulai tepat di awal Hook (0-3 detik); Attention menjaga rasa ingin tahu tanpa jeda mati >2 detik; Reveal pada 40-75% "
       "durasi; Payoff menjawab Hook dan menyisakan napas minimal 0.5 detik. Durasi klip 25-60 detik dan gunakan batas kalimat utuh. "
+      "Gunakan shot_boundaries sebagai petunjuk pergantian adegan untuk menghindari pemotongan visual di tengah transisi. "
+      "Batas adegan hanya konteks tambahan: jangan memaksakan awal/akhir klip tepat pada cut, dan jangan mengubah timestamp/kutipan transkrip. "
       "Semua tahap wajib skor >=6/10 dan dinilai terpisah. Bobot Hook 35%, Payoff 30%, Reveal 20%, Attention 15%; "
       "editorial_score adalah weighted sum sebelum loop bonus; bonus loop maksimal +0.5 hanya bila Hook dan Payoff saling terhubung. Jangan memotong payoff demi durasi. Jika cerita tidak layak, "
       "jangan memaksakan kandidat. Timestamp waktu video asli, seluruhnya di dalam sumber. Kutipan stage VERBATIM dari transkrip. "
@@ -227,7 +234,7 @@ def parse_response(content,segments,source_duration,max_candidates=MAX_CANDIDATE
       "candidates_before":len(rows),"candidates_after":len(accepted),"ai_provider_used":None,
       "fallback_reason":None,"execution_authorized":False,"drive_write_authorized":False}
 
-def discover_candidates(segments,scenes,campaign_result,router,source_duration,max_candidates=MAX_CANDIDATES):
+def discover_candidates(segments,scenes,campaign_result,router,source_duration,max_candidates=MAX_CANDIDATES,shot_boundaries=None):
     if not isinstance(max_candidates,int) or isinstance(max_candidates,bool) or not 1<=max_candidates<=MAX_CANDIDATES:
         raise ValueError(f"max_candidates must be between 1 and {MAX_CANDIDATES}")
     if not _number(source_duration) or source_duration<=0: raise ValueError("source_duration invalid")
@@ -235,7 +242,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
         return {"status":"unavailable","ai_verified":False,"candidates":[],"rejected_candidates":[],
           "candidates_before":0,"candidates_after":0,"ai_provider_used":None,"fallback_reason":"no_router_provided",
           "execution_authorized":False,"drive_write_authorized":False}
-    prompt=build_prompt(segments,scenes,campaign_result,float(source_duration),max_candidates)
+    prompt=build_prompt(segments,scenes,campaign_result,float(source_duration),max_candidates,shot_boundaries=shot_boundaries)
     last_error=None
     result=None
     repair_notes=""
