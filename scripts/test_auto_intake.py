@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
-from contextlib import redirect_stdout
+from contextlib import redirect_stdout, redirect_stderr
 
 from scripts import auto_intake
 
@@ -202,6 +202,73 @@ class IntakeLedgerTests(unittest.TestCase):
         self.assertEqual(state["files"], {})
         self.assertIsNone(state["updated_at"])
         self.assertFalse(path.exists())
+
+
+    def test_scan_only_does_not_persist_retry_exhausted_ledger_changes(self):
+        item = {"drive_id": "scan-retry", "name": "retry.mp4", "size_bytes": 100, "modified_at": "t"}
+        key = auto_intake.source_key(item)
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "processed.json"
+            original = {
+                "schema_version": 1, "updated_at": "before",
+                "files": {key: {"status": "failed", "attempt_count": 2}},
+            }
+            path.write_text(json.dumps(original), encoding="utf-8")
+            output = io.StringIO()
+            with patch.object(auto_intake, "list_input_files", return_value=[item]), redirect_stdout(output):
+                result = auto_intake.scan_only(path, 2)
+            persisted = auto_intake.read_state(path)
+        self.assertEqual(result, 0)
+        self.assertIn("INTAKE_SCAN_ELIGIBLE=false", output.getvalue())
+        self.assertEqual(persisted["files"][key]["status"], "failed")
+        self.assertEqual(persisted["updated_at"], "before")
+
+    def test_exact_input_match_never_selects_a_different_filename(self):
+        files = [
+            {"name": "first.mp4", "size_bytes": 10},
+            {"name": "second.mov", "size_bytes": 20},
+        ]
+        self.assertEqual(auto_intake.exact_input_match(files, "second.mov"), [files[1]])
+        self.assertEqual(auto_intake.exact_input_match(files, "missing.mp4"), [])
+        with self.assertRaisesRegex(ValueError, "exact filename"):
+            auto_intake.exact_input_match(files, "../second.mov")
+        with self.assertRaisesRegex(ValueError, "exact filename"):
+            auto_intake.exact_input_match(files, "folder\\\\second.mov")
+
+    def test_processing_requires_explicit_consent_and_exact_filename(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            state_path = Path(temporary) / "processed.json"
+            stderr = io.StringIO()
+            with patch.object(sys, "argv", ["auto_intake", "--state-file", str(state_path)]), patch.object(auto_intake, "list_input_files") as listing, redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as caught:
+                    auto_intake.main()
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("--confirm-processing", stderr.getvalue())
+            listing.assert_not_called()
+
+            stderr = io.StringIO()
+            with patch.object(
+                sys, "argv",
+                ["auto_intake", "--state-file", str(state_path), "--confirm-processing"],
+            ), redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as caught:
+                    auto_intake.main()
+            self.assertEqual(caught.exception.code, 2)
+            self.assertIn("--video-file", stderr.getvalue())
+
+    def test_process_one_refuses_to_fall_back_to_another_input_file(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            state_path = root / "processed.json"
+            state_path.write_text(
+                json.dumps({"schema_version": 1, "updated_at": None, "files": {}}),
+                encoding="utf-8",
+            )
+            other = {"drive_id": "other", "name": "other.mp4", "size_bytes": 10, "modified_at": "t"}
+            with patch.object(auto_intake, "list_input_files", return_value=[other]), patch.object(auto_intake, "run") as command:
+                with self.assertRaisesRegex(RuntimeError, "Exact Drive INPUT file not found"):
+                    auto_intake.process_one(state_path, root / "work", "auto", 2, "wanted.mp4")
+            command.assert_not_called()
 
     def test_listing_skips_unsafe_unsupported_and_duplicate_names(self):
         entries = [
