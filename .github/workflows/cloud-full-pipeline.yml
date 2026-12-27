@@ -1,12 +1,6 @@
 name: AUTOCLIP INFINITY FULL PIPELINE
 
 on:
-  # One-shot owner-approved run: only a dedicated marker-file commit can start it.
-  push:
-    branches:
-      - cloud-agent-integration-staging
-    paths:
-      - ops/dispatch/approved-tikmate-20261227.txt
   workflow_dispatch:
     inputs:
       job_id:
@@ -43,22 +37,14 @@ concurrency:
 
 jobs:
   full-pipeline:
-    if: >-
-      github.ref == 'refs/heads/cloud-agent-integration-staging' &&
-      (
-        (github.event_name == 'workflow_dispatch' && inputs.confirm_processing == true) ||
-        (
-          github.event_name == 'push' &&
-          contains(github.event.head_commit.message, '[AUTOCLIP_APPROVED_RUN:PIPELINE-TIKMATE-20261227]')
-        )
-      )
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      AUTOCLIP_JOB_ID: ${{ github.event_name == 'workflow_dispatch' && inputs.job_id || 'PIPELINE-TIKMATE-20261227' }}
-      AUTOCLIP_VIDEO_FILE: ${{ github.event_name == 'workflow_dispatch' && inputs.video_file || 'tikmate.app_7713142697971797268.mp4' }}
-      AUTOCLIP_LANGUAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.language || 'id' }}
-      AUTOCLIP_CONFIRM_DRIVE_UPLOAD: ${{ github.event_name == 'workflow_dispatch' && inputs.confirm_drive_upload || (github.event_name == 'push' && contains(github.event.head_commit.message, '[AUTOCLIP_APPROVED_RUN:PIPELINE-TIKMATE-20261227]')) }}
+      AUTOCLIP_JOB_ID: ${{ inputs.job_id }}
+      AUTOCLIP_VIDEO_FILE: ${{ inputs.video_file }}
+      AUTOCLIP_LANGUAGE: ${{ inputs.language }}
+      AUTOCLIP_CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
 
     steps:
       - name: Checkout repository
@@ -338,12 +324,7 @@ jobs:
           retention-days: 7
 
       - name: Upload PIPELINE output to Google Drive
-        if: >-
-          (github.event_name == 'workflow_dispatch' && inputs.confirm_drive_upload == true) ||
-          (
-            github.event_name == 'push' &&
-            contains(github.event.head_commit.message, '[AUTOCLIP_APPROVED_RUN:PIPELINE-TIKMATE-20261227]')
-          )
+        if: inputs.confirm_drive_upload == true
         env:
           JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
         run: |
