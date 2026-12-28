@@ -235,6 +235,8 @@ def start_drive_inventory() -> str:
         ], timeout=25)
         DRIVE_REQUESTED_AT = datetime.now(timezone.utc).replace(microsecond=0)
         return "Permintaan inventaris Drive dikirim. Tunggu sebentar, lalu tekan DRIVE ↻ lagi untuk melihat INPUT dan OUTPUT."
+    except SecureTransferError as exc:
+        return str(exc)
     except FileNotFoundError:
         return "GitHub CLI (gh) tidak ditemukan di Termux."
     except subprocess.CalledProcessError as exc:
