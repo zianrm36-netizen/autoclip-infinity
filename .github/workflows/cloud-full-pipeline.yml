@@ -121,7 +121,10 @@ jobs:
           VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
         run: |
           set -euo pipefail
+          PREFLIGHT_START=$SECONDS
           python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE"
+          SOURCE_PREFLIGHT_SECONDS=$((SECONDS - PREFLIGHT_START))
+          echo "SOURCE_PREFLIGHT_SECONDS=$SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
 
       - name: Download source video
         env:
@@ -148,7 +151,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out/PIPELINE
+          LOCAL_PREFLIGHT_START=$SECONDS
           python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json
+          LOCAL_SOURCE_PREFLIGHT_SECONDS=$((SECONDS - LOCAL_PREFLIGHT_START))
+          echo "LOCAL_SOURCE_PREFLIGHT_SECONDS=$LOCAL_SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
 
       - name: Extract audio
         run: |
@@ -326,7 +332,9 @@ jobs:
           )
           audio_duration = whisper_report.get("audio_duration_seconds")
           total_processing_seconds = sum([
+              float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
               float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
               float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
               float(whisper_report.get("inference_runtime_seconds") or 0),
               float(report.get("duration_seconds") or 0),
@@ -337,7 +345,9 @@ jobs:
           )
           performance_report = {
               "source_audio_duration_seconds": audio_duration,
+              "remote_source_preflight_seconds": float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
               "source_download_seconds": float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              "local_source_preflight_seconds": float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
               "audio_extraction_seconds": float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
               "whisper_load_and_inference_seconds": whisper_report.get("inference_runtime_seconds"),
               "pipeline_engine_seconds": report.get("duration_seconds"),
@@ -349,7 +359,7 @@ jobs:
               "under_10min_for_60min_estimate": (
                   real_time_factor * 3600 < 600 if real_time_factor is not None else None
               ),
-              "measurement_scope": "download + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
+              "measurement_scope": "remote/local source preflight + download + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
               "benchmark_status": (
                   "measured_on_60min_source" if audio_duration and float(audio_duration) >= 3600
                   else "scaled_estimate_only"
