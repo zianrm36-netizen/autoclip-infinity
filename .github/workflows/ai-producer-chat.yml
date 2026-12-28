@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   ai-producer-chat:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && github.event.repository.visibility == 'private'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -52,7 +52,12 @@ jobs:
           AI_ROUTER_MAX_RETRIES: "0"
         run: python scripts/ai_producer_chat.py "$RUNNER_TEMP/ai-producer-chat-result.json"
 
+      - name: Skip private chat response artifact on public repositories
+        if: always() && github.event.repository.visibility != 'private'
+        run: echo "AI Producer Chat response artifacts are disabled for public repositories."
+
       - name: Publish short-lived response artifact
+        if: always() && github.event.repository.visibility == 'private'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: ai-producer-chat-result
