@@ -8,7 +8,8 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-from pathlib import Path
+import tarfile
+from pathlib import Path, PurePosixPath
 
 KEY_HOME = Path.home() / ".config" / "autoclip-infinity" / "gpg"
 KEY_UID = "autoclip-transfer@localhost"
@@ -51,11 +52,17 @@ def decrypt_transfer_artifact(
     output_path: Path,
     home: Path = KEY_HOME,
     gpg_binary: str | None = None,
+    max_bytes: int = 64 * 1024 * 1024,
 ) -> None:
     binary = gpg_binary or shutil.which("gpg")
     if not binary:
         raise SecureTransferError("GnuPG belum terpasang di Termux.")
-    if encrypted_path.is_symlink() or not encrypted_path.is_file() or encrypted_path.stat().st_size > 64 * 1024 * 1024:
+    if (
+        isinstance(max_bytes, bool) or not isinstance(max_bytes, int) or max_bytes <= 0
+        or encrypted_path.is_symlink() or not encrypted_path.is_file()
+        or encrypted_path.stat().st_size > max_bytes
+        or output_path.is_symlink()
+    ):
         raise SecureTransferError("Artifact terenkripsi tidak valid atau melewati batas ukuran.")
     output_path.parent.mkdir(parents=True, exist_ok=True)
     try:
@@ -73,3 +80,57 @@ def decrypt_transfer_artifact(
         os.chmod(output_path, 0o600)
     except OSError:
         pass
+
+
+def extract_pipeline_archive(
+    archive_path: Path,
+    destination: Path,
+    max_uncompressed_bytes: int = 2 * 1024 * 1024 * 1024,
+    max_members: int = 10000,
+) -> list[Path]:
+    """Extract only regular files/directories from the pipeline tarball without path traversal."""
+    if archive_path.is_symlink() or not archive_path.is_file():
+        raise SecureTransferError("Arsip hasil render tidak valid.")
+    if destination.is_symlink():
+        raise SecureTransferError("Folder tujuan hasil render tidak boleh berupa symbolic link.")
+    destination.mkdir(parents=True, exist_ok=True)
+    root = destination.resolve()
+    extracted: list[Path] = []
+    try:
+        with tarfile.open(archive_path, mode="r:gz") as archive:
+            members = archive.getmembers()
+            if len(members) > max_members:
+                raise SecureTransferError("Arsip hasil render memiliki terlalu banyak file.")
+            total_size = sum(member.size for member in members if member.isfile())
+            if total_size > max_uncompressed_bytes:
+                raise SecureTransferError("Arsip hasil render melewati batas ukuran ekstraksi.")
+            for member in members:
+                relative = PurePosixPath(member.name)
+                if (
+                    relative.is_absolute()
+                    or not relative.parts
+                    or any(part in {"", ".", ".."} or "\\\\" in part for part in relative.parts)
+                    or not (member.isdir() or member.isfile())
+                ):
+                    raise SecureTransferError("Arsip berisi path atau tipe file yang tidak diizinkan.")
+                target = root.joinpath(*relative.parts)
+                resolved = target.resolve()
+                if resolved != root and root not in resolved.parents:
+                    raise SecureTransferError("Arsip mencoba menulis di luar folder hasil render.")
+                if member.isdir():
+                    target.mkdir(parents=True, exist_ok=True)
+                    os.chmod(target, 0o700)
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                if target.exists() or target.is_symlink():
+                    raise SecureTransferError("Arsip mencoba menimpa file hasil render yang sudah ada.")
+                source = archive.extractfile(member)
+                if source is None:
+                    raise SecureTransferError("Isi file dalam arsip tidak dapat dibaca.")
+                with source, target.open("xb") as output:
+                    shutil.copyfileobj(source, output)
+                os.chmod(target, 0o600)
+                extracted.append(target)
+    except (OSError, tarfile.TarError) as exc:
+        raise SecureTransferError(f"Arsip hasil render gagal diekstrak ({type(exc).__name__}).") from exc
+    return extracted
