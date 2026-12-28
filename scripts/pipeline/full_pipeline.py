@@ -660,7 +660,7 @@ def run_pipeline(
     report["campaign_compliance"] = compliance_result
     report["counts"]["campaign_compliant"] = compliance_result["passed"]
     report["counts"]["campaign_rejected"] = compliance_result["rejected"]
-    if compliance_result["status"] in {"passed", "partial"} and compliance_result.get("items"):
+    if compliance_result["status"] in {"passed", "partial", "pending_post_render_verification"} and compliance_result.get("items"):
         compliant_indices = {
             item["index"] for item in compliance_result["items"]
             if item.get("status") == "passed"
