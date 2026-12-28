@@ -19,10 +19,6 @@ from scripts.pipeline.adaptive_quality_control import assess_rendered_clips as r
 from scripts.pipeline.upload_eligibility import UploadEligibilityError, validate_upload_report
 
 
-@unittest.skipUnless(
-    shutil.which("ffmpeg") and shutil.which("ffprobe"),
-    "FFmpeg and FFprobe are required for the real-render integration test",
-)
 class BriefRouter:
     def route_call(self, messages):
         return SimpleNamespace(
@@ -42,6 +38,10 @@ class BriefRouter:
         )
 
 
+@unittest.skipUnless(
+    shutil.which("ffmpeg") and shutil.which("ffprobe"),
+    "FFmpeg and FFprobe are required for the real-render integration test",
+)
 class TestFullPipelineRealRenderIntegration(unittest.TestCase):
     def test_ai_editorial_candidate_renders_and_passes_media_probe(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -187,9 +187,10 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                 FP, "verify_candidates", side_effect=verify
             ), patch.object(FP, "assess_rendered_clips", side_effect=quality_review):
                 report = FP.run_pipeline(
-                    video, transcript, output, router=object(),
+                    video, transcript, output, router=BriefRouter(),
                     job_id="REAL-RENDER-INTEGRATION",
                     producer_blueprint=producer_blueprint,
+                    campaign_brief_text="Wajib sebut Kali ini. Hindari klaim paling murah.",
                 )
 
             self.assertEqual(report["status"], "completed", report["errors"])
