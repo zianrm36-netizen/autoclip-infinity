@@ -213,6 +213,8 @@ jobs:
         self.assertIn("producer_blueprint=producer_blueprint", workflow)
         self.assertIn("performance_report.json", workflow)
         self.assertIn("measured_real_time_factor", workflow)
+        self.assertIn("remote_source_preflight_seconds", workflow)
+        self.assertIn("local_source_preflight_seconds", workflow)
         self.assertIn("estimated_processing_seconds_for_60min_source", workflow)
 
     def test_panel_render_control_is_connected_and_requires_two_separate_consents(self):
