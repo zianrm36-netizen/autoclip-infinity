@@ -582,7 +582,7 @@ def run_pipeline(
     report["counts"]["campaign_rejected"] = compliance_result["rejected"]
     if compliance_result.get("caption_text"):
         caption_path = output_dir / "campaign_caption.txt"
-        caption_path.write_text(compliance_result["caption_text"] + "\\n", encoding="utf-8")
+        caption_path.write_text(compliance_result["caption_text"] + "\n", encoding="utf-8")
         report["files"]["campaign_caption"] = str(caption_path)
     if compliance_result["status"] == "rejected" or not candidates_for_render:
         report["status"] = "campaign_compliance_blocked"
