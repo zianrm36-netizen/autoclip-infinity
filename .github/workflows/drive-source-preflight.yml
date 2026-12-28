@@ -18,14 +18,14 @@ concurrency:
 
 jobs:
   verify-source:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.client_public_key != ''
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/cloud-agent-integration-staging' || github.ref == 'refs/heads/work/production-readiness-roadmap') && inputs.client_public_key != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout staging code
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: cloud-agent-integration-staging
+          ref: ${{ github.ref_name }}
           persist-credentials: false
 
       - name: Install rclone
