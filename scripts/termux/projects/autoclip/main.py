@@ -803,7 +803,7 @@ def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int =
     if "blueprint" in payload:
         if not save_producer_blueprint(payload.get("blueprint")):
             return "AI Producer mengirim blueprint, tetapi validasi penyimpanan lokal gagal. Blueprint tidak akan dipakai saat render."
-        reply = reply.strip() + "\\n\\nBlueprint tersimpan di perangkat. Saat RENDER, centang opsi blueprint jika ingin menerapkannya."
+        reply = reply.strip() + "\n\nBlueprint tersimpan di perangkat. Saat RENDER, centang opsi blueprint jika ingin menerapkannya."
     return reply.strip()[:8000]
 
 
