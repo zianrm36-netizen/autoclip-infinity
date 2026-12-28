@@ -125,7 +125,7 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
 Tidak ada video yang diunduh atau diproses. Workflow tidak dijalankan.
 
 HASIL: BELUM SIAP UNTUK AKTIVASI
-• Kontrak workflow tidak lengkap: staging-only guard.
+• Kontrak workflow tidak lengkap: staging/test-branch guard.
 • Inventaris Drive belum tersedia."""
         summary = format_render_audit_summary(report)
         self.assertIn("Pemeriksaan yang lolos: 2", summary)
@@ -213,7 +213,7 @@ jobs:
             panel, "DRIVE_INVENTORY", None
         ):
             rendered = panel.render_readiness_audit()
-        self.assertIn("staging-only guard belum terverifikasi", rendered)
+        self.assertIn("staging/test-branch guard belum terverifikasi", rendered)
         self.assertIn("BELUM SIAP UNTUK AKTIVASI", rendered)
 
     def test_full_pipeline_is_staging_only_and_requires_processing_consent(self):
