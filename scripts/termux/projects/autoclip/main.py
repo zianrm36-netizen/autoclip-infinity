@@ -21,6 +21,7 @@ from pathlib import Path
 REPO = "zianrm36-netizen/autoclip-infinity"
 DRIVE_REF = "cloud-agent-integration-staging"
 SUPPORTED_VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp", ".ts", ".mts", ".m2ts"})
+SUPPORTED_BRIEF_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".webp"})
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
 CHAT_HISTORY_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "ai-producer-chat.json"
 BLUEPRINT_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "last-editing-blueprint.json"
@@ -420,10 +421,41 @@ def available_input_files(inventory: object = None, now: datetime | None = None)
     return sorted(set(names), key=str.casefold), None
 
 
-def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False, use_latest_blueprint: bool = False) -> str:
+def available_campaign_brief_files(inventory: object = None, now: datetime | None = None) -> tuple[list[str], str | None]:
+    """Return supported root-level text/PDF/image campaign briefs from the same fresh INPUT inventory."""
+    data = DRIVE_INVENTORY if inventory is None else inventory
+    _, error = available_input_files(data, now)
+    if error:
+        return [], error
+    entries = data["folders"]["INPUT"]["files"]
+    names = []
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        path_value, name = item.get("path"), item.get("name")
+        if (
+            isinstance(path_value, str) and path_value and "/" not in path_value
+            and "\\" not in path_value and isinstance(name, str)
+            and name == path_value and name not in {".", ".."}
+            and not any(ord(char) < 32 or ord(char) == 127 for char in name)
+            and Path(name).suffix.lower() in SUPPORTED_BRIEF_EXTENSIONS
+        ):
+            names.append(name)
+    return sorted(set(names), key=str.casefold), None
+
+
+def dispatch_full_pipeline(
+    video_file: str,
+    confirm_drive_upload: bool = False,
+    use_latest_blueprint: bool = False,
+    campaign_brief_file: str = "",
+) -> str:
     """Dispatch one exact source with explicit processing consent; upload stays separately opt-in."""
-    if not isinstance(confirm_drive_upload, bool) or not isinstance(use_latest_blueprint, bool):
-        return "Persetujuan upload dan pilihan blueprint harus berupa pilihan eksplisit true/false."
+    if (
+        not isinstance(confirm_drive_upload, bool) or not isinstance(use_latest_blueprint, bool)
+        or not isinstance(campaign_brief_file, str)
+    ):
+        return "Persetujuan upload, pilihan blueprint, dan nama brief harus berupa nilai yang valid."
     if not isinstance(video_file, str) or not video_file.strip():
         return "Nama video wajib dipilih secara eksplisit."
     selected = video_file.strip()
@@ -438,6 +470,22 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False, 
         return error
     if selected not in available:
         return "Nama file tidak cocok dengan inventaris INPUT terbaru. Refresh Drive dan pilih satu file yang terdaftar."
+    selected_brief = campaign_brief_file.strip()
+    if selected_brief:
+        if (
+            selected_brief in {".", ".."} or "/" in selected_brief or "\\" in selected_brief
+            or Path(selected_brief).name != selected_brief
+            or any(ord(char) < 32 or ord(char) == 127 for char in selected_brief)
+            or Path(selected_brief).suffix.lower() not in SUPPORTED_BRIEF_EXTENSIONS
+        ):
+            return "Campaign brief harus berupa nama file persis dengan format TXT/MD/PDF/image yang didukung."
+        briefs, brief_error = available_campaign_brief_files()
+        if brief_error:
+            return brief_error
+        if selected_brief not in briefs:
+            return "Campaign brief tidak cocok dengan inventaris INPUT terbaru. Refresh Drive dan pilih file yang terdaftar."
+        if selected_brief == selected:
+            return "Video sumber dan campaign brief harus merupakan dua file yang berbeda."
     audit = render_readiness_audit()
     if "HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS." not in audit:
         return "Dispatch diblokir oleh audit keamanan RENDER. " + format_render_audit_summary(audit)
@@ -450,6 +498,8 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False, 
             "-f", "confirm_processing=true",
             "-f", f"confirm_drive_upload={'true' if confirm_drive_upload else 'false'}",
         ]
+        if selected_brief:
+            args.extend(["-f", f"campaign_brief_file={selected_brief}"])
         if use_latest_blueprint:
             blueprint = load_producer_blueprint()
             if blueprint is None:
@@ -468,9 +518,10 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False, 
         return "Permintaan workflow timeout. Periksa GitHub Actions sebelum mencoba lagi agar tidak membuat proses duplikat."
     confirmation = "dan upload Drive OUTPUT" if confirm_drive_upload else "tanpa upload Drive"
     blueprint_note = " dengan blueprint AI Producer" if use_latest_blueprint else " dalam mode Auto Detect"
+    brief_note = f" memakai brief {selected_brief}" if selected_brief else " tanpa campaign brief"
     detail = (result.stdout or "").strip()
     return (f"Workflow produksi dikirim untuk {selected} ({job_id}), dengan persetujuan processing "
-            f"dan {confirmation}{blueprint_note}. Pantau hasil di GitHub Actions. " + detail[:240])
+            f"dan {confirmation}{blueprint_note}{brief_note}. Pantau hasil di GitHub Actions. " + detail[:240])
 
 
 def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
