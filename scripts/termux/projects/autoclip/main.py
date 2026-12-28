@@ -661,7 +661,6 @@ def dispatch_full_pipeline(
         return "Dispatch diblokir oleh audit keamanan RENDER. " + format_render_audit_summary(audit)
     try:
         client_public_key = ensure_transfer_keypair()
-        publish_transfer_public_key(client_public_key)
     except SecureTransferError as exc:
         return str(exc)
     job_id = "AUTOCLIP-" + uuid.uuid4().hex[:16].upper()
