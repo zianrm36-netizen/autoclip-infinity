@@ -53,6 +53,8 @@ def load_producer_blueprint(path: Path = BLUEPRINT_PATH) -> dict | None:
     try:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 16000:
             return None
+        if time.time() - path.stat().st_mtime > 7 * 24 * 60 * 60:
+            return None
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
