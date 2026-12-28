@@ -500,8 +500,8 @@ jobs:
             panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
         ), patch.object(panel, "load_producer_blueprint", return_value=blueprint), patch.object(
-            panel, "_gh", side_effect=fake_gh
-        ):
+            panel, "repository_is_private", return_value=True
+        ), patch.object(panel, "_gh", side_effect=fake_gh):
             panel.dispatch_full_pipeline("source.mp4", use_latest_blueprint=True)
         blueprint_arg = next(value for value in calls[0] if value.startswith("producer_blueprint_json="))
         self.assertEqual(json.loads(blueprint_arg.split("=", 1)[1]), blueprint)
@@ -559,6 +559,24 @@ jobs:
         ), patch.object(panel, "_gh") as gh:
             self.assertIn("diblokir", panel.dispatch_full_pipeline("source.mp4").lower())
             gh.assert_not_called()
+    def test_public_repository_blocks_private_ai_chat_and_blueprint_dispatch(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        inventory = {
+            "schema_version": 1, "drive_root": "AUTOCLIP_INFINITY",
+            "connection_status": "connected",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
+        }
+        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "repository_is_private", return_value=False
+        ), patch.object(panel, "_gh") as gh:
+            chat = panel.request_ai_producer_reply([{"role": "user", "content": "brief rahasia"}])
+            dispatch = panel.dispatch_full_pipeline("source.mp4", use_latest_blueprint=True)
+        self.assertIn("repo publik", chat)
+        self.assertIn("repo publik", dispatch)
+        gh.assert_not_called()
+
     def test_ai_chat_reads_only_the_newly_dispatched_workflow_run(self):
         from scripts.termux.projects.autoclip import main as panel
         import json
@@ -588,7 +606,9 @@ jobs:
                 )
                 return subprocess.CompletedProcess(args, 0, "", "")
             raise AssertionError(f"Unexpected command: {args}")
-        with patch.object(panel, "_gh", side_effect=fake_gh), patch.object(panel.time, "sleep", return_value=None):
+        with patch.object(panel, "repository_is_private", return_value=True), patch.object(
+            panel, "_gh", side_effect=fake_gh
+        ), patch.object(panel.time, "sleep", return_value=None):
             reply = panel.request_ai_producer_reply([{"role": "user", "content": "Halo"}], wait_seconds=30)
         self.assertEqual(reply, "Jawaban terbaru")
         download_call = next(call for call in calls if call[:2] == ["run", "download"])
