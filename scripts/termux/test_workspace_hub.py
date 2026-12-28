@@ -157,7 +157,7 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
         default: false
 jobs:
   full-pipeline:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true && (inputs.producer_blueprint_json == '' || github.event.repository.visibility == 'private')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true && github.event.repository.visibility == 'private'
     steps:
       - name: Validate exact source
         run: |
