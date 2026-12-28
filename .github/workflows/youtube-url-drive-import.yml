@@ -59,7 +59,8 @@ jobs:
       github.workflow_ref == 'zianrm36-netizen/autoclip-infinity/.github/workflows/youtube-url-import-launcher.yml@refs/heads/main' &&
       inputs.confirm_import == true &&
       inputs.confirm_rights == true &&
-      inputs.confirm_drive_upload == true
+      inputs.confirm_drive_upload == true &&
+      github.event.repository.visibility == 'private'
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:

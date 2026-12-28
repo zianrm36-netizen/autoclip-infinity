@@ -235,7 +235,10 @@ def direct_candidates(
         "JSON saja: {directions:[{index,subtitle_style,stages:[{stage,on_screen_text,"
         "text_placement,visual_direction}]}]}. Tepat satu arahan untuk setiap stage "
         "input, tanpa stage tambahan. Campaign strategy hanya konteks, tidak boleh "
-        "mengalahkan bukti.\nCampaign strategy:\n"
+        "mengalahkan bukti. Jika campaign_rules tersedia, patuhi must_include, must_avoid, "
+        "required_cta, dan max_clip_duration_seconds. Gunakan teks wajib persis bila aman; "
+        "jangan membuat klaim faktual baru. Bila aturan tidak dapat dipenuhi tanpa mengarang, "
+        "jangan memalsukan bukti—compliance gate akan menolak klip tersebut.\nCampaign strategy:\n"
         + json.dumps(campaign_strategy or {}, ensure_ascii=False)
         + "\nAI-selected editorial candidates:\n"
         + json.dumps(compact, ensure_ascii=False)

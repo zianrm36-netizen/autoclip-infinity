@@ -95,13 +95,13 @@ class ZAIConnectivityProbeTests(unittest.TestCase):
         self.assertEqual(result["category"], "model_not_in_free_allowlist")
         urlopen.assert_not_called()
 
-    def test_default_model_is_glm_4_7_flash(self):
+    def test_default_model_is_glm_4_5_flash(self):
         response = FakeResponse({"choices": [{"message": {"content": "ZAI_OK"}}]})
         with patch.dict(os.environ, {"ZAI_API_KEY": "test-secret"}, clear=True):
             with patch("scripts.zai_connectivity_probe.urlopen", return_value=response) as urlopen:
                 code, result = probe()
         self.assertEqual(code, 0)
-        self.assertEqual(result["model"], "glm-4.7-flash")
+        self.assertEqual(result["model"], "glm-4.5-flash")
         urlopen.assert_called_once()
 
     def test_http_429_1113_is_classified_as_balance_not_rate_limit(self):

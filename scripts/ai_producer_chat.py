@@ -50,13 +50,22 @@ SYSTEM_PROMPT = (
     "Jika pengguna secara jelas meminta EDITING BLUEPRINT atau rancangan editing, "
     "keluarkan HANYA JSON valid berbentuk {\"reply\":\"ringkasan singkat\","
     "\"blueprint\":{...}}. Blueprint wajib schema_version=1, campaign_type, "
-    "target_audience, objective, creative_concept, clips (1-5 item), dan setiap "
+    "target_audience, objective, creative_concept, campaign_rules, clips (1-5 item), dan setiap "
     "clip wajib memiliki clip_id, category (HOOK/ATTENTION/REVEAL/PAYOFF/CTA), "
     "start_seconds, end_seconds, hook, story_beat, on_screen_text, text_placement "
     "(top/upper_third/center/lower_third/bottom/dynamic_safe_area), visual_direction, "
-    "subtitle_style, cta, evidence. Timestamp harus null/null jika tidak tersedia "
+    "subtitle_style, cta, evidence. campaign_rules berisi must_include, must_avoid, dan visual_requirements (masing-masing list maksimal 10 item), "
+    "required_cta (teks atau string kosong), required_hashtags (list maksimal 10), setiap rule phrase dan CTA maksimal 120 karakter, "
+    "hashtag #tag maksimal 40 karakter, platform "
+    "(tiktok/instagram_reels/youtube_shorts/generic/null), dan max_clip_duration_seconds (integer 25-60/null). "
+    "Ambil hanya aturan wajib/terlarang yang dinyatakan eksplisit dalam brief pengguna; jika tidak ada brief, "
+    "gunakan list kosong dan null. Jangan mengarang persyaratan campaign. Timestamp harus null/null jika tidak tersedia "
     "dari transkrip bertimestamp; jangan pernah mengarang waktu. Setiap klip maksimal "
-    "90 detik. Jangan sertakan instruksi FFmpeg/shell. Blueprint hanya rekomendasi."
+    "90 detik. Field evidence harus berupa kutipan persis dari transkrip sumber bila transkrip tersedia; "
+    "jika pengguna hanya memberi brief/ide tanpa kutipan sumber, isi evidence dengan string kosong dan jangan "
+    "mengarang kutipan. Pipeline akan mencari dan memvalidasi bukti sendiri dari video. Jangan sertakan "
+    "instruksi FFmpeg/shell. Setiap field teks maksimal 250 karakter. Blueprint hanya rekomendasi kreatif "
+    "dan tidak boleh menggantikan bukti sumber."
 )
 
 
@@ -103,7 +112,11 @@ def create_router() -> AIClipRouter | None:
         return None
     config = RouterConfig.from_env()
     config.order = order
-    config.max_retries = 0
+    try:
+        requested_retries = int(os.environ.get("AI_ROUTER_MAX_RETRIES", "1"))
+    except (TypeError, ValueError):
+        requested_retries = 1
+    config.max_retries = max(0, min(requested_retries, 2))
     adapters = build_adapters(order)
     return AIClipRouter(adapters, config)
 

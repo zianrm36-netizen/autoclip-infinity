@@ -205,11 +205,20 @@ def _candidate_evidence(candidate: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _parse_ai_review(content: str, expected_count: int) -> dict[int, dict[str, Any]]:
+def _normalize_visual_evidence(value: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", value.casefold()).split())
+
+
+def _parse_ai_review(
+    content: str,
+    expected_count: int,
+    prompt_items: list[dict[str, Any]] | None = None,
+    visual_requirements: list[str] | None = None,
+) -> dict[int, dict[str, Any]]:
     if not isinstance(content, str) or len(content) > MAX_PROMPT_CHARS:
         raise ValueError("AI quality response missing or oversized")
     raw = content.strip()
-    fenced = re.fullmatch(r"\`\`\`(?:json)?\s*(.*?)\s*\`\`\`", raw, flags=re.IGNORECASE | re.DOTALL)
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", raw, flags=re.IGNORECASE | re.DOTALL)
     if fenced:
         raw = fenced.group(1).strip()
     try:
@@ -228,6 +237,13 @@ def _parse_ai_review(content: str, expected_count: int) -> dict[int, dict[str, A
     rows = payload.get("results")
     if not isinstance(rows, list) or len(rows) != expected_count:
         raise ValueError("AI quality response count mismatch")
+    requirements = visual_requirements if isinstance(visual_requirements, list) else []
+    if any(not isinstance(item, str) or not item.strip() or len(item) > 180 for item in requirements):
+        raise ValueError("campaign visual requirements are invalid")
+    item_by_index = {
+        item.get("index"): item for item in (prompt_items or [])
+        if isinstance(item, dict) and isinstance(item.get("index"), int)
+    }
     parsed: dict[int, dict[str, Any]] = {}
     for row in rows:
         if not isinstance(row, dict):
@@ -255,9 +271,67 @@ def _parse_ai_review(content: str, expected_count: int) -> dict[int, dict[str, A
             ):
                 raise ValueError(f"AI quality {key} invalid")
             lists[key] = [item.strip() for item in value if item.strip()]
+
+        requirement_checks = []
+        requirement_failure = False
+        requirements_verified = True
+        if requirements:
+            raw_checks = row.get("visual_requirement_checks")
+            if not isinstance(raw_checks, list) or len(raw_checks) != len(requirements):
+                raise ValueError("visual requirement checks are missing or incomplete")
+            prompt_item = item_by_index.get(index)
+            scenes = prompt_item.get("visual_evidence") if isinstance(prompt_item, dict) else None
+            if not isinstance(scenes, list) or not scenes:
+                raise ValueError("visual requirement checks have no sampled frame evidence")
+            source_texts = []
+            for scene in scenes:
+                if not isinstance(scene, dict):
+                    continue
+                for field in ("description", "action"):
+                    value = scene.get(field)
+                    if isinstance(value, str) and value.strip():
+                        source_texts.append(_normalize_visual_evidence(value))
+                for field in ("objects", "text_regions"):
+                    values = scene.get(field)
+                    if isinstance(values, list):
+                        source_texts.extend(
+                            _normalize_visual_evidence(value) for value in values
+                            if isinstance(value, str) and value.strip()
+                        )
+            for expected, check in zip(requirements, raw_checks):
+                if not isinstance(check, dict):
+                    raise ValueError("visual requirement check must be an object")
+                requirement = check.get("requirement")
+                status = check.get("status")
+                evidence = check.get("evidence", "")
+                if (
+                    not isinstance(requirement, str)
+                    or _normalize_visual_evidence(requirement) != _normalize_visual_evidence(expected)
+                    or status not in {"supported", "not_supported", "uncertain"}
+                    or not isinstance(evidence, str) or len(evidence) > 180
+                ):
+                    raise ValueError("visual requirement check schema is invalid")
+                normalized_quote = _normalize_visual_evidence(evidence) if evidence else ""
+                if status == "supported" and (
+                    not normalized_quote or not any(normalized_quote in source for source in source_texts)
+                ):
+                    raise ValueError("visual requirement evidence is not grounded in sampled frame descriptions")
+                if status == "not_supported":
+                    requirement_failure = True
+                    requirements_verified = False
+                elif status == "uncertain":
+                    requirements_verified = False
+                requirement_checks.append({
+                    "requirement": expected,
+                    "status": status,
+                    "evidence": evidence.strip(),
+                })
         parsed[index] = {
             "score": score, "decision": decision, "checks": flags,
             "issues": lists["issues"], "recommendations": lists["recommendations"],
+            "visual_requirement_checks": requirement_checks,
+            "visual_requirements_verified": requirements_verified,
+            "visual_requirement_failure": requirement_failure,
         }
     if set(parsed) != set(range(expected_count)):
         raise ValueError("AI quality results incomplete")
@@ -280,10 +354,15 @@ def _build_review_prompt(items: list[dict[str, Any]], campaign: dict[str, Any]) 
         "do not require a live waterproof/shockproof stress test unless the clip claims that "
         "such a test is actually performed. A visible product plus a sample photo can support "
         "a spoken review of that sample even when a presenter or studio audience remains in frame. "
+        "For every campaign.campaign_rules.visual_requirements item, return exactly one "
+        "visual_requirement_checks entry with {requirement,status,evidence}. status must be "
+        "supported, not_supported, or uncertain. Mark supported only when evidence is a verbatim "
+        "quote from that clip's supplied visual_evidence description/action/object/text fields. "
+        "If no sampled frame proves the requirement, use uncertain; never invent visual evidence. "
         "Return JSON only: {results:[{index,score,decision,campaign_alignment,story_coherence,"
-        "text_evidence_alignment,visual_alignment,issues,recommendations}]}. score is integer "
-        "0-10; decision is pass/review/reject. Use review if evidence is insufficient. "
-        "Pass only if all four flags are true and score >= 7. "
+        "text_evidence_alignment,visual_alignment,visual_requirement_checks,issues,recommendations}]}. "
+        "score is integer 0-10; decision is pass/review/reject. Use review if evidence is insufficient. "
+        "Pass only if all four flags are true, every visual requirement is supported, and score >= 7. "
         + json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
     )
     if len(prompt) > MAX_PROMPT_CHARS:
@@ -308,10 +387,61 @@ def assess_rendered_clips(
             "status": "rejected", "reason": "no_rendered_clips", "clips": [],
             "execution_authorized": False, "drive_write_authorized": False,
         }
+    # Review every rendered clip in bounded batches. The per-request budget
+    # limits prompt size; it must never silently reject or leave later clips
+    # unreviewed when the pipeline's candidate target grows beyond five.
     if len(render_results) > MAX_REVIEW_CLIPS:
+        batch_reports: list[dict[str, Any]] = []
+        clip_reports: list[dict[str, Any]] = []
+        for offset in range(0, len(render_results), MAX_REVIEW_CLIPS):
+            batch = render_results[offset:offset + MAX_REVIEW_CLIPS]
+            batch_report = assess_rendered_clips(
+                batch,
+                candidates,
+                campaign_result,
+                router,
+                enable_visual_review=enable_visual_review,
+                vision_analyzer=vision_analyzer,
+                runner=runner,
+            )
+            batch_clips = batch_report.get("clips", [])
+            for clip_report in batch_clips:
+                if isinstance(clip_report, dict) and isinstance(clip_report.get("index"), int):
+                    clip_report["index"] += offset
+                    clip_reports.append(clip_report)
+            batch_reports.append({
+                "start_index": offset,
+                "end_index": offset + len(batch) - 1,
+                "status": batch_report.get("status", "review"),
+                "reason": batch_report.get("reason"),
+                "diagnostics": batch_report.get("diagnostics"),
+                "ai_review_attempts": batch_report.get("ai_review_attempts", 0),
+            })
+
+        statuses = [item.get("status") for item in clip_reports]
+        overall = (
+            "rejected" if any(status == "rejected" for status in statuses)
+            else "review" if len(statuses) != len(render_results) or any(status != "passed" for status in statuses)
+            else "passed"
+        )
         return {
-            "status": "rejected", "reason": "clip_count_exceeds_review_budget", "clips": [],
-            "execution_authorized": False, "drive_write_authorized": False,
+            "status": overall,
+            "reason": None if overall == "passed" else "batched_quality_review_incomplete_or_failed",
+            "diagnostics": {
+                "stage": "batched_ai_review",
+                "batch_count": len(batch_reports),
+                "batches": batch_reports,
+            },
+            "ai_review_attempts": sum(
+                int(item.get("ai_review_attempts", 0) or 0) for item in batch_reports
+            ),
+            "clips_reviewed": len(clip_reports),
+            "clips_passed": sum(status == "passed" for status in statuses),
+            "clips_review": sum(status == "review" for status in statuses),
+            "clips_rejected": sum(status == "rejected" for status in statuses),
+            "clips": clip_reports,
+            "execution_authorized": False,
+            "drive_write_authorized": False,
         }
 
     inspected: list[dict[str, Any]] = []
@@ -375,10 +505,13 @@ def assess_rendered_clips(
                 item["status"] = "review"
     else:
         try:
-            review_prompt = _build_review_prompt(
-                prompt_items,
-                (campaign_result or {}).get("strategy") or {},
+            campaign_strategy = (campaign_result or {}).get("strategy") or {}
+            campaign_rules = campaign_strategy.get("campaign_rules", {}) if isinstance(campaign_strategy, dict) else {}
+            visual_requirements = (
+                campaign_rules.get("visual_requirements", [])
+                if isinstance(campaign_rules, dict) else []
             )
+            review_prompt = _build_review_prompt(prompt_items, campaign_strategy)
             review_messages = [{"role": "user", "content": review_prompt}]
             ai_results = None
             for attempt in range(1, MAX_AI_REVIEW_ATTEMPTS + 1):
@@ -387,7 +520,9 @@ def assess_rendered_clips(
                 if not getattr(response, "ok", False):
                     raise ValueError("AI Router did not return a successful response")
                 try:
-                    ai_results = _parse_ai_review(response.content or "", len(inspected))
+                    ai_results = _parse_ai_review(
+                        response.content or "", len(inspected), prompt_items, visual_requirements
+                    )
                     break
                 except ValueError as exc:
                     if attempt >= MAX_AI_REVIEW_ATTEMPTS:
@@ -411,12 +546,16 @@ def assess_rendered_clips(
             for item in inspected:
                 review = ai_results[item["index"]]
                 item["ai_review"] = review
-                if review["decision"] == "reject" or review["score"] < 5:
+                if (
+                    review["decision"] == "reject" or review["score"] < 5
+                    or review["visual_requirement_failure"]
+                ):
                     item["status"] = "rejected"
                 elif (
                     review["decision"] != "pass"
                     or review["score"] < MIN_PASS_SCORE
                     or not all(review["checks"].values())
+                    or not review["visual_requirements_verified"]
                     or item["technical"]["status"] != "passed"
                 ):
                     item["status"] = "review"

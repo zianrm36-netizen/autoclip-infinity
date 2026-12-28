@@ -58,13 +58,16 @@ def candidate_fixture():
     }
 
 
-def ai_response(decision="pass", score=9):
-    return json.dumps({"results": [{
+def ai_response(decision="pass", score=9, visual_requirement_checks=None):
+    row = {
         "index": 0, "score": score, "decision": decision,
         "campaign_alignment": True, "story_coherence": True,
         "text_evidence_alignment": True, "visual_alignment": True,
         "issues": [], "recommendations": [],
-    }]})
+    }
+    if visual_requirement_checks is not None:
+        row["visual_requirement_checks"] = visual_requirement_checks
+    return json.dumps({"results": [row]})
 
 
 class FakeRouter:
@@ -91,6 +94,43 @@ class SequenceRouter:
 
 
 class AdaptiveQualityControlTests(unittest.TestCase):
+    def test_all_clips_are_reviewed_in_bounded_batches_above_five(self):
+        with tempfile.TemporaryDirectory() as td:
+            clips = [
+                clip_fixture(Path(td) / f"clip-{index}.mp4")
+                for index in range(6)
+            ]
+            router = SequenceRouter([
+                json.dumps({"results": [
+                    {"index": index, "score": 9, "decision": "pass",
+                     "campaign_alignment": True, "story_coherence": True,
+                     "text_evidence_alignment": True, "visual_alignment": True,
+                     "issues": [], "recommendations": []}
+                    for index in range(5)
+                ]}),
+                json.dumps({"results": [
+                    {"index": 0, "score": 9, "decision": "pass",
+                     "campaign_alignment": True, "story_coherence": True,
+                     "text_evidence_alignment": True, "visual_alignment": True,
+                     "issues": [], "recommendations": []}
+                ]}),
+            ])
+            result = assess_rendered_clips(
+                clips, [candidate_fixture()], {}, router,
+                enable_visual_review=True,
+                vision_analyzer=lambda path, max_frames: {
+                    "status": "success", "provider": "gemini",
+                    "frames_analyzed": max_frames, "scenes": [{"description": "visual"}],
+                },
+                runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "passed", result)
+        self.assertEqual(result["clips_reviewed"], 6)
+        self.assertEqual(result["clips_passed"], 6)
+        self.assertEqual([item["index"] for item in result["clips"]], list(range(6)))
+        self.assertEqual(len(router.calls), 2)
+        self.assertEqual(result["diagnostics"]["batch_count"], 2)
+
     def test_product_review_qc_distinguishes_spoken_specs_from_live_stress_tests(self):
         prompt = _build_review_prompt(
             [{
@@ -103,6 +143,8 @@ class AdaptiveQualityControlTests(unittest.TestCase):
         self.assertIn("distinguish spoken specifications from demonstrations", prompt)
         self.assertIn("do not require a live waterproof/shockproof stress test", prompt)
         self.assertIn("A visible product plus a sample photo can support", prompt)
+        self.assertIn("visual_requirement_checks", prompt)
+        self.assertIn("verbatim quote from that clip's supplied visual_evidence", prompt)
         self.assertEqual(VISION_FRAMES_PER_CLIP, 4)
 
     def test_technical_inspection_passes_h264_portrait_full_decode(self):
@@ -243,6 +285,74 @@ class AdaptiveQualityControlTests(unittest.TestCase):
         parsed = _parse_ai_review(" ```json" + chr(10) + ai_response() + chr(10) + "``` ", 1)
         self.assertEqual(parsed[0]["decision"], "pass")
         self.assertEqual(parsed[0]["score"], 9)
+
+
+    def test_visual_requirement_pass_requires_quote_grounded_in_sampled_frames(self):
+        requirements = ["Show the motorcycle before and after painting"]
+        prompt_items = [{
+            "index": 0,
+            "visual_evidence": [{
+                "description": "The motorcycle before painting and after painting is shown.",
+            }],
+        }]
+        checks = [{
+            "requirement": requirements[0],
+            "status": "supported",
+            "evidence": "motorcycle before painting and after painting",
+        }]
+        parsed = _parse_ai_review(
+            ai_response(visual_requirement_checks=checks), 1, prompt_items, requirements
+        )
+        self.assertTrue(parsed[0]["visual_requirements_verified"])
+        self.assertFalse(parsed[0]["visual_requirement_failure"])
+        bad_checks = [{
+            "requirement": requirements[0],
+            "status": "supported",
+            "evidence": "a red sports car",
+        }]
+        with self.assertRaisesRegex(ValueError, "not grounded"):
+            _parse_ai_review(
+                ai_response(visual_requirement_checks=bad_checks), 1, prompt_items, requirements
+            )
+
+    def test_visual_requirement_not_supported_fails_quality_gate(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            requirement = "Show the motorcycle before and after painting"
+            router = FakeRouter(ai_response(visual_requirement_checks=[{
+                "requirement": requirement, "status": "not_supported", "evidence": "",
+            }]))
+            result = assess_rendered_clips(
+                [clip], [candidate_fixture()],
+                {"strategy": {"campaign_type": "restoration_transformation",
+                              "campaign_rules": {"visual_requirements": [requirement]}}},
+                router, enable_visual_review=True,
+                vision_analyzer=lambda path, max_frames: {
+                    "status": "success", "provider": "gemini", "frames_analyzed": max_frames,
+                    "scenes": [{"timestamp_seconds": 20, "description": "The finished motorcycle is shown."}],
+                },
+                runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["clips_rejected"], 1)
+        self.assertTrue(result["clips"][0]["ai_review"]["visual_requirement_failure"])
+
+    def test_visual_requirement_missing_or_uncertain_fails_closed_to_review(self):
+        with tempfile.TemporaryDirectory() as td:
+            clip = clip_fixture(Path(td) / "clip.mp4")
+            requirement = "Show a close-up of the restored engine"
+            result = assess_rendered_clips(
+                [clip], [candidate_fixture()],
+                {"strategy": {"campaign_rules": {"visual_requirements": [requirement]}}},
+                FakeRouter(ai_response()), enable_visual_review=True,
+                vision_analyzer=lambda path, max_frames: {
+                    "status": "success", "provider": "gemini", "frames_analyzed": max_frames,
+                    "scenes": [{"timestamp_seconds": 20, "description": "The motorcycle is shown from a distance."}],
+                },
+                runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "review")
+        self.assertIn("ai_quality_review_unavailable", result["reason"])
 
     def test_ai_review_repairs_one_malformed_response_then_validates(self):
         with tempfile.TemporaryDirectory() as td:

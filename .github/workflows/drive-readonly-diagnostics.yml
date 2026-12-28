@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   drive-readonly-diagnostics:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && github.event.repository.visibility == 'private'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:

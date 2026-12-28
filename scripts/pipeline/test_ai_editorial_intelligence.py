@@ -69,6 +69,32 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertIn("mini-arc yang lengkap", prompt)
         self.assertIn("verdict lokal", prompt)
 
+    def test_producer_blueprint_is_advisory_context_not_evidence_or_timestamp_authority(self):
+        campaign = {
+            "strategy": {
+                "producer_blueprint": {
+                    "creative_concept": "Perlihatkan perubahan motor secara bertahap",
+                    "clips": [{"on_screen_text": "MOTOR INI BERUBAH"}],
+                }
+            }
+        }
+        prompt = build_prompt(SEGMENTS, [], campaign, 35.0)
+        self.assertIn("Perlihatkan perubahan motor secara bertahap", prompt)
+        self.assertIn("bukan bukti sumber", prompt)
+        self.assertIn("bukan otoritas timestamp", prompt)
+
+    def test_moment_recovery_treats_producer_blueprint_as_advisory(self):
+        campaign = {
+            "strategy": {
+                "producer_blueprint": {
+                    "creative_concept": "Fokus pada reaksi yang terlihat",
+                }
+            }
+        }
+        prompt = build_moment_prompt(SEGMENTS, [], campaign, 35.0)
+        self.assertIn("Fokus pada reaksi yang terlihat", prompt)
+        self.assertIn("bukan bukti atau sumber timestamp", prompt)
+
     def test_editorial_sampling_preserves_all_segments_up_to_128(self):
         segments = [
             {"start": float(i), "end": float(i + 0.8), "text": f"segmen {i}"}

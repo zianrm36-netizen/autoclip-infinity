@@ -109,7 +109,7 @@ class TestBuildStoryReport(unittest.TestCase):
         cands = [{"category": "HOOK", "rule_score": 35}]
         seqs = [{"stages": {}, "completed_stages": [], "sequence_complete": False}]
         report = FP.build_story_report(segs, cands, seqs, "test.srt")
-        self.assertEqual(report["analyzer_version"], "AI_EDITORIAL_1.8")
+        self.assertEqual(report["analyzer_version"], "AI_EDITORIAL_1.9")
         self.assertEqual(report["editorial_policy"]["status"], "ai_decided_with_deterministic_safety_validation")
         self.assertEqual(report["editorial_policy"]["accepted"], 1)
         self.assertEqual(report["source"], "test.srt")
@@ -148,6 +148,96 @@ class TestPipelineOptionValidation(unittest.TestCase):
                 )
             self.assertEqual(report["status"], "completed_ai_unavailable")
             self.assertEqual(report["min_confidence"], 8)
+
+
+class TestProducerBlueprintValidation(unittest.TestCase):
+    def valid_blueprint(self):
+        return {
+            "schema_version": 1,
+            "campaign_type": "restoration_transformation",
+            "target_audience": "Penonton otomotif",
+            "objective": "Menampilkan perubahan motor",
+            "creative_concept": "Before and after yang faktual",
+            "clips": [{
+                "clip_id": "CLIP_01",
+                "category": "HOOK",
+                "start_seconds": 0.0,
+                "end_seconds": 2.0,
+                "hook": "Lihat perubahan motor ini",
+                "story_beat": "Tunjukkan kondisi awal lalu hasil",
+                "on_screen_text": "MOTOR INI BERUBAH",
+                "text_placement": "upper_third",
+                "visual_direction": "Sorot perubahan bodi",
+                "subtitle_style": "bold",
+                "cta": "",
+                "evidence": "Kali ini kita bandingkan hasil restorasi ini",
+            }],
+        }
+
+    def test_blueprint_is_accepted_when_evidence_is_grounded_in_transcript(self):
+        segments = [{"text": "Kali ini kita bandingkan hasil restorasi ini."}]
+        result = FP.validate_producer_blueprint(self.valid_blueprint(), segments, 31.0)
+        self.assertEqual(result["clips"][0]["category"], "HOOK")
+
+    def test_creative_blueprint_without_source_quote_is_allowed_without_fabricating_evidence(self):
+        blueprint = self.valid_blueprint()
+        blueprint["clips"][0]["evidence"] = ""
+        result = FP.validate_producer_blueprint(
+            blueprint, [{"text": "Sumber video belum disertakan dalam percakapan AI Producer."}], 31.0
+        )
+        self.assertEqual(result["clips"][0]["evidence"], "")
+
+    def test_blueprint_rejects_evidence_not_present_in_selected_source(self):
+        blueprint = self.valid_blueprint()
+        blueprint["clips"][0]["evidence"] = "Motor ini punya tenaga 200 HP"
+        with self.assertRaisesRegex(ValueError, "not grounded"):
+            FP.validate_producer_blueprint(
+                blueprint, [{"text": "Kali ini kita bandingkan hasil restorasi ini."}], 31.0
+            )
+
+    def test_blueprint_prompt_context_is_bounded_and_does_not_expose_model_timestamps(self):
+        blueprint = self.valid_blueprint()
+        blueprint["clips"][0]["start_seconds"] = 1.0
+        blueprint["clips"][0]["end_seconds"] = 2.0
+        blueprint["clips"][0]["visual_direction"] = "V" * 400
+        blueprint["campaign_rules"] = {
+            "must_include": ["Honda ADV 150"],
+            "must_avoid": ["klaim termurah"],
+            "required_cta": "Cek link di bio",
+            "required_hashtags": ["#honda"],
+            "platform": "tiktok",
+            "max_clip_duration_seconds": 45,
+        }
+        context = FP.producer_blueprint_prompt_context(blueprint)
+        self.assertNotIn("start_seconds", json.dumps(context))
+        self.assertNotIn("end_seconds", json.dumps(context))
+        self.assertLessEqual(len(context["clips"][0]["visual_direction"]), 180)
+        self.assertEqual(context["campaign_rules"]["must_include"], ["Honda ADV 150"])
+        self.assertEqual(context["campaign_rules"]["max_clip_duration_seconds"], 45)
+
+    def test_blueprint_rejects_timestamp_beyond_source_duration(self):
+        blueprint = self.valid_blueprint()
+        blueprint["clips"][0]["end_seconds"] = 90.0
+        with self.assertRaisesRegex(ValueError, "exceeds source duration"):
+            FP.validate_producer_blueprint(
+                blueprint, [{"text": "Kali ini kita bandingkan hasil restorasi ini."}], 31.0
+            )
+
+    def test_run_pipeline_fails_closed_before_ai_or_render_when_blueprint_mismatches_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            blueprint = self.valid_blueprint()
+            blueprint["clips"][0]["evidence"] = "Kutipan yang tidak ada di sumber"
+            with patch.object(FP, "detect_shot_boundaries") as detect, patch.object(FP, "render_all") as render:
+                report = FP.run_pipeline(
+                    make_video(root), make_srt(root), root / "out",
+                    producer_blueprint=blueprint,
+                )
+            self.assertEqual(report["status"], "failed")
+            self.assertEqual(report["producer_blueprint_status"], "rejected")
+            self.assertTrue(any("producer_blueprint_validation" in item for item in report["errors"]))
+            detect.assert_not_called()
+            render.assert_not_called()
 
 
 class TestLegacyHarpCheckpointRetirement(unittest.TestCase):
