@@ -8,7 +8,7 @@ readonly AUTOCLIP_DIR="$HUB_DIR/projects/autoclip"
 readonly AUTOCLIP_PANEL="$AUTOCLIP_DIR/main.py"
 readonly AUTOCLIP_TRANSFER="$AUTOCLIP_DIR/secure_transfer.py"
 readonly INSTALL_PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin/workspace"
-readonly HUB_SOURCE_COMMIT="f53b8a980d523e2fe35cb146321a8e2b64b5a3b7"
+readonly HUB_SOURCE_COMMIT="5570c8b73b1fd30e8108ff759c3c5d9a9120750b"
 
 fail() {
   printf 'Workspace Hub installer: %s\n' "$*" >&2
@@ -64,6 +64,30 @@ curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/t
 printf '{"source_commit":"%s","installed_at":"%s"}\n' "$HUB_SOURCE_COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$AUTOCLIP_DIR/version.json"
 python -m py_compile "$HUB_SCRIPT" "$AUTOCLIP_PANEL" "$AUTOCLIP_TRANSFER"
 printf "Versi AUTOCLIP terpasang: %s\n" "${HUB_SOURCE_COMMIT:0:12}"
+
+printf '\\n[6/6] Menyiapkan kunci transfer lokal dan menyinkronkan public key...\\n'
+PYTHONPATH="$AUTOCLIP_DIR" python - <<'PY'
+import base64
+import subprocess
+from secure_transfer import ensure_transfer_keypair
+
+public_key = ensure_transfer_keypair()
+encoded = base64.b64encode(public_key.encode("utf-8")).decode("ascii")
+try:
+    subprocess.run(
+        [
+            "gh", "variable", "set", "AUTOCLIP_CLIENT_PUBLIC_KEY_B64",
+            "--repo", "zianrm36-netizen/autoclip-infinity", "--body", encoded,
+        ],
+        check=True, capture_output=True, text=True, timeout=30,
+    )
+except (OSError, subprocess.SubprocessError):
+    raise SystemExit(
+        "Gagal menyinkronkan public key ke GitHub Actions variable. "
+        "Periksa izin repo GitHub CLI; private key tetap tersimpan lokal."
+    )
+print("Kunci enkripsi perangkat siap; hanya public key yang disimpan sebagai GitHub variable.")
+PY
 
 cat > "$INSTALL_PATH" <<'WORKSPACE_EOF'
 #!/data/data/com.termux/files/usr/bin/bash
