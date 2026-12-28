@@ -238,6 +238,7 @@ jobs:
             "connection_status": "connected", "checked_at": now.isoformat(),
             "folders": {"INPUT": {"files": [
                 {"path": "source.mp4", "name": "source.mp4"},
+                {"path": "brief.pdf", "name": "brief.pdf"},
                 {"path": "nested/ignored.mp4", "name": "ignored.mp4"},
             ]}},
         }
