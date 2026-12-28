@@ -506,12 +506,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: Skip GitHub artifacts for public repositories
-        if: always() && github.event.repository.visibility != 'private'
-        run: |
-          echo "GitHub artifact publication skipped: this repository is public and output may contain private video or campaign data."
-          echo "Use only a separately approved private delivery destination for production outputs."
-
       - name: Upload PIPELINE output to Google Drive
         if: inputs.confirm_drive_upload == true
         env:
