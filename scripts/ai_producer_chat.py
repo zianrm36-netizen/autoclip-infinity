@@ -59,7 +59,8 @@ SYSTEM_PROMPT = (
     "90 detik. Field evidence harus berupa kutipan persis dari transkrip sumber bila transkrip tersedia; "
     "jika pengguna hanya memberi brief/ide tanpa kutipan sumber, isi evidence dengan string kosong dan jangan "
     "mengarang kutipan. Pipeline akan mencari dan memvalidasi bukti sendiri dari video. Jangan sertakan "
-    "instruksi FFmpeg/shell. Blueprint hanya rekomendasi kreatif dan tidak boleh menggantikan bukti sumber."
+    "instruksi FFmpeg/shell. Setiap field teks maksimal 250 karakter. Blueprint hanya rekomendasi kreatif "
+    "dan tidak boleh menggantikan bukti sumber."
 )
 
 
