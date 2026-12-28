@@ -404,6 +404,51 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False) 
             f"dan {confirmation}. Pantau hasil di GitHub Actions. " + detail[:240])
 
 
+def show_render_dialog(connection) -> tuple[str, bool] | None:
+    """Collect one exact source and the separate optional Drive-upload approval."""
+    import termuxgui as tg
+
+    names, error = available_input_files()
+    if error or not names:
+        return None
+    activity = tg.Activity(connection, dialog=True)
+    root = tg.LinearLayout(activity)
+    title = tg.TextView(activity, "RENDER VIDEO — PERSETUJUAN", root)
+    title.settextsize(20)
+    tg.TextView(
+        activity,
+        "Pilih nama file persis dari INPUT. Menekan PROSES berarti menyetujui download dan pemrosesan file tersebut.",
+        root,
+    )
+    tg.TextView(activity, "\n".join(f"• {name}" for name in names[:20]), root)
+    if len(names) > 20:
+        tg.TextView(activity, f"... dan {len(names) - 20} file lainnya.", root)
+    source_input = tg.EditText(activity, names[0] if len(names) == 1 else "", root, singleline=True)
+    upload_checkbox = tg.Checkbox(
+        activity,
+        "Saya juga menyetujui upload hasil ke Drive OUTPUT (persetujuan terpisah)",
+        root,
+        False,
+    )
+    buttons = tg.LinearLayout(activity, root, False)
+    submit = tg.Button(activity, "PROSES VIDEO", buttons)
+    cancel = tg.Button(activity, "BATAL", buttons)
+    upload_approved = False
+    for event in connection.events():
+        if event.type == tg.Event.destroy and event.value.get("finishing"):
+            return None
+        if event.type == tg.Event.click and event.value.get("id") == upload_checkbox.id:
+            upload_approved = bool(event.value.get("set"))
+        if event.type == tg.Event.click and event.value.get("id") == cancel.id:
+            activity.finish()
+            return None
+        if event.type == tg.Event.click and event.value.get("id") == submit.id:
+            selected = source_input.gettext().strip()
+            activity.finish()
+            return selected, upload_approved
+    return None
+
+
 def render_readiness_audit() -> str:
     """Read-only checklist for the guarded pipeline; never dispatches processing."""
     lines = ["AUDIT RENDER — PEMERIKSAAN READ-ONLY", ""]
@@ -696,7 +741,7 @@ def run_cli_menu() -> None:
     print("3. STATUS — ringkasan login, Actions, dan Drive")
     print("4. ACTIONS — buka riwayat workflow")
     print("5. AUDIT RENDER — pemeriksaan keamanan read-only")
-    print("6. RENDER — belum diaktifkan")
+    print("6. RENDER — pilih sumber dan setujui processing")
     choice = input("\nPilih: ").strip()
     if choice == "1":
         print(open_repo())
@@ -709,7 +754,19 @@ def run_cli_menu() -> None:
     elif choice == "5":
         print(render_readiness_audit())
     elif choice == "6":
-        print("Render belum diaktifkan. Pemilihan file dan persetujuan processing + upload tetap wajib.")
+        names, error = available_input_files()
+        if error:
+            print(error)
+            return
+        print("File INPUT:")
+        for name in names:
+            print(f"• {name}")
+        selected = input("Nama file persis: ").strip()
+        if input("Ketik PROSES untuk menyetujui download dan pemrosesan: ").strip() != "PROSES":
+            print("Dibatalkan. Tidak ada workflow yang dijalankan.")
+            return
+        upload = input("Ketik UPLOAD hanya jika juga menyetujui penulisan ke Drive OUTPUT: ").strip() == "UPLOAD"
+        print(dispatch_full_pipeline(selected, confirm_drive_upload=upload))
 
 
 
@@ -854,9 +911,21 @@ def run_gui() -> None:
                 if selected == "PROJECT":
                     run_with_loading("Membuka repository...", open_repo)
                 elif selected == "RENDER":
-                    status.settext(
-                        "Render tetap memerlukan pemilihan sumber dan persetujuan processing. "
-                        "Upload Drive memerlukan persetujuan terpisah."
+                    names, error = available_input_files()
+                    if error:
+                        status.settext(error)
+                        continue
+                    if not names:
+                        status.settext("Folder INPUT kosong. Tidak ada video yang dapat diproses.")
+                        continue
+                    selection = show_render_dialog(connection)
+                    if selection is None:
+                        status.settext("Render dibatalkan. Tidak ada workflow yang dijalankan.")
+                        continue
+                    video_file, upload_approved = selection
+                    run_with_loading(
+                        "Mengirim workflow produksi dengan persetujuan yang dipilih...",
+                        lambda: dispatch_full_pipeline(video_file, confirm_drive_upload=upload_approved),
                     )
                 elif selected == "AUDIT RENDER":
                     run_with_loading("Memeriksa kontrak keamanan render...", lambda: format_render_audit_summary(render_readiness_audit()))
