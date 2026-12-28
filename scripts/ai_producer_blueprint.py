@@ -5,7 +5,6 @@ Blueprints are advisory data only. They never authorize rendering or Drive write
 from __future__ import annotations
 
 import math
-import re
 from typing import Any
 
 SCHEMA_VERSION = 1
@@ -62,7 +61,11 @@ def validate_blueprint(raw: Any) -> dict[str, Any]:
     must_include = _text_list(raw_rules.get("must_include"), "campaign_rules.must_include")
     must_avoid = _text_list(raw_rules.get("must_avoid"), "campaign_rules.must_avoid")
     required_hashtags = _text_list(raw_rules.get("required_hashtags"), "campaign_rules.required_hashtags")
-    if any(len(tag) > 42 or not re.fullmatch(r"#[\w]{1,40}", tag) for tag in required_hashtags):
+    if any(
+        not tag.startswith("#") or not 2 <= len(tag) <= 42
+        or not tag[1:].replace("_", "").isalnum()
+        for tag in required_hashtags
+    ):
         raise BlueprintValidationError("required_hashtags harus berupa hashtag #tag maksimal 40 karakter")
     required_cta = _text(raw_rules.get("required_cta", ""), "campaign_rules.required_cta", required=False)
     if len(required_cta) > 120:
