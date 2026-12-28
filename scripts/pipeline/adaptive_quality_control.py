@@ -308,10 +308,63 @@ def assess_rendered_clips(
             "status": "rejected", "reason": "no_rendered_clips", "clips": [],
             "execution_authorized": False, "drive_write_authorized": False,
         }
+    # Review every rendered clip in bounded batches. The per-request budget
+    # limits prompt size; it must never silently reject or leave later clips
+    # unreviewed when the pipeline's candidate target grows beyond five.
     if len(render_results) > MAX_REVIEW_CLIPS:
+        batch_reports: list[dict[str, Any]] = []
+        for offset in range(0, len(render_results), MAX_REVIEW_CLIPS):
+            batch = render_results[offset:offset + MAX_REVIEW_CLIPS]
+            batch_report = assess_rendered_clips(
+                batch,
+                candidates,
+                campaign_result,
+                router,
+                enable_visual_review=enable_visual_review,
+                vision_analyzer=vision_analyzer,
+                runner=runner,
+            )
+            for clip_report in batch_report.get("clips", []):
+                if isinstance(clip_report, dict) and isinstance(clip_report.get("index"), int):
+                    clip_report["index"] += offset
+            batch_reports.append({
+                "start_index": offset,
+                "end_index": offset + len(batch) - 1,
+                "status": batch_report.get("status", "review"),
+                "reason": batch_report.get("reason"),
+                "diagnostics": batch_report.get("diagnostics"),
+                "ai_review_attempts": batch_report.get("ai_review_attempts", 0),
+            })
+
+        clip_reports = [
+            clip_report
+            for batch_report in batch_reports
+            for clip_report in batch_report.get("clips", [])
+        ]
+        statuses = [item.get("status") for item in clip_reports]
+        overall = (
+            "rejected" if any(status == "rejected" for status in statuses)
+            else "review" if len(statuses) != len(render_results) or any(status != "passed" for status in statuses)
+            else "passed"
+        )
         return {
-            "status": "rejected", "reason": "clip_count_exceeds_review_budget", "clips": [],
-            "execution_authorized": False, "drive_write_authorized": False,
+            "status": overall,
+            "reason": None if overall == "passed" else "batched_quality_review_incomplete_or_failed",
+            "diagnostics": {
+                "stage": "batched_ai_review",
+                "batch_count": len(batch_reports),
+                "batches": batch_reports,
+            },
+            "ai_review_attempts": sum(
+                int(item.get("ai_review_attempts", 0) or 0) for item in batch_reports
+            ),
+            "clips_reviewed": len(clip_reports),
+            "clips_passed": sum(status == "passed" for status in statuses),
+            "clips_review": sum(status == "review" for status in statuses),
+            "clips_rejected": sum(status == "rejected" for status in statuses),
+            "clips": clip_reports,
+            "execution_authorized": False,
+            "drive_write_authorized": False,
         }
 
     inspected: list[dict[str, Any]] = []
