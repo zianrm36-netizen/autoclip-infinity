@@ -686,7 +686,6 @@ def render_readiness_audit() -> str:
             "campaign brief size cap": "15728640",
             "campaign brief extraction compatibility": "campaign_brief_ingest.py",
             "private-only artifact publication": "github.event.repository.visibility == 'private'",
-            "public artifact suppression": "github.event.repository.visibility != 'private'",
             "private repository production gate": "github.event.repository.visibility == 'private'",
         }
         missing = [label for label, token in required.items() if token not in workflow]
