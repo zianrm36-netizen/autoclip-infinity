@@ -700,7 +700,7 @@ jobs:
         self.assertIn('("HASIL", "AUDIT RENDER", "RENDER")', panel)
         self.assertNotIn('(\"KODE\", \"LOGIN\"', panel)
         self.assertNotIn('elif selected == \"INPUT\":', panel)
-        self.assertNotIn('elif selected == \"HASIL\":', panel)
+        self.assertIn('elif selected == \"HASIL\":', panel)
         self.assertIn('elif selected == \"DRIVE ↻\":', panel)
         self.assertIn('lambda: refresh_drive_inventory()[:12000]', panel)
         self.assertIn('elif selected == \"AUDIT RENDER\":', panel)
