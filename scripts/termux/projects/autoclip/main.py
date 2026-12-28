@@ -462,7 +462,7 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False, 
             f"dan {confirmation}{blueprint_note}. Pantau hasil di GitHub Actions. " + detail[:240])
 
 
-def show_render_dialog(connection) -> tuple[str, bool] | None:
+def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
     """Collect one exact source and the separate optional Drive-upload approval."""
     import termuxgui as tg
 
@@ -488,22 +488,38 @@ def show_render_dialog(connection) -> tuple[str, bool] | None:
         root,
         False,
     )
+    blueprint_available = load_producer_blueprint() is not None
+    blueprint_checkbox = None
+    if blueprint_available:
+        blueprint_checkbox = tg.Checkbox(
+            activity,
+            "Gunakan blueprint AI Producer terakhir (bukti sumber akan divalidasi ulang)",
+            root,
+            False,
+        )
     buttons = tg.LinearLayout(activity, root, False)
     submit = tg.Button(activity, "PROSES VIDEO", buttons)
     cancel = tg.Button(activity, "BATAL", buttons)
     upload_approved = False
+    blueprint_approved = False
     for event in connection.events():
         if event.type == tg.Event.destroy and event.value.get("finishing"):
             return None
         if event.type == tg.Event.click and event.value.get("id") == upload_checkbox.id:
             upload_approved = bool(event.value.get("set"))
+        if (
+            blueprint_checkbox is not None
+            and event.type == tg.Event.click
+            and event.value.get("id") == blueprint_checkbox.id
+        ):
+            blueprint_approved = bool(event.value.get("set"))
         if event.type == tg.Event.click and event.value.get("id") == cancel.id:
             activity.finish()
             return None
         if event.type == tg.Event.click and event.value.get("id") == submit.id:
             selected = source_input.gettext().strip()
             activity.finish()
-            return selected, upload_approved
+            return selected, upload_approved, blueprint_approved
     return None
 
 
@@ -780,6 +796,10 @@ def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int =
     reply = payload.get("reply")
     if not isinstance(reply, str) or not reply.strip():
         return "AI Router tidak mengembalikan jawaban yang bisa dibaca."
+    if "blueprint" in payload:
+        if not save_producer_blueprint(payload.get("blueprint")):
+            return "AI Producer mengirim blueprint, tetapi validasi penyimpanan lokal gagal. Blueprint tidak akan dipakai saat render."
+        reply = reply.strip() + "\\n\\nBlueprint tersimpan di perangkat. Saat RENDER, centang opsi blueprint jika ingin menerapkannya."
     return reply.strip()[:8000]
 
 
@@ -828,7 +848,10 @@ def run_cli_menu() -> None:
             print("Dibatalkan. Tidak ada workflow yang dijalankan.")
             return
         upload = input("Ketik UPLOAD hanya jika juga menyetujui penulisan ke Drive OUTPUT: ").strip() == "UPLOAD"
-        print(dispatch_full_pipeline(selected, confirm_drive_upload=upload))
+        use_blueprint = input("Ketik BLUEPRINT jika ingin memakai blueprint AI Producer terakhir: ").strip() == "BLUEPRINT"
+        print(dispatch_full_pipeline(
+            selected, confirm_drive_upload=upload, use_latest_blueprint=use_blueprint
+        ))
 
 
 
@@ -984,10 +1007,14 @@ def run_gui() -> None:
                     if selection is None:
                         status.settext("Render dibatalkan. Tidak ada workflow yang dijalankan.")
                         continue
-                    video_file, upload_approved = selection
+                    video_file, upload_approved, blueprint_approved = selection
                     run_with_loading(
                         "Mengirim workflow produksi dengan persetujuan yang dipilih...",
-                        lambda: dispatch_full_pipeline(video_file, confirm_drive_upload=upload_approved),
+                        lambda: dispatch_full_pipeline(
+                            video_file,
+                            confirm_drive_upload=upload_approved,
+                            use_latest_blueprint=blueprint_approved,
+                        ),
                     )
                 elif selected == "AUDIT RENDER":
                     run_with_loading("Memeriksa kontrak keamanan render...", lambda: format_render_audit_summary(render_readiness_audit()))
