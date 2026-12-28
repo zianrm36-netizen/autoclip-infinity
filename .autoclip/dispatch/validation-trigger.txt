@@ -1,0 +1,1 @@
+Owner-authorized validation-only dispatch trigger. No queue claim, source processing, or Drive write.
