@@ -185,6 +185,50 @@ jobs:
           LOCAL_SOURCE_PREFLIGHT_SECONDS=$((SECONDS - LOCAL_PREFLIGHT_START))
           echo "LOCAL_SOURCE_PREFLIGHT_SECONDS=$LOCAL_SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
 
+      - name: Download optional campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p input/briefs out/PIPELINE
+          BRIEF_DOWNLOAD_START=$SECONDS
+          rclone copyto "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE" "input/briefs/$CAMPAIGN_BRIEF_FILE"
+          CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$((SECONDS - BRIEF_DOWNLOAD_START))
+          echo "CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$CAMPAIGN_BRIEF_DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_PATH=input/briefs/$CAMPAIGN_BRIEF_FILE" >> "$GITHUB_ENV"
+
+      - name: Install free OCR tools for PDF or image campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+          BRIEF_EXT="${BRIEF_EXT,,}"
+          case "$BRIEF_EXT" in
+            pdf|png|jpg|jpeg|webp)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ind
+              ;;
+            txt|md) echo "Plain-text brief; OCR tools are not required." ;;
+          esac
+
+      - name: Extract optional campaign brief text
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_PATH: ${{ env.CAMPAIGN_BRIEF_PATH }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXTRACT_START=$SECONDS
+          python scripts/pipeline/campaign_brief_ingest.py \
+            --input "$CAMPAIGN_BRIEF_PATH" \
+            --output out/PIPELINE/campaign_brief.txt \
+            --report out/PIPELINE/campaign_brief_extraction.json
+          CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$((SECONDS - BRIEF_EXTRACT_START))
+          echo "CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$CAMPAIGN_BRIEF_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_TEXT_PATH=out/PIPELINE/campaign_brief.txt" >> "$GITHUB_ENV"
+
       - name: Extract audio
         run: |
           set -euo pipefail
