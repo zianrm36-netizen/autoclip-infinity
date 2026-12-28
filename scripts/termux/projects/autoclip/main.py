@@ -682,6 +682,7 @@ def render_readiness_audit() -> str:
             "campaign brief extraction compatibility": "campaign_brief_ingest.py",
             "private-only artifact publication": "github.event.repository.visibility == 'private'",
             "public artifact suppression": "github.event.repository.visibility != 'private'",
+            "private repo required for blueprint workflow input": "inputs.producer_blueprint_json == '' || github.event.repository.visibility == 'private'",
         }
         missing = [label for label, token in required.items() if token not in workflow]
         for label in required:
