@@ -41,6 +41,8 @@ def _text_list(value: Any, field: str) -> list[str]:
         normalized = _text(item, f"{field}[{index}]")
         if len(normalized) > 120:
             raise BlueprintValidationError(f"{field}[{index}] melebihi 120 karakter")
+        if not any(char.isalnum() for char in normalized):
+            raise BlueprintValidationError(f"{field}[{index}] harus mengandung huruf atau angka")
         key = normalized.casefold()
         if key not in seen:
             result.append(normalized)
@@ -70,6 +72,8 @@ def validate_blueprint(raw: Any) -> dict[str, Any]:
     required_cta = _text(raw_rules.get("required_cta", ""), "campaign_rules.required_cta", required=False)
     if len(required_cta) > 120:
         raise BlueprintValidationError("required_cta melebihi 120 karakter")
+    if required_cta and not any(char.isalnum() for char in required_cta):
+        raise BlueprintValidationError("required_cta harus mengandung huruf atau angka")
     platform = raw_rules.get("platform")
     if platform is not None and platform not in {"tiktok", "instagram_reels", "youtube_shorts", "generic"}:
         raise BlueprintValidationError("campaign_rules.platform tidak didukung")
