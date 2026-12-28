@@ -752,6 +752,15 @@ def run_pipeline(
             if quality_result["status"] == "passed"
             else "blocked_by_post_render_qc"
         )
+        compliance_result["status"] = report["campaign_compliance_status"]
+        compliance_result["visual_requirements_enforcement"] = (
+            "passed_after_post_render_qc"
+            if quality_result["status"] == "passed"
+            else "blocked_by_post_render_qc"
+        )
+        compliance_path.write_text(
+            json.dumps(compliance_result, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
     report["counts"]["quality_passed"] = quality_result.get("clips_passed", 0)
     report["counts"]["quality_review"] = quality_result.get("clips_review", 0)
     report["counts"]["quality_rejected"] = quality_result.get("clips_rejected", 0)
