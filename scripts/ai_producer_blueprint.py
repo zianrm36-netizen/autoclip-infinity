@@ -88,7 +88,7 @@ def validate_blueprint(raw: Any) -> dict[str, Any]:
             "visual_direction": _text(clip.get("visual_direction"), f"{prefix}.visual_direction"),
             "subtitle_style": _text(clip.get("subtitle_style"), f"{prefix}.subtitle_style"),
             "cta": _text(clip.get("cta", ""), f"{prefix}.cta", required=False),
-            "evidence": _text(clip.get("evidence"), f"{prefix}.evidence"),
+            "evidence": _text(clip.get("evidence", ""), f"{prefix}.evidence", required=False),
         })
 
     result["clips"] = normalized
@@ -125,7 +125,7 @@ def format_blueprint(blueprint: dict[str, Any]) -> str:
             f"Arah visual: {clip['visual_direction']}",
             f"Subtitle: {clip['subtitle_style']}",
             f"CTA: {clip['cta'] or 'Tidak diperlukan'}",
-            f"Bukti konteks: {clip['evidence']}",
+            f"Bukti konteks: {clip['evidence'] or 'Belum ada kutipan sumber; sistem akan mencari bukti dari transkrip.'}",
         ])
     lines.extend([
         "",
