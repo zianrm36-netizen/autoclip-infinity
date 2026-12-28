@@ -291,6 +291,7 @@ jobs:
             Event=SimpleNamespace(click="click", destroy="destroy"),
         )
         with patch.object(panel, "available_input_files", return_value=(["source.mp4"], None)), \
+             patch.object(panel, "available_campaign_brief_files", return_value=([], None)), \
              patch.object(panel, "load_producer_blueprint", return_value=None), \
              patch.dict(sys.modules, {"termuxgui": fake_gui}):
             result = panel.show_render_dialog(Connection())
@@ -340,6 +341,7 @@ jobs:
             Event=SimpleNamespace(click="click", destroy="destroy"),
         )
         with patch.object(panel, "available_input_files", return_value=(["source.mp4"], None)), \
+             patch.object(panel, "available_campaign_brief_files", return_value=([], None)), \
              patch.object(panel, "load_producer_blueprint", return_value={"schema_version": 1, "clips": [{}]}), \
              patch.dict(sys.modules, {"termuxgui": fake_gui}):
             result = panel.show_render_dialog(Connection())
