@@ -6,6 +6,7 @@ readonly HUB_DIR="$HOME/.local/share/workspace-hub"
 readonly HUB_SCRIPT="$HUB_DIR/workspace_hub.py"
 readonly AUTOCLIP_DIR="$HUB_DIR/projects/autoclip"
 readonly AUTOCLIP_PANEL="$AUTOCLIP_DIR/main.py"
+readonly AUTOCLIP_TRANSFER="$AUTOCLIP_DIR/secure_transfer.py"
 readonly INSTALL_PATH="${PREFIX:-/data/data/com.termux/files/usr}/bin/workspace"
 readonly HUB_SOURCE_COMMIT="ce31772c9d98ec3ab0310b374776266f67e65a65"
 
@@ -24,7 +25,7 @@ printf '[1/5] Memperbarui paket Termux...\n'
 pkg update -y
 
 printf '\n[2/5] Memasang kebutuhan dasar...\n'
-pkg install -y gh git openssh python python-pip curl termux-api
+pkg install -y gh git openssh python python-pip curl termux-api gnupg
 
 command -v gh >/dev/null 2>&1 || fail "GitHub CLI gagal dipasang."
 command -v python >/dev/null 2>&1 || fail "Python gagal dipasang."
@@ -59,8 +60,9 @@ fi
 
 curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/termux/workspace_hub.py" -o "$HUB_SCRIPT"
 curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/termux/projects/autoclip/main.py" -o "$AUTOCLIP_PANEL"
+curl -fsSL "https://raw.githubusercontent.com/$REPO/$HUB_SOURCE_COMMIT/scripts/termux/secure_transfer.py" -o "$AUTOCLIP_TRANSFER"
 printf '{"source_commit":"%s","installed_at":"%s"}\n' "$HUB_SOURCE_COMMIT" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$AUTOCLIP_DIR/version.json"
-python -m py_compile "$HUB_SCRIPT" "$AUTOCLIP_PANEL"
+python -m py_compile "$HUB_SCRIPT" "$AUTOCLIP_PANEL" "$AUTOCLIP_TRANSFER"
 printf "Versi AUTOCLIP terpasang: %s\n" "${HUB_SOURCE_COMMIT:0:12}"
 
 cat > "$INSTALL_PATH" <<'WORKSPACE_EOF'
@@ -70,7 +72,7 @@ set -euo pipefail
 exec python "$HOME/.local/share/workspace-hub/workspace_hub.py" "$@"
 WORKSPACE_EOF
 chmod 700 "$INSTALL_PATH"
-chmod 600 "$HUB_SCRIPT" "$AUTOCLIP_PANEL"
+chmod 600 "$HUB_SCRIPT" "$AUTOCLIP_PANEL" "$AUTOCLIP_TRANSFER"
 
 printf '\nSetup selesai! Jalankan satu perintah ini kapan pun:\n'
 printf '  workspace\n\n'
