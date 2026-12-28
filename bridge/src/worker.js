@@ -141,6 +141,8 @@ function dashboardAccessConfig(env) {
   const audience = String(env.CF_ACCESS_AUD || "").trim();
   const allowedEmails = String(env.CF_ACCESS_ALLOWED_EMAILS || "")
     .split(",").map((value) => value.trim().toLowerCase()).filter(Boolean);
+  const allowedServiceTokenIds = String(env.CF_ACCESS_ALLOWED_SERVICE_TOKEN_IDS || "")
+    .split(",").map((value) => value.trim()).filter(Boolean);
 
   let parsed;
   try {
@@ -149,8 +151,8 @@ function dashboardAccessConfig(env) {
     return null;
   }
   if (parsed.protocol !== "https:" || parsed.pathname !== "/" ||
-      parsed.search || parsed.hash || !audience || !allowedEmails.length) return null;
-  return { issuer: teamDomain, jwksUrl: teamDomain + "/cdn-cgi/access/certs", audience, allowedEmails };
+      parsed.search || parsed.hash || !audience || (!allowedEmails.length && !allowedServiceTokenIds.length)) return null;
+  return { issuer: teamDomain, jwksUrl: teamDomain + "/cdn-cgi/access/certs", audience, allowedEmails, allowedServiceTokenIds };
 }
 
 function decodeBase64Url(value) {
@@ -200,9 +202,12 @@ async function verifyDashboardAccess(request, env) {
     }
 
     const audiences = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    if (!audiences.includes(config.audience) ||
-        typeof claims.email !== "string" ||
-        !config.allowedEmails.includes(claims.email.trim().toLowerCase())) {
+    const emailAllowed = typeof claims.email === "string" &&
+      config.allowedEmails.includes(claims.email.trim().toLowerCase());
+    const serviceTokenAllowed = claims.type === "app" && claims.sub === "" &&
+      typeof claims.common_name === "string" &&
+      config.allowedServiceTokenIds.includes(claims.common_name);
+    if (!audiences.includes(config.audience) || (!emailAllowed && !serviceTokenAllowed)) {
       return { configured: true, valid: false };
     }
 
@@ -371,6 +376,23 @@ export default {
           "SELECT * FROM tasks ORDER BY created_at DESC LIMIT ?"
         ).bind(limit).all();
         return json({ ok: true, tasks: (result.results || []).map(taskSummary) });
+      }
+
+      if (method === "GET" && path.startsWith("/v1/dashboard/jobs/")) {
+        const jobId = path.slice("/v1/dashboard/jobs/".length);
+        if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(jobId)) {
+          return json({ ok: false, error: "invalid_job_id" }, 400);
+        }
+        const row = await env.DB.prepare(`
+          SELECT * FROM tasks
+          WHERE action = 'process'
+            AND json_valid(payload_json)
+            AND json_extract(payload_json, '$.job_id') = ?
+          LIMIT 1
+        `).bind(jobId).first();
+        return row
+          ? json({ ok: true, job_id: jobId, task: taskSummary(row) })
+          : json({ ok: false, error: "not_found" }, 404);
       }
 
       if (method === "GET" && path.startsWith("/v1/dashboard/tasks/")) {
