@@ -286,7 +286,7 @@ jobs:
              patch.object(panel, "load_producer_blueprint", return_value=None), \
              patch.dict(sys.modules, {"termuxgui": fake_gui}):
             result = panel.show_render_dialog(Connection())
-        self.assertEqual(result, ("source.mp4", False, False))
+        self.assertEqual(result, ("source.mp4", False, False, ""))
 
     def test_render_dialog_returns_upload_and_blueprint_only_when_the_user_checks_them(self):
         import sys
@@ -335,7 +335,50 @@ jobs:
              patch.object(panel, "load_producer_blueprint", return_value={"schema_version": 1, "clips": [{}]}), \
              patch.dict(sys.modules, {"termuxgui": fake_gui}):
             result = panel.show_render_dialog(Connection())
-        self.assertEqual(result, ("source.mp4", True, True))
+        self.assertEqual(result, ("source.mp4", True, True, ""))
+
+    def test_render_dialog_allows_explicit_optional_campaign_brief_selection(self):
+        import sys
+        from types import SimpleNamespace
+        from scripts.termux.projects.autoclip import main as panel
+
+        state = {}
+        class View:
+            def __init__(self, activity, text="", parent=None, *args, **kwargs):
+                self.text = text
+                self.id = text
+                state[text] = self
+            def settext(self, text):
+                self.text = text
+            def settextsize(self, size):
+                pass
+            def setmargin(self, margin):
+                pass
+        class Activity:
+            def __init__(self, connection, dialog=False):
+                pass
+            def finish(self):
+                pass
+            def toast(self, message):
+                state["toast"] = message
+        class Connection:
+            def events(self):
+                return iter([
+                    SimpleNamespace(type="click", value={"id": "source.mp4"}),
+                    SimpleNamespace(type="click", value={"id": "brief.pdf"}),
+                    SimpleNamespace(type="click", value={"id": "PROSES VIDEO"}),
+                ])
+        fake_gui = SimpleNamespace(
+            Activity=Activity, LinearLayout=View, NestedScrollView=View,
+            TextView=View, Button=View, Checkbox=View,
+            Event=SimpleNamespace(click="click", destroy="destroy"),
+        )
+        with patch.object(panel, "available_input_files", return_value=(["source.mp4"], None)), \
+             patch.object(panel, "available_campaign_brief_files", return_value=(["brief.pdf"], None)), \
+             patch.object(panel, "load_producer_blueprint", return_value=None), \
+             patch.dict(sys.modules, {"termuxgui": fake_gui}):
+            result = panel.show_render_dialog(Connection())
+        self.assertEqual(result, ("source.mp4", False, False, "brief.pdf"))
 
     def test_dispatch_uses_exact_fresh_input_and_keeps_drive_upload_off_by_default(self):
         from scripts.termux.projects.autoclip import main as panel
@@ -368,6 +411,33 @@ jobs:
         self.assertIn("confirm_processing=true", args)
         self.assertIn("confirm_drive_upload=false", args)
         self.assertIn("video_file=source.mp4", args)
+
+    def test_dispatch_passes_only_an_exact_optional_campaign_brief_file(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        inventory = {
+            "schema_version": 1, "drive_root": "AUTOCLIP_INFINITY",
+            "connection_status": "connected",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "folders": {"INPUT": {"files": [
+                {"path": "source.mp4", "name": "source.mp4"},
+                {"path": "brief.pdf", "name": "brief.pdf"},
+            ]}},
+        }
+        calls = []
+        def fake_gh(args, timeout=30):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "created", "")
+        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "render_readiness_audit",
+            return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
+        ), patch.object(panel, "_gh", side_effect=fake_gh):
+            result = panel.dispatch_full_pipeline("source.mp4", campaign_brief_file="brief.pdf")
+            blocked = panel.dispatch_full_pipeline("source.mp4", campaign_brief_file="../brief.pdf")
+        self.assertIn("memakai brief brief.pdf", result)
+        self.assertIn("campaign_brief_file=brief.pdf", calls[0])
+        self.assertIn("Campaign brief harus", blocked)
+        self.assertEqual(len(calls), 1)
 
     def test_ai_producer_blueprint_is_saved_and_loaded_from_private_local_file(self):
         from scripts.termux.projects.autoclip import main as panel
