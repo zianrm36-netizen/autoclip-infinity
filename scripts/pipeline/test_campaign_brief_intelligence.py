@@ -70,7 +70,7 @@ class CampaignBriefIntelligenceTests(unittest.TestCase):
     def test_fails_closed_when_both_provider_attempts_are_invalid(self):
         router = FakeRouter(["bad", "still bad"])
         with self.assertRaisesRegex(ValueError, "extraction failed"):
-            parse_campaign_brief("Brief campaign text", router)
+            parse_campaign_brief(self.valid_brief(), router)
 
     def test_retries_when_json_omits_the_campaign_rule_schema(self):
         router = FakeRouter([json.dumps({"summary": "No rules"}), self.valid_response()])
