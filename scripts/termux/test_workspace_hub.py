@@ -209,7 +209,10 @@ jobs:
     def test_panel_render_control_is_connected_and_requires_two_separate_consents(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
         self.assertIn("def dispatch_full_pipeline(", panel)
+        self.assertIn("def save_producer_blueprint(", panel)
+        self.assertIn("def load_producer_blueprint(", panel)
         self.assertIn("def show_render_dialog(", panel)
+        self.assertIn("producer_blueprint_json=", panel)
         self.assertIn("lambda: dispatch_full_pipeline(", panel)
         self.assertIn("confirm_processing=true", panel)
         self.assertIn("confirm_drive_upload=", panel)
@@ -254,6 +257,43 @@ jobs:
         self.assertIn("confirm_processing=true", args)
         self.assertIn("confirm_drive_upload=false", args)
         self.assertIn("video_file=source.mp4", args)
+
+    def test_ai_producer_blueprint_is_saved_and_loaded_from_private_local_file(self):
+        from scripts.termux.projects.autoclip import main as panel
+        blueprint = {
+            "schema_version": 1,
+            "campaign_type": "restoration_transformation",
+            "clips": [{"category": "HOOK"}],
+        }
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "last-blueprint.json"
+            self.assertTrue(panel.save_producer_blueprint(blueprint, path))
+            self.assertEqual(panel.load_producer_blueprint(path), blueprint)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_dispatch_can_attach_saved_ai_producer_blueprint_only_when_selected(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        inventory = {
+            "schema_version": 1, "drive_root": "AUTOCLIP_INFINITY",
+            "connection_status": "connected",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
+        }
+        blueprint = {"schema_version": 1, "campaign_type": "general", "clips": [{"category": "HOOK"}]}
+        calls = []
+        def fake_gh(args, timeout=30):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "created", "")
+        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "render_readiness_audit",
+            return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
+        ), patch.object(panel, "load_producer_blueprint", return_value=blueprint), patch.object(
+            panel, "_gh", side_effect=fake_gh
+        ):
+            panel.dispatch_full_pipeline("source.mp4", use_latest_blueprint=True)
+        blueprint_arg = next(value for value in calls[0] if value.startswith("producer_blueprint_json="))
+        self.assertEqual(json.loads(blueprint_arg.split("=", 1)[1]), blueprint)
 
     def test_dispatch_upload_requires_explicit_separate_true_value(self):
         from scripts.termux.projects.autoclip import main as panel
