@@ -50,14 +50,9 @@ def _text_list(value: Any, field: str) -> list[str]:
     return result
 
 
-def validate_blueprint(raw: Any) -> dict[str, Any]:
-    """Validate and normalize a bounded, non-executable editing blueprint."""
-    if not isinstance(raw, dict):
-        raise BlueprintValidationError("blueprint harus berupa object")
-    if raw.get("schema_version") != SCHEMA_VERSION:
-        raise BlueprintValidationError("schema_version blueprint tidak didukung")
-
-    raw_rules = raw.get("campaign_rules", {})
+def validate_campaign_rules(raw_rules: Any) -> dict[str, Any]:
+    if raw_rules is None:
+        raw_rules = {}
     if not isinstance(raw_rules, dict):
         raise BlueprintValidationError("campaign_rules harus berupa object")
     must_include = _text_list(raw_rules.get("must_include"), "campaign_rules.must_include")
@@ -82,20 +77,32 @@ def validate_blueprint(raw: Any) -> dict[str, Any]:
         isinstance(max_duration, bool) or not isinstance(max_duration, int) or not 25 <= max_duration <= 60
     ):
         raise BlueprintValidationError("max_clip_duration_seconds harus integer 25-60")
+    return {
+        "must_include": must_include,
+        "must_avoid": must_avoid,
+        "required_cta": required_cta,
+        "required_hashtags": required_hashtags,
+        "platform": platform,
+        "max_clip_duration_seconds": max_duration,
+    }
+
+
+
+def validate_blueprint(raw: Any) -> dict[str, Any]:
+    """Validate and normalize a bounded, non-executable editing blueprint."""
+    if not isinstance(raw, dict):
+        raise BlueprintValidationError("blueprint harus berupa object")
+    if raw.get("schema_version") != SCHEMA_VERSION:
+        raise BlueprintValidationError("schema_version blueprint tidak didukung")
+
+    campaign_rules = validate_campaign_rules(raw.get("campaign_rules", {}))
     result = {
         "schema_version": SCHEMA_VERSION,
         "campaign_type": _text(raw.get("campaign_type"), "campaign_type"),
         "target_audience": _text(raw.get("target_audience"), "target_audience"),
         "objective": _text(raw.get("objective"), "objective"),
         "creative_concept": _text(raw.get("creative_concept"), "creative_concept"),
-        "campaign_rules": {
-            "must_include": must_include,
-            "must_avoid": must_avoid,
-            "required_cta": required_cta,
-            "required_hashtags": required_hashtags,
-            "platform": platform,
-            "max_clip_duration_seconds": max_duration,
-        },
+        "campaign_rules": campaign_rules,
     }
     clips = raw.get("clips")
     if not isinstance(clips, list) or not 1 <= len(clips) <= MAX_CLIPS:
