@@ -124,8 +124,8 @@ jobs:
 
       - name: Check source size and local disk reserve
         env:
-          VIDEO_FILE: \${{ env.AUTOCLIP_VIDEO_FILE }}
-          CAMPAIGN_BRIEF_FILE: \${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+          VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
         run: |
           set -euo pipefail
           PREFLIGHT_START=$SECONDS
@@ -139,8 +139,8 @@ jobs:
               echo "Campaign brief must be an exact root-level filename without control characters."
               exit 1
             fi
-            BRIEF_EXT="\${CAMPAIGN_BRIEF_FILE##*.}"
-            BRIEF_EXT="\${BRIEF_EXT,,}"
+            BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+            BRIEF_EXT="${BRIEF_EXT,,}"
             case "$BRIEF_EXT" in
               txt|md|pdf|png|jpg|jpeg|webp) ;;
               *) echo "Unsupported campaign brief extension."; exit 1 ;;
