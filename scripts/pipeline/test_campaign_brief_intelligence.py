@@ -58,6 +58,12 @@ class CampaignBriefIntelligenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "extraction failed"):
             parse_campaign_brief("Brief campaign text", router)
 
+    def test_retries_when_json_omits_the_campaign_rule_schema(self):
+        router = FakeRouter([json.dumps({"summary": "No rules"}), self.valid_response()])
+        result = parse_campaign_brief("Brief campaign text", router)
+        self.assertTrue(result["repair_attempted"])
+        self.assertEqual(len(router.calls), 2)
+
     def test_rejects_empty_or_oversized_brief(self):
         router = FakeRouter([self.valid_response()])
         with self.assertRaisesRegex(ValueError, "empty"):
