@@ -246,7 +246,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     producer_blueprint=rejected_blueprint,
                     campaign_brief_text="Wajib sebut Kali ini. Hindari klaim paling murah.",
                 )
-            self.assertEqual(blocked["status"], "campaign_compliance_blocked")
+            self.assertEqual(blocked["status"], "campaign_compliance_blocked", blocked)
             self.assertEqual(blocked["campaign_compliance_status"], "rejected")
             blocked_render.assert_not_called()
 
