@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 from unittest.mock import patch
 
@@ -22,6 +23,25 @@ from scripts.pipeline.upload_eligibility import UploadEligibilityError, validate
     shutil.which("ffmpeg") and shutil.which("ffprobe"),
     "FFmpeg and FFprobe are required for the real-render integration test",
 )
+class BriefRouter:
+    def route_call(self, messages):
+        return SimpleNamespace(
+            ok=True,
+            content=json.dumps({
+                "campaign_rules": {
+                    "must_include": ["Kali ini"],
+                    "must_avoid": ["paling murah"],
+                    "visual_requirements": ["Tampilkan perubahan yang terlihat"],
+                    "required_cta": "",
+                    "required_hashtags": ["#adv150"],
+                    "platform": "tiktok",
+                    "max_clip_duration_seconds": 50,
+                },
+                "unresolved_items": [],
+            }),
+        )
+
+
 class TestFullPipelineRealRenderIntegration(unittest.TestCase):
     def test_ai_editorial_candidate_renders_and_passes_media_probe(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -180,6 +200,8 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             self.assertEqual(report["counts"]["quality_passed"], 1)
             self.assertEqual(report["producer_blueprint_status"], "validated")
             self.assertEqual(report["campaign_compliance_status"], "passed")
+            self.assertEqual(report["campaign_brief_status"], "parsed")
+            self.assertEqual(report["campaign_rules_source"], "brief_and_blueprint")
             self.assertEqual(report["counts"]["campaign_compliant"], 1)
 
             report_path = output / "pipeline_report.json"
@@ -188,8 +210,9 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             quality_path = output / "quality_control.json"
             compliance_path = output / "campaign_compliance.json"
             caption_path = output / "campaign_caption.txt"
+            brief_rules_path = output / "campaign_brief_rules.json"
             clip_path = output / "clips" / report["clips"][0]["filename"]
-            for artifact in (report_path, story_path, verified_path, quality_path, compliance_path, caption_path, clip_path):
+            for artifact in (report_path, story_path, verified_path, quality_path, compliance_path, caption_path, brief_rules_path, clip_path):
                 self.assertTrue(artifact.is_file(), f"missing artifact: {artifact}")
 
             persisted = json.loads(report_path.read_text(encoding="utf-8"))
@@ -197,6 +220,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             self.assertEqual(persisted["job_id"], "REAL-RENDER-INTEGRATION")
             self.assertEqual(persisted["campaign_compliance"]["status"], "passed")
             self.assertIn("#restorasi", caption_path.read_text(encoding="utf-8"))
+            self.assertIn("#adv150", caption_path.read_text(encoding="utf-8"))
 
             # A mandatory campaign phrase absent from source and overlays must block rendering.
             rejected_blueprint = json.loads(json.dumps(producer_blueprint))
@@ -211,6 +235,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     video, transcript, blocked_output, router=object(),
                     job_id="CAMPAIGN-COMPLIANCE-BLOCK",
                     producer_blueprint=rejected_blueprint,
+                    campaign_brief_text="Wajib sebut Kali ini. Hindari klaim paling murah.",
                 )
             self.assertEqual(blocked["status"], "campaign_compliance_blocked")
             self.assertEqual(blocked["campaign_compliance_status"], "rejected")
