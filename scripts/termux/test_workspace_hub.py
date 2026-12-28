@@ -157,7 +157,7 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
         default: false
 jobs:
   full-pipeline:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true && (inputs.producer_blueprint_json == '' || github.event.repository.visibility == 'private')
     steps:
       - name: Validate exact source
         run: |
@@ -169,6 +169,12 @@ jobs:
           if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then exit 1; fi
       - name: Extract campaign brief
         run: python scripts/pipeline/campaign_brief_ingest.py
+      - name: Save cloud artifacts
+        if: always() && github.event.repository.visibility == 'private'
+        uses: actions/upload-artifact@v4
+      - name: Skip GitHub artifacts for public repositories
+        if: always() && github.event.repository.visibility != 'private'
+        run: echo "public repo"
       - name: Upload
         if: inputs.confirm_drive_upload == true
 """
