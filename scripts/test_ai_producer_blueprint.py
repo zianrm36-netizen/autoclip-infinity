@@ -60,6 +60,32 @@ class EditingBlueprintTests(unittest.TestCase):
         result = validate_blueprint(data)
         self.assertLessEqual(len(json.dumps(result, ensure_ascii=False, separators=(",", ":"))), 16000)
 
+    def test_validates_and_formats_explicit_campaign_compliance_rules(self):
+        data = valid_blueprint()
+        data["campaign_rules"] = {
+            "must_include": ["Honda ADV 150"],
+            "must_avoid": ["klaim termurah"],
+            "required_cta": "Cek link di bio",
+            "required_hashtags": ["#honda", "#adv150"],
+            "platform": "tiktok",
+            "max_clip_duration_seconds": 45,
+        }
+        result = validate_blueprint(data)
+        self.assertEqual(result["campaign_rules"]["must_include"], ["Honda ADV 150"])
+        self.assertEqual(result["campaign_rules"]["max_clip_duration_seconds"], 45)
+        formatted = format_blueprint(result)
+        self.assertIn("ATURAN CAMPAIGN (WAJIB)", formatted)
+        self.assertIn("Cek link di bio", formatted)
+
+    def test_rejects_invalid_campaign_hashtag_and_duration(self):
+        data = valid_blueprint()
+        data["campaign_rules"] = {"required_hashtags": ["not-a-hashtag"]}
+        with self.assertRaises(BlueprintValidationError):
+            validate_blueprint(data)
+        data["campaign_rules"] = {"max_clip_duration_seconds": 9}
+        with self.assertRaises(BlueprintValidationError):
+            validate_blueprint(data)
+
     def test_allows_empty_evidence_for_creative_only_blueprints(self):
         data = valid_blueprint()
         data["clips"][0]["evidence"] = ""
