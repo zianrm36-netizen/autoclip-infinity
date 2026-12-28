@@ -655,6 +655,9 @@ def render_readiness_audit() -> str:
             "output overwrite protection": 'grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS"',
             "AI Producer blueprint input compatibility": "producer_blueprint_json:",
             "campaign brief input compatibility": "campaign_brief_file:",
+            "campaign brief filename guard": '$(basename "$CAMPAIGN_BRIEF_FILE") != "$CAMPAIGN_BRIEF_FILE"',
+            "campaign brief exact INPUT lookup": 'rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$CAMPAIGN_BRIEF_FILE"',
+            "campaign brief size cap": "15728640",
             "campaign brief extraction compatibility": "campaign_brief_ingest.py",
         }
         missing = [label for label, token in required.items() if token not in workflow]
