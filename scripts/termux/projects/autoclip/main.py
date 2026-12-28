@@ -427,7 +427,13 @@ def available_campaign_brief_files(inventory: object = None, now: datetime | Non
     _, error = available_input_files(data, now)
     if error:
         return [], error
-    entries = data["folders"]["INPUT"]["files"]
+    if not isinstance(data, dict):
+        return [], "Inventaris Drive tidak valid untuk daftar campaign brief."
+    folders = data.get("folders")
+    record = folders.get("INPUT") if isinstance(folders, dict) else None
+    entries = record.get("files") if isinstance(record, dict) else None
+    if not isinstance(entries, list):
+        return [], "Daftar file INPUT tidak lengkap untuk campaign brief."
     names = []
     for item in entries:
         if not isinstance(item, dict):
