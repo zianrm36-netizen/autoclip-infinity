@@ -432,8 +432,7 @@ jobs:
             calls.append(args)
             return subprocess.CompletedProcess(args, 0, "workflow dispatch created", "")
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
-            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
-        ), patch.object(panel, "render_readiness_audit",
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
         ), patch.object(panel, "_gh", side_effect=fake_gh):
             self.assertEqual(panel.available_input_files(), (["source.mp4"], None))
@@ -464,8 +463,7 @@ jobs:
             calls.append(args)
             return subprocess.CompletedProcess(args, 0, "created", "")
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
-            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
-        ), patch.object(panel, "render_readiness_audit",
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
         ), patch.object(panel, "_gh", side_effect=fake_gh):
             result = panel.dispatch_full_pipeline("source.mp4", campaign_brief_file="brief.pdf")
@@ -506,8 +504,7 @@ jobs:
             panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
         ), patch.object(panel, "load_producer_blueprint", return_value=blueprint), patch.object(
-            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
-        ), patch.object(panel, "_gh", side_effect=fake_gh):
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "_gh", side_effect=fake_gh):
             panel.dispatch_full_pipeline("source.mp4", use_latest_blueprint=True)
         blueprint_arg = next(value for value in calls[0] if value.startswith("producer_blueprint_json="))
         self.assertEqual(json.loads(blueprint_arg.split("=", 1)[1]), blueprint)
@@ -526,8 +523,7 @@ jobs:
             calls.append(args)
             return subprocess.CompletedProcess(args, 0, "created", "")
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
-            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
-        ), patch.object(panel, "render_readiness_audit",
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
         ), patch.object(panel, "_gh", side_effect=fake_gh):
             panel.dispatch_full_pipeline("source.mp4", confirm_drive_upload=True)
@@ -544,8 +540,7 @@ jobs:
             "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
         }
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
-            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
-        ), patch.object(panel, "_gh") as gh:
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "_gh") as gh:
             self.assertIn("kedaluwarsa", panel.dispatch_full_pipeline("source.mp4").lower())
             inventory["checked_at"] = now.isoformat()
             self.assertIn("tidak cocok", panel.dispatch_full_pipeline("other.mp4").lower())
@@ -562,8 +557,7 @@ jobs:
             "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
         }
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
-            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
-        ), patch.object(panel, "render_readiness_audit", return_value="HASIL: BELUM SIAP UNTUK AKTIVASI"
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "render_readiness_audit", return_value="HASIL: BELUM SIAP UNTUK AKTIVASI"
         ), patch.object(panel, "_gh") as gh:
             self.assertIn("diblokir", panel.dispatch_full_pipeline("source.mp4").lower())
             gh.assert_not_called()
@@ -573,16 +567,6 @@ jobs:
         self.assertIn("ai-producer-chat-result-encrypted", workflow)
         self.assertNotIn("github.event.repository.visibility == 'private'", workflow)
         self.assertNotIn("name: ai-producer-chat-result\\n", workflow)
-
-    def test_repository_privacy_check_fails_closed(self):
-        from scripts.termux.projects.autoclip import main as panel
-        import subprocess
-        with patch.object(panel, "_gh", return_value=subprocess.CompletedProcess([], 0, "true\n", "")):
-            self.assertIs(panel.repository_is_private(), True)
-        with patch.object(panel, "_gh", return_value=subprocess.CompletedProcess([], 0, "false\n", "")):
-            self.assertIs(panel.repository_is_private(), False)
-        with patch.object(panel, "_gh", side_effect=subprocess.CalledProcessError(1, ["gh"])):
-            self.assertIsNone(panel.repository_is_private())
 
     def test_public_repository_allows_encrypted_render_dispatch(self):
         from scripts.termux.projects.autoclip import main as panel
@@ -597,8 +581,7 @@ jobs:
         def fake_gh(args, timeout=30):
             calls.append(args)
             return subprocess.CompletedProcess(args, 0, "workflow dispatch created", "")
-        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
-        ), patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "save_render_request_state", return_value=True), patch.object(
+        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "save_render_request_state", return_value=True), patch.object(
             panel, "render_readiness_audit", return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS."
         ), patch.object(panel, "_gh", side_effect=fake_gh):
             dispatch = panel.dispatch_full_pipeline("source.mp4")
