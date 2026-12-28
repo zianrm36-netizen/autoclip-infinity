@@ -18,6 +18,11 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+try:
+    from secure_transfer import SecureTransferError, decrypt_transfer_artifact, ensure_transfer_keypair
+except ImportError:
+    from scripts.termux.secure_transfer import SecureTransferError, decrypt_transfer_artifact, ensure_transfer_keypair
+
 REPO = "zianrm36-netizen/autoclip-infinity"
 DRIVE_REF = "cloud-agent-integration-staging"
 SUPPORTED_VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp", ".ts", ".mts", ".m2ts"})
@@ -222,10 +227,12 @@ DRIVE_REQUESTED_AT: datetime | None = None
 def start_drive_inventory() -> str:
     """Dispatch a fresh read-only inventory without blocking the GUI."""
     global DRIVE_REQUESTED_AT
-    if repository_is_private() is not True:
-        return "Inventaris Drive dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi. Jadikan repo privat."
     try:
-        _gh(["workflow", "run", "drive-source-preflight.yml", "--repo", REPO, "--ref", DRIVE_REF], timeout=25)
+        public_key = ensure_transfer_keypair()
+        _gh([
+            "workflow", "run", "drive-source-preflight.yml", "--repo", REPO, "--ref", DRIVE_REF,
+            "-f", f"client_public_key={public_key}",
+        ], timeout=25)
         DRIVE_REQUESTED_AT = datetime.now(timezone.utc).replace(microsecond=0)
         return "Permintaan inventaris Drive dikirim. Tunggu sebentar, lalu tekan DRIVE ↻ lagi untuk melihat INPUT dan OUTPUT."
     except FileNotFoundError:
@@ -240,9 +247,6 @@ def start_drive_inventory() -> str:
 def check_drive_inventory() -> str:
     """Check one workflow status and fetch its artifact when complete."""
     global DRIVE_REQUESTED_AT, DRIVE_INVENTORY
-    if repository_is_private() is not True:
-        DRIVE_REQUESTED_AT = None
-        return "Inventaris Drive dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi. Jadikan repo privat."
     if DRIVE_REQUESTED_AT is None:
         return start_drive_inventory()
     try:
@@ -277,16 +281,18 @@ def check_drive_inventory() -> str:
             DRIVE_REQUESTED_AT = None
             return f"Inventaris Drive gagal (run {run_id}). Periksa token Google atau akses folder. Detail: {url}"
         with tempfile.TemporaryDirectory(prefix="autoclip-drive-") as temp_dir:
-            _gh(["run", "download", str(run_id), "--repo", REPO, "--name", "drive-inventory", "--dir", temp_dir], timeout=60)
+            _gh(["run", "download", str(run_id), "--repo", REPO, "--name", "drive-inventory-encrypted", "--dir", temp_dir], timeout=60)
+            encrypted_path = Path(temp_dir) / "drive-inventory.json.gpg"
             inventory_path = Path(temp_dir) / "drive-inventory.json"
-            if not inventory_path.is_file():
+            if not encrypted_path.is_file():
                 DRIVE_REQUESTED_AT = None
-                return "Workflow berhasil, tetapi file inventaris tidak ditemukan di artifact."
+                return "Workflow berhasil, tetapi artifact terenkripsi tidak ditemukan."
             try:
+                decrypt_transfer_artifact(encrypted_path, inventory_path)
                 data = json.loads(inventory_path.read_text(encoding="utf-8"))
-            except (OSError, json.JSONDecodeError):
+            except (SecureTransferError, OSError, json.JSONDecodeError):
                 DRIVE_REQUESTED_AT = None
-                return "Artifact inventaris Drive rusak atau tidak dapat dibaca."
+                return "Artifact inventaris tidak dapat dibuka dengan kunci perangkat ini."
             DRIVE_INVENTORY = data
             DRIVE_REQUESTED_AT = None
             return format_drive_inventory(data)
