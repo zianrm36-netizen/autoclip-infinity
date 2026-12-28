@@ -1,4 +1,6 @@
+import io
 import subprocess
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,6 +64,42 @@ class SecureTransferTests(unittest.TestCase):
             self.assertEqual(output.read_text(encoding="utf-8"), '{"schema_version":1}')
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
             self.assertIn(str(home), run.call_args.args[0])
+
+    def test_pipeline_archive_extracts_regular_files_safely(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive_path = root / "result.tar.gz"
+            with tarfile.open(archive_path, "w:gz") as archive:
+                payload = b"rendered-mp4"
+                info = tarfile.TarInfo("PIPELINE/clips/clip_01.mp4")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            destination = root / "output"
+            extracted = secure_transfer.extract_pipeline_archive(archive_path, destination)
+            result = destination / "PIPELINE" / "clips" / "clip_01.mp4"
+            self.assertEqual(result.read_bytes(), b"rendered-mp4")
+            self.assertIn(result, extracted)
+            self.assertEqual(result.stat().st_mode & 0o777, 0o600)
+
+    def test_pipeline_archive_rejects_path_traversal_and_symlinks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            archive_path = root / "bad.tar.gz"
+            with tarfile.open(archive_path, "w:gz") as archive:
+                payload = b"escape"
+                info = tarfile.TarInfo("../escape.txt")
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+            with self.assertRaises(secure_transfer.SecureTransferError):
+                secure_transfer.extract_pipeline_archive(archive_path, root / "out")
+            archive_path.unlink()
+            with tarfile.open(archive_path, "w:gz") as archive:
+                link = tarfile.TarInfo("PIPELINE/link")
+                link.type = tarfile.SYMTYPE
+                link.linkname = "../../escape"
+                archive.addfile(link)
+            with self.assertRaises(secure_transfer.SecureTransferError):
+                secure_transfer.extract_pipeline_archive(archive_path, root / "out2")
 
 
 if __name__ == "__main__":
