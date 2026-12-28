@@ -66,6 +66,7 @@ def main() -> int:
     mode.add_argument("--remote", help="Exact gdrive:INPUT/<filename> source to capacity-check")
     mode.add_argument("--local", type=Path, help="Downloaded local source to probe and hash")
     parser.add_argument("--report", type=Path, help="Optional JSON report destination (local mode only)")
+    parser.add_argument("--quiet", action="store_true", help="Suppress source metadata in public workflow logs")
     args = parser.parse_args()
 
     if args.report and args.remote:
@@ -76,7 +77,10 @@ def main() -> int:
     if args.report:
         args.report.parent.mkdir(parents=True, exist_ok=True)
         args.report.write_text(rendered + "\n", encoding="utf-8")
-    print(rendered)
+    if not args.quiet:
+        print(rendered)
+    else:
+        print("SOURCE_PREFLIGHT_OK")
     return 0
 
 
@@ -84,5 +88,7 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:
-        print(f"SOURCE PREFLIGHT FAILED: {type(exc).__name__}: {exc}", file=sys.stderr)
+        quiet = "--quiet" in sys.argv[1:]
+        detail = type(exc).__name__ if quiet else f"{type(exc).__name__}: {exc}"
+        print(f"SOURCE PREFLIGHT FAILED: {detail}", file=sys.stderr)
         raise SystemExit(1)
