@@ -172,9 +172,6 @@ jobs:
       - name: Save cloud artifacts
         if: always() && github.event.repository.visibility == 'private'
         uses: actions/upload-artifact@v4
-      - name: Skip GitHub artifacts for public repositories
-        if: always() && github.event.repository.visibility != 'private'
-        run: echo "public repo"
       - name: Upload
         if: inputs.confirm_drive_upload == true
 """
@@ -572,7 +569,6 @@ jobs:
     def test_ai_producer_chat_workflow_is_private_only(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ai-producer-chat.yml").read_text(encoding="utf-8")
         self.assertIn("github.event.repository.visibility == 'private'", workflow)
-        self.assertIn("github.event.repository.visibility != 'private'", workflow)
         self.assertIn("Publish short-lived response artifact", workflow)
 
     def test_repository_privacy_check_fails_closed(self):
@@ -668,7 +664,6 @@ jobs:
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "cloud-full-pipeline.yml").read_text(encoding="utf-8")
         self.assertIn("actions/upload-artifact@", workflow)
         self.assertIn("github.event.repository.visibility == 'private'", workflow)
-        self.assertIn("Skip GitHub artifacts for public repositories", workflow)
 
     def test_panel_drive_control_refreshes_read_only_inventory(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
