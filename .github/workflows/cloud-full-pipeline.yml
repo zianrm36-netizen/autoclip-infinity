@@ -157,6 +157,14 @@ jobs:
             -c:a pcm_s16le input/audio.wav
           echo "Audio extraction duration: $((SECONDS - EXTRACT_START)) seconds"
 
+      - name: Restore Whisper Large v3 Turbo model cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/huggingface/hub
+          key: whisper-large-v3-turbo-${{ runner.os }}-ctranslate2-v1
+          restore-keys: |
+            whisper-large-v3-turbo-${{ runner.os }}-
+
       - name: Transcribe with Whisper Large v3 Turbo
         env:
           LANGUAGE: ${{ env.AUTOCLIP_LANGUAGE }}
