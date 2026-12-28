@@ -172,6 +172,20 @@ class EditingDirectorTests(unittest.TestCase):
         self.assertIn("AI-selected editorial candidates", router.calls[0][0]["content"])
         self.assertNotIn("Verified HARP candidates", router.calls[0][0]["content"])
 
+    def test_validated_ai_producer_blueprint_is_included_as_advisory_editing_context(self):
+        blueprint = {
+            "schema_version": 1,
+            "creative_concept": "Tampilkan perubahan bodi secara bertahap",
+            "clips": [{"category": "HOOK", "on_screen_text": "MOTOR INI BERUBAH"}],
+        }
+        campaign = {"confidence": 0, "producer_blueprint": blueprint}
+        router = FakeRouter(json.dumps(adaptive_payload()))
+        result = direct_candidates([harp_candidate()], router, campaign)
+        self.assertEqual(result["status"], "success")
+        self.assertIn("Tampilkan perubahan bodi secara bertahap", router.calls[0][0]["content"])
+        self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
+
     def test_moment_gets_single_moment_direction_not_fake_harp_stages(self):
         candidate = {
             "tipe": "moment", "start_seconds": 5.0, "end_seconds": 34.0,
