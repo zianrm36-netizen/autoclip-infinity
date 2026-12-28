@@ -73,6 +73,19 @@ def validate_campaign_rules(raw_rules: Any) -> dict[str, Any]:
     platform = raw_rules.get("platform")
     if platform is not None and platform not in {"tiktok", "instagram_reels", "youtube_shorts", "generic"}:
         raise BlueprintValidationError("campaign_rules.platform tidak didukung")
+    for required in must_include:
+        for prohibited in must_avoid:
+            if required.casefold() in prohibited.casefold() or prohibited.casefold() in required.casefold():
+                raise BlueprintValidationError("campaign_rules must_include and must_avoid conflict")
+    if required_cta and any(
+        prohibited.casefold() in required_cta.casefold() for prohibited in must_avoid
+    ):
+        raise BlueprintValidationError("campaign_rules required_cta conflicts with must_avoid")
+    if any(
+        prohibited.casefold() in tag.casefold()
+        for tag in required_hashtags for prohibited in must_avoid
+    ):
+        raise BlueprintValidationError("campaign_rules required_hashtags conflict with must_avoid")
     max_duration = raw_rules.get("max_clip_duration_seconds")
     if max_duration is not None and (
         isinstance(max_duration, bool) or not isinstance(max_duration, int) or not 25 <= max_duration <= 60
