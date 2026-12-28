@@ -110,12 +110,20 @@ def parse_campaign_brief(text: str, router: Any) -> dict[str, Any]:
             if not getattr(response, "ok", False) or not isinstance(getattr(response, "content", None), str):
                 raise ValueError("AI Router returned no usable campaign brief response")
             parsed = _parse_json_object(response.content)
+            expected_rule_keys = {
+                "must_include", "must_avoid", "visual_requirements", "required_cta",
+                "required_hashtags", "platform", "max_clip_duration_seconds",
+            }
             raw_rules = parsed.get("campaign_rules", parsed)
+            if not isinstance(raw_rules, dict) or not expected_rule_keys.intersection(raw_rules):
+                raise ValueError("campaign brief parser omitted the required rule schema")
             rules = validate_campaign_rules(raw_rules)
             unresolved = parsed.get("unresolved_items", [])
-            if not isinstance(unresolved, list):
-                unresolved = []
-            unresolved = [str(item)[:160] for item in unresolved[:10]]
+            if not isinstance(unresolved, list) or len(unresolved) > 10:
+                raise ValueError("unresolved_items must be a list with at most ten entries")
+            if any(not isinstance(item, str) for item in unresolved):
+                raise ValueError("unresolved_items entries must be text")
+            unresolved = [item[:160] for item in unresolved]
             summary = parsed.get("summary", "")
             if not isinstance(summary, str):
                 summary = ""
