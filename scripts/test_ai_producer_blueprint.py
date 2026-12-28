@@ -48,6 +48,13 @@ class EditingBlueprintTests(unittest.TestCase):
         self.assertIsNone(result["clips"][0]["start_seconds"])
         self.assertIn("timestamp perlu ditentukan", format_blueprint(result))
 
+    def test_allows_empty_evidence_for_creative_only_blueprints(self):
+        data = valid_blueprint()
+        data["clips"][0]["evidence"] = ""
+        result = validate_blueprint(data)
+        self.assertEqual(result["clips"][0]["evidence"], "")
+        self.assertIn("Belum ada kutipan sumber", format_blueprint(result))
+
     def test_rejects_one_sided_or_invalid_timestamp(self):
         data = valid_blueprint()
         data["clips"][0]["end_seconds"] = None
