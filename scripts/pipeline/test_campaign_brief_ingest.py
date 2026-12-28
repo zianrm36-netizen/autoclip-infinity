@@ -61,12 +61,12 @@ class CampaignBriefIngestTests(unittest.TestCase):
 
     def test_rejects_pdf_over_page_limit(self):
         with patch.object(ingest, "_run", return_value=subprocess.CompletedProcess(
-            ["pdfinfo"], 0, "Pages: 25\n", ""
+            ["pdfinfo"], 0, "Pages: 11\n", ""
         )):
             with tempfile.TemporaryDirectory() as temp:
                 path = Path(temp) / "brief.pdf"
                 path.write_bytes(b"pdf")
-                with self.assertRaisesRegex(ValueError, "20 pages"):
+                with self.assertRaisesRegex(ValueError, "10 pages"):
                     ingest._extract_pdf(path)
 
 
