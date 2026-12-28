@@ -54,7 +54,7 @@ SYSTEM_PROMPT = (
     "clip wajib memiliki clip_id, category (HOOK/ATTENTION/REVEAL/PAYOFF/CTA), "
     "start_seconds, end_seconds, hook, story_beat, on_screen_text, text_placement "
     "(top/upper_third/center/lower_third/bottom/dynamic_safe_area), visual_direction, "
-    "subtitle_style, cta, evidence. campaign_rules berisi must_include dan must_avoid (list maksimal 10 item), "
+    "subtitle_style, cta, evidence. campaign_rules berisi must_include, must_avoid, dan visual_requirements (masing-masing list maksimal 10 item), "
     "required_cta (teks atau string kosong), required_hashtags (list maksimal 10), setiap rule phrase dan CTA maksimal 120 karakter, "
     "hashtag #tag maksimal 40 karakter, platform "
     "(tiktok/instagram_reels/youtube_shorts/generic/null), dan max_clip_duration_seconds (integer 25-60/null). "
