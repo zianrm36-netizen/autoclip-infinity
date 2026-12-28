@@ -237,8 +237,8 @@ jobs:
           }
           Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write(f"WHISPER_RUNTIME_SECONDS={whisper_runtime}\\n")
-              env_file.write(f"SOURCE_AUDIO_DURATION_SECONDS={audio_duration or 0}\\n")
+              env_file.write(f"WHISPER_RUNTIME_SECONDS={whisper_runtime}\n")
+              env_file.write(f"SOURCE_AUDIO_DURATION_SECONDS={audio_duration or 0}\n")
           print(json.dumps(report, indent=2))
           print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
           PY
