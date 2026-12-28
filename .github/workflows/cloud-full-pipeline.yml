@@ -215,13 +215,20 @@ jobs:
           Path("out/PIPELINE/transcript.srt").write_text("\n".join(srt), encoding="utf-8")
           Path("out/PIPELINE/transcript.txt").write_text("\n".join(transcript), encoding="utf-8")
 
+          whisper_runtime = time.perf_counter() - whisper_started
+          audio_duration = float(info.duration) if info.duration is not None else None
+          real_time_factor = whisper_runtime / audio_duration if audio_duration and audio_duration > 0 else None
           report = {
               "model": "large-v3-turbo",
               "language": info.language,
               "language_probability": info.language_probability,
               "segment_count": len(segments),
-              "audio_duration_seconds": round(float(info.duration), 3) if info.duration is not None else None,
-              "inference_runtime_seconds": round(time.perf_counter() - whisper_started, 3),
+              "audio_duration_seconds": round(audio_duration, 3) if audio_duration is not None else None,
+              "inference_runtime_seconds": round(whisper_runtime, 3),
+              "real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_whisper_runtime_for_60min_seconds": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
               "status": "success",
           }
           Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
