@@ -11,7 +11,7 @@ from typing import Any
 SUPPORTED_BRIEF_EXTENSIONS = {".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".webp"}
 MAX_BRIEF_BYTES = 15 * 1024 * 1024
 MAX_BRIEF_CHARS = 30000
-MAX_PDF_PAGES = 20
+MAX_PDF_PAGES = 10
 
 
 def _run(command: list[str], *, timeout: int = 60) -> subprocess.CompletedProcess[str]:
@@ -59,7 +59,7 @@ def _extract_pdf(path: Path) -> tuple[str, str, int | None]:
         _run([
             "pdftoppm", "-f", "1", "-l", str(page_limit), "-png", "-r", "160",
             str(path), str(prefix),
-        ], timeout=90)
+        ], timeout=60)
         pages_text = []
         for image_path in sorted(Path(temp_dir).glob("page-*.png")):
             pages_text.append(_run([
