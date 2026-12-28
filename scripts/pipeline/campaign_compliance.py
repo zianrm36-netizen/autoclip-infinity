@@ -103,7 +103,8 @@ def assess_campaign_compliance(
     report = {
         "status": (
             "not_required" if not deterministic_active and not advisory_active
-            else "advisory" if advisory_active and not deterministic_active
+            else "rejected" if candidates and passed == 0
+            else "pending_post_render_verification" if advisory_active
             else "passed" if rejected == 0
             else "partial" if passed else "rejected"
         ),
@@ -113,7 +114,10 @@ def assess_campaign_compliance(
         "must_include": must_include,
         "must_avoid": must_avoid,
         "visual_requirements": visual_requirements,
-        "visual_requirements_enforcement": "AI editorial/QC advisory; not deterministic",
+        "visual_requirements_enforcement": (
+            "post-render AI QC fail-closed with evidence grounded in sampled frame descriptions"
+            if advisory_active else "not_applicable"
+        ),
         "required_cta": required_cta,
         "required_hashtags": hashtags,
         "platform": rules.get("platform"),
