@@ -598,6 +598,7 @@ def run_pipeline(
         report["status"] = "campaign_compliance_blocked"
         _write_report(output_dir, report, started_ts)
         return report
+    director_result["candidates"] = candidates_for_render
     director_path = output_dir / "editing_directions.json"
     director_path.write_text(
         json.dumps(director_result, indent=2, ensure_ascii=False), encoding="utf-8"
