@@ -155,6 +155,19 @@ def format_blueprint(blueprint: dict[str, Any]) -> str:
         f"Tujuan: {blueprint['objective']}",
         f"Konsep: {blueprint['creative_concept']}",
     ]
+    rules = blueprint.get("campaign_rules", {})
+    if any((rules.get("must_include"), rules.get("must_avoid"), rules.get("required_cta"),
+            rules.get("required_hashtags"), rules.get("max_clip_duration_seconds"))):
+        lines.extend([
+            "",
+            "ATURAN CAMPAIGN (WAJIB)",
+            f"Wajib: {', '.join(rules.get('must_include', [])) or '—'}",
+            f"Dilarang: {', '.join(rules.get('must_avoid', [])) or '—'}",
+            f"CTA wajib: {rules.get('required_cta') or '—'}",
+            f"Hashtag: {' '.join(rules.get('required_hashtags', [])) or '—'}",
+            f"Platform: {rules.get('platform') or '—'}",
+            f"Durasi maksimum: {rules.get('max_clip_duration_seconds') or '—'}",
+        ])
     for clip in blueprint["clips"]:
         timing = (
             f"{clip['start_seconds']}–{clip['end_seconds']} detik"
