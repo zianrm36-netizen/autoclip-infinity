@@ -102,16 +102,6 @@ def _gh(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:
     )
 
 
-def repository_is_private() -> bool | None:
-    """Return True/False from GitHub metadata; None means privacy could not be verified."""
-    try:
-        result = _gh(["api", f"repos/{REPO}", "--jq", ".private"], timeout=15)
-    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
-        return None
-    value = result.stdout.strip().lower()
-    return True if value == "true" else False if value == "false" else None
-
-
 def read_only_status() -> str:
     try:
         result = _gh([
