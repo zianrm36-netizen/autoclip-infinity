@@ -578,6 +578,7 @@ def run_pipeline(
     )
     report["files"]["campaign_compliance"] = str(compliance_path)
     report["campaign_compliance_status"] = compliance_result["status"]
+    report["campaign_compliance"] = compliance_result
     report["counts"]["campaign_compliant"] = compliance_result["passed"]
     report["counts"]["campaign_rejected"] = compliance_result["rejected"]
     if compliance_result.get("caption_text"):
