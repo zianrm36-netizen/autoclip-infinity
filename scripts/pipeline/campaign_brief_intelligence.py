@@ -21,6 +21,54 @@ def _parse_json_object(content: str) -> dict[str, Any]:
     return parsed
 
 
+def merge_campaign_rules(
+    brief_rules: dict[str, Any] | None, blueprint_rules: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Combine explicit brief and blueprint rules; fail closed on direct conflicts."""
+    brief = validate_campaign_rules(brief_rules or {})
+    blueprint = validate_campaign_rules(blueprint_rules or {})
+
+    def merge_list(key: str) -> list[str]:
+        values = []
+        seen = set()
+        for item in brief[key] + blueprint[key]:
+            marker = item.casefold()
+            if marker not in seen:
+                values.append(item)
+                seen.add(marker)
+        return values
+
+    required_cta = brief["required_cta"] or blueprint["required_cta"]
+    if (
+        brief["required_cta"] and blueprint["required_cta"]
+        and brief["required_cta"].casefold() != blueprint["required_cta"].casefold()
+    ):
+        raise ValueError("campaign brief and AI Producer blueprint contain conflicting required CTAs")
+    platform = brief["platform"] or blueprint["platform"]
+    if brief["platform"] and blueprint["platform"] and brief["platform"] != blueprint["platform"]:
+        raise ValueError("campaign brief and AI Producer blueprint specify conflicting platforms")
+    limits = [
+        value for value in (
+            brief["max_clip_duration_seconds"], blueprint["max_clip_duration_seconds"]
+        ) if value is not None
+    ]
+    must_include = merge_list("must_include")
+    must_avoid = merge_list("must_avoid")
+    include_set = {item.casefold() for item in must_include}
+    conflict = include_set.intersection(item.casefold() for item in must_avoid)
+    if conflict:
+        raise ValueError("campaign rules both require and prohibit the same phrase")
+    return {
+        "must_include": must_include,
+        "must_avoid": must_avoid,
+        "visual_requirements": merge_list("visual_requirements"),
+        "required_cta": required_cta,
+        "required_hashtags": merge_list("required_hashtags"),
+        "platform": platform,
+        "max_clip_duration_seconds": min(limits) if limits else None,
+    }
+
+
 def parse_campaign_brief(text: str, router: Any) -> dict[str, Any]:
     """Extract only explicit brief constraints; fail closed if the provider cannot return valid rules."""
     if not isinstance(text, str) or not text.strip():
