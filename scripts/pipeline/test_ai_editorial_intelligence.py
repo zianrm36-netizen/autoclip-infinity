@@ -699,5 +699,47 @@ class EditorialDiscoveryTests(unittest.TestCase):
         self.assertEqual(result["fallback_reason"],"no_router_provided")
         self.assertEqual(result["candidates"],[])
 
+    def test_partial_editorial_result_triggers_recovery_and_preserves_valid_candidates(self):
+        first = payload()["candidates"][0]
+        rejected = json.loads(json.dumps(first))
+        rejected["stages"]["hook"]["text"] = "Kutipan yang tidak pernah diucapkan"
+        second = json.loads(json.dumps(first))
+        for field in ("start_seconds", "end_seconds"):
+            second[field] += 40.0
+        for stage in second["stages"].values():
+            stage["start_seconds"] += 40.0
+            stage["end_seconds"] += 40.0
+
+        segments = SEGMENTS + [
+            {**item, "start": item["start"] + 40.0, "end": item["end"] + 40.0}
+            for item in SEGMENTS
+        ]
+
+        class PartialThenAdditionalRouter(FakeRouter):
+            def __init__(self):
+                super().__init__()
+                self.responses = [
+                    SimpleNamespace(ok=True, content=json.dumps({"candidates": [first, rejected]})),
+                    SimpleNamespace(ok=True, content=json.dumps({"candidates": [second]})),
+                    SimpleNamespace(ok=True, content='{"candidates":[]}'),
+                ]
+
+            def route_call(self, messages):
+                self.calls.append(messages)
+                return self.responses.pop(0)
+
+        router = PartialThenAdditionalRouter()
+        result = discover_candidates(
+            segments, [], {"strategy": {"campaign_type": "general"}},
+            router, 80.0,
+        )
+        self.assertEqual(len(router.calls), 3)
+        self.assertEqual(len(result["candidates"]), 2)
+        self.assertEqual(
+            [item["start_seconds"] for item in result["candidates"]],
+            [0.0, 40.0],
+        )
+        self.assertIn("kandidat valid", router.calls[1][0]["content"])
+
 if __name__=="__main__":
     unittest.main()
