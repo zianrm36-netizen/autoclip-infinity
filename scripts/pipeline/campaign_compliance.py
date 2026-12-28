@@ -107,6 +107,8 @@ def assess_campaign_compliance(
         "rejected": rejected,
         "must_include": must_include,
         "must_avoid": must_avoid,
+        "visual_requirements": rules.get("visual_requirements", []),
+        "visual_requirements_enforcement": "AI editorial/QC advisory; not deterministic",
         "required_cta": required_cta,
         "required_hashtags": hashtags,
         "platform": rules.get("platform"),
