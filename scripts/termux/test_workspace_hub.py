@@ -643,6 +643,8 @@ jobs:
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "drive-source-preflight.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", workflow)
+        self.assertIn("github.event.repository.visibility == 'private'", workflow)
+        self.assertIn("if: always() && github.event.repository.visibility == 'private'", workflow)
         self.assertIn('"rclone", "lsjson"', workflow)
         self.assertIn('for folder in ("INPUT", "OUTPUT")', workflow)
         self.assertIn("${{ secrets.RCLONE_REFRESH_TOKEN }}", workflow)
