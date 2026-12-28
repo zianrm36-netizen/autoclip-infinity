@@ -70,6 +70,7 @@ def producer_blueprint_prompt_context(blueprint: dict[str, Any]) -> dict[str, An
         "campaign_rules": {
             "must_include": [str(item)[:120] for item in rules.get("must_include", [])[:10]],
             "must_avoid": [str(item)[:120] for item in rules.get("must_avoid", [])[:10]],
+            "visual_requirements": [str(item)[:120] for item in rules.get("visual_requirements", [])[:10]],
             "required_cta": str(rules.get("required_cta", ""))[:120],
             "required_hashtags": [str(item)[:42] for item in rules.get("required_hashtags", [])[:10]],
             "platform": rules.get("platform"),
