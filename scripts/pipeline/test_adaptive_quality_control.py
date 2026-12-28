@@ -140,6 +140,9 @@ class AdaptiveQualityControlTests(unittest.TestCase):
             }],
             {"campaign_type": "product_review"},
         )
+        self.assertIn("independent, first-principles post-render quality reviewer", prompt)
+        self.assertIn("Evaluate THIS run and THIS rendered clip from scratch", prompt)
+        self.assertIn("Treat candidate labels, editorial scores, AI explanations", prompt)
         self.assertIn("distinguish spoken specifications from demonstrations", prompt)
         self.assertIn("do not require a live waterproof/shockproof stress test", prompt)
         self.assertIn("A visible product plus a sample photo can support", prompt)
