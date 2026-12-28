@@ -20,6 +20,7 @@ from pathlib import Path
 
 REPO = "zianrm36-netizen/autoclip-infinity"
 DRIVE_REF = "cloud-agent-integration-staging"
+SUPPORTED_VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp", ".ts", ".mts", ".m2ts"})
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
 CHAT_HISTORY_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "ai-producer-chat.json"
 BLUEPRINT_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "last-editing-blueprint.json"
@@ -412,7 +413,8 @@ def available_input_files(inventory: object = None, now: datetime | None = None)
         path_value, name = item.get("path"), item.get("name")
         if (isinstance(path_value, str) and path_value and "/" not in path_value
                 and "\\" not in path_value and isinstance(name, str)
-                and name == path_value and name not in {".", ".."}):
+                and name == path_value and name not in {".", ".."}
+                and Path(name).suffix.lower() in SUPPORTED_VIDEO_EXTENSIONS):
             names.append(name)
     return sorted(set(names), key=str.casefold), None
 
