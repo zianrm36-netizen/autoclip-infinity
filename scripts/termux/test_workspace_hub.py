@@ -223,6 +223,7 @@ jobs:
         self.assertIn("remote_source_preflight_seconds", workflow)
         self.assertIn("local_source_preflight_seconds", workflow)
         self.assertIn("campaign_brief_download_seconds", workflow)
+        self.assertIn("campaign_brief_ocr_setup_seconds", workflow)
         self.assertIn("campaign_brief_extraction_seconds", workflow)
         self.assertIn("estimated_processing_seconds_for_60min_source", workflow)
 
