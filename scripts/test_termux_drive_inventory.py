@@ -3,8 +3,25 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
+
+from scripts.termux.projects.autoclip import main as panel
 
 from scripts.termux.projects.autoclip.main import format_drive_folder, format_drive_inventory
+
+
+class DriveInventoryRefreshTests(unittest.TestCase):
+    def test_refresh_polls_after_input_inventory_request_message(self):
+        with patch.object(panel, "start_drive_inventory", return_value=(
+            "Permintaan inventaris INPUT dikirim. Kunci publik perangkat tersinkron."
+        )), patch.object(
+            panel, "check_drive_inventory", return_value="GOOGLE DRIVE: TERHUBUNG"
+        ) as check, patch.object(panel.time, "sleep"), patch.object(
+            panel.time, "monotonic", side_effect=[0.0, 1.0]
+        ):
+            result = panel.refresh_drive_inventory()
+        self.assertEqual(result, "GOOGLE DRIVE: TERHUBUNG")
+        check.assert_called_once()
 
 
 class DriveInventoryFormatTests(unittest.TestCase):
