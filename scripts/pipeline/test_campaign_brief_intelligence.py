@@ -61,6 +61,15 @@ class CampaignBriefIntelligenceTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
+
+    def test_rejects_campaign_rules_without_exact_source_quote_evidence(self):
+        invalid = json.loads(self.valid_response())
+        invalid["rule_evidence"][0]["quote"] = "Honda is the most popular motorcycle"
+        router = FakeRouter([json.dumps(invalid), json.dumps(invalid)])
+        with self.assertRaisesRegex(ValueError, "extraction failed"):
+            parse_campaign_brief(self.valid_brief(), router)
+        self.assertEqual(len(router.calls), 2)
+
     def test_retries_once_when_ai_returns_invalid_rule_schema(self):
         router = FakeRouter(["not json", self.valid_response()])
         result = parse_campaign_brief(self.valid_brief(), router)
