@@ -565,6 +565,12 @@ jobs:
         ), patch.object(panel, "_gh") as gh:
             self.assertIn("diblokir", panel.dispatch_full_pipeline("source.mp4").lower())
             gh.assert_not_called()
+    def test_ai_producer_chat_workflow_is_private_only(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ai-producer-chat.yml").read_text(encoding="utf-8")
+        self.assertIn("github.event.repository.visibility == 'private'", workflow)
+        self.assertIn("github.event.repository.visibility != 'private'", workflow)
+        self.assertIn("Publish short-lived response artifact", workflow)
+
     def test_public_repository_blocks_private_ai_chat_and_blueprint_dispatch(self):
         from scripts.termux.projects.autoclip import main as panel
         import subprocess
