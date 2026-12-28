@@ -249,10 +249,14 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                 FP, "assess_rendered_clips", side_effect=quality_review
             ):
                 blocked = FP.run_pipeline(
-                    video, transcript, blocked_output, router=object(),
+                    video, transcript, blocked_output, router=BriefRouter(),
                     job_id="CAMPAIGN-COMPLIANCE-BLOCK",
                     producer_blueprint=rejected_blueprint,
-                    campaign_brief_text=(\n                        "Wajib sebut Kali ini. Hindari klaim paling murah. " \n                        "Tampilkan perubahan yang terlihat. Hashtag #adv150. " \n                        "Platform TikTok. Durasi maksimal 50 detik."\n                    ),
+                    campaign_brief_text=(
+                        "Wajib sebut Kali ini. Hindari klaim paling murah. "
+                        "Tampilkan perubahan yang terlihat. Hashtag #adv150. "
+                        "Platform TikTok. Durasi maksimal 50 detik."
+                    ),
                 )
             self.assertEqual(blocked["status"], "campaign_compliance_blocked", blocked)
             self.assertEqual(blocked["campaign_compliance_status"], "rejected")
