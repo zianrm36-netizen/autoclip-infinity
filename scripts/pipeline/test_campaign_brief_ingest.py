@@ -29,6 +29,20 @@ class CampaignBriefIngestTests(unittest.TestCase):
         self.assertIn("#Honda", result["text"])
         self.assertIn("ind+eng", run.call_args.args[0])
 
+    def test_text_pdf_page_count_is_checked_before_text_is_returned(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "brief.pdf"
+            path.write_bytes(b"synthetic-pdf")
+            responses = [
+                subprocess.CompletedProcess(["pdfinfo"], 0, "Pages: 2\\n", ""),
+                subprocess.CompletedProcess(["pdftotext"], 0, "Campaign brief " + "X" * 100, ""),
+            ]
+            with patch.object(ingest, "_run", side_effect=responses):
+                text, method, pages = ingest._extract_pdf(path)
+        self.assertEqual(method, "pdftotext")
+        self.assertEqual(pages, 2)
+        self.assertIn("Campaign brief", text)
+
     def test_extracts_pdf_text_or_ocr_report(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "brief.pdf"
