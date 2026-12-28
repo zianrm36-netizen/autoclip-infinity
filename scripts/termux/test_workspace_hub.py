@@ -432,6 +432,7 @@ jobs:
             calls.append(args)
             return subprocess.CompletedProcess(args, 0, "workflow dispatch created", "")
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
             panel, "repository_is_private", return_value=True
         ), patch.object(panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
@@ -464,6 +465,7 @@ jobs:
             calls.append(args)
             return subprocess.CompletedProcess(args, 0, "created", "")
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
             panel, "repository_is_private", return_value=True
         ), patch.object(panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
@@ -506,6 +508,7 @@ jobs:
             panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
         ), patch.object(panel, "load_producer_blueprint", return_value=blueprint), patch.object(
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
             panel, "repository_is_private", return_value=True
         ), patch.object(panel, "_gh", side_effect=fake_gh):
             panel.dispatch_full_pipeline("source.mp4", use_latest_blueprint=True)
@@ -526,6 +529,7 @@ jobs:
             calls.append(args)
             return subprocess.CompletedProcess(args, 0, "created", "")
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
             panel, "repository_is_private", return_value=True
         ), patch.object(panel, "render_readiness_audit",
             return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
@@ -544,6 +548,7 @@ jobs:
             "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
         }
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
             panel, "repository_is_private", return_value=True
         ), patch.object(panel, "_gh") as gh:
             self.assertIn("kedaluwarsa", panel.dispatch_full_pipeline("source.mp4").lower())
@@ -562,6 +567,7 @@ jobs:
             "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
         }
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
             panel, "repository_is_private", return_value=True
         ), patch.object(panel, "render_readiness_audit", return_value="HASIL: BELUM SIAP UNTUK AKTIVASI"
         ), patch.object(panel, "_gh") as gh:
