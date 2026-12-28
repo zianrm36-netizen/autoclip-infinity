@@ -8,11 +8,11 @@ The Termux installer installs GnuPG. On first use, the project creates a device-
 
 `~/.config/autoclip-infinity/gpg`
 
-The key directory is restricted to the Termux app user. The private key never leaves the device. Only an ASCII-armored public key, base64-encoded for the GitHub workflow input, is sent to Actions.
+The key directory is restricted to the Termux app user. The private key never leaves the device. Only an ASCII-armored public key is sent to Actions. The updated Termux installer also stores its base64-encoded form in the repository Actions variable `AUTOCLIP_CLIENT_PUBLIC_KEY_B64`; this is public-key material, not a secret. The owner-only staging relay refuses to dispatch if the variable is missing or invalid.
 
 The following workflow outputs are encrypted to that device public key before artifact upload:
 
-- Read-only Google Drive INPUT/OUTPUT inventory.
+- Read-only Google Drive INPUT inventory only.
 - AI Producer Chat response and validated blueprint.
 - Full pipeline result archive, including rendered MP4s and reports.
 
@@ -24,7 +24,7 @@ Public Actions artifacts therefore contain ciphertext only. The corresponding pr
 - Detailed pipeline diagnostics remain on the ephemeral runner and are included only inside the encrypted result archive.
 - Raw Drive inventory, AI Producer response JSON, and pipeline result archives are removed after encryption and are never uploaded as public artifacts.
 - User-specific pipeline stage caches are disabled. The only retained cache is the public Whisper model cache, which contains model files rather than user content.
-- Drive OUTPUT writes remain disabled unless the separate `confirm_drive_upload=true` approval is supplied and QC/upload-eligibility gates pass.
+- Drive preflight never enumerates OUTPUT. Full-pipeline dispatch uses `confirm_processing=true` with `confirm_drive_upload=false`; Drive OUTPUT writes remain disabled unless the separate `confirm_drive_upload=true` approval is supplied and QC/upload-eligibility gates pass.
 
 ## Important boundaries
 
