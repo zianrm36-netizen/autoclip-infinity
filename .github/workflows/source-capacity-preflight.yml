@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   source-capacity:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && github.event.repository.visibility == 'private'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -77,6 +77,7 @@ jobs:
 
       - name: Publish read-only capacity report
         if: always()
+        if: always() && github.event.repository.visibility == 'private'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: source-capacity-preflight
