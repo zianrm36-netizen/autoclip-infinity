@@ -149,6 +149,11 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                             "index": 0, "score": 9, "decision": "pass",
                             "campaign_alignment": True, "story_coherence": True,
                             "text_evidence_alignment": True, "visual_alignment": True,
+                            "visual_requirement_checks": [{
+                                "requirement": "Tampilkan perubahan yang terlihat",
+                                "status": "supported",
+                                "evidence": "perubahan yang terlihat pada motor",
+                            }],
                             "issues": [], "recommendations": [],
                         }]}),
                     })()
@@ -160,7 +165,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     vision_analyzer=lambda path, max_frames: {
                         "status": "success", "provider": "synthetic-test",
                         "frames_analyzed": max_frames,
-                        "scenes": [{"timestamp_seconds": 7.0, "description": "synthetic rendered frame"}],
+                        "scenes": [{"timestamp_seconds": 7.0, "description": "Tampilkan perubahan yang terlihat pada motor."}],
                     },
                 )
 
@@ -216,7 +221,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             self.assertEqual(report["quality_control_status"], "passed")
             self.assertEqual(report["counts"]["quality_passed"], 1)
             self.assertEqual(report["producer_blueprint_status"], "validated")
-            self.assertEqual(report["campaign_compliance_status"], "passed")
+            self.assertEqual(report["campaign_compliance_status"], "passed_after_post_render_qc")
             self.assertEqual(report["campaign_brief_status"], "parsed")
             self.assertEqual(report["campaign_rules_source"], "brief_and_blueprint")
             self.assertEqual(report["counts"]["campaign_compliant"], 1)
@@ -235,7 +240,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             persisted = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(persisted["status"], "completed")
             self.assertEqual(persisted["job_id"], "REAL-RENDER-INTEGRATION")
-            self.assertEqual(persisted["campaign_compliance"]["status"], "passed")
+            self.assertEqual(persisted["campaign_compliance"]["status"], "passed_after_post_render_qc")
             self.assertIn("#restorasi", caption_path.read_text(encoding="utf-8"))
             self.assertIn("#adv150", caption_path.read_text(encoding="utf-8"))
 
