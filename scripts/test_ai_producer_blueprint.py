@@ -85,6 +85,15 @@ class EditingBlueprintTests(unittest.TestCase):
         self.assertIn("ATURAN CAMPAIGN (WAJIB)", formatted)
         self.assertIn("Cek link di bio", formatted)
 
+    def test_rejects_campaign_rules_that_require_and_prohibit_the_same_text(self):
+        data = valid_blueprint()
+        data["campaign_rules"] = {
+            "must_include": ["Honda ADV"],
+            "must_avoid": ["Honda"],
+        }
+        with self.assertRaises(BlueprintValidationError):
+            validate_blueprint(data)
+
     def test_rejects_invalid_campaign_hashtag_and_duration(self):
         data = valid_blueprint()
         data["campaign_rules"] = {"required_hashtags": ["not-a-hashtag"]}
