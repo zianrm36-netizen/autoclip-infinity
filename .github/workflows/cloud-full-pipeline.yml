@@ -129,9 +129,1614 @@ jobs:
         run: |
           set -euo pipefail
           PREFLIGHT_START=$SECONDS
+          if [[ "$VIDEO_FILE" == *              echo "Campaign brief must be an exact root-level filename."
+              exit 1
+            fi
+            BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+            BRIEF_EXT="${BRIEF_EXT,,}"
+            case "$BRIEF_EXT" in
+              txt|md|pdf|png|jpg|jpeg|webp) ;;
+              *) echo "Unsupported campaign brief extension."; exit 1 ;;
+            esac
+            if ! rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$CAMPAIGN_BRIEF_FILE" >/dev/null; then
+              echo "Campaign brief filename was not found exactly in INPUT."
+              exit 1
+            fi
+            BRIEF_META="$(rclone lsjson --stat "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE")"
+            BRIEF_BYTES="$(printf '%s' "$BRIEF_META" | python -c 'import json,sys; print(int(json.load(sys.stdin).get("Size", -1)))')"
+            if [[ "$BRIEF_BYTES" -lt 0 || "$BRIEF_BYTES" -gt 15728640 ]]; then
+              echo "Campaign brief exceeds the 15 MiB limit or its size could not be verified."
+              exit 1
+            fi
+          fi
+          SOURCE_PREFLIGHT_SECONDS=$((SECONDS - PREFLIGHT_START))
+          echo "SOURCE_PREFLIGHT_SECONDS=$SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Download source video
+        env:
+          VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
+        run: |
+          set -euo pipefail
+          if [ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]; then
+            echo "Only a filename is allowed."
+            exit 1
+          fi
+          mkdir -p input out/PIPELINE
+          DOWNLOAD_START=$SECONDS
+          rclone copyto \
+            "gdrive:INPUT/$VIDEO_FILE" \
+            "input/$VIDEO_FILE"
+          DOWNLOAD_SECONDS=$((SECONDS - DOWNLOAD_START))
+          echo "Download duration: $DOWNLOAD_SECONDS seconds"
+          echo "SOURCE_DOWNLOAD_SECONDS=$DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
+
+      - name: Validate downloaded source and record provenance
+        env:
+          VIDEO_PATH: input/${{ env.AUTOCLIP_VIDEO_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/PIPELINE
+          LOCAL_PREFLIGHT_START=$SECONDS
+          python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json
+          LOCAL_SOURCE_PREFLIGHT_SECONDS=$((SECONDS - LOCAL_PREFLIGHT_START))
+          echo "LOCAL_SOURCE_PREFLIGHT_SECONDS=$LOCAL_SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Download optional campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p input/briefs out/PIPELINE
+          BRIEF_DOWNLOAD_START=$SECONDS
+          rclone copyto "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE" "input/briefs/$CAMPAIGN_BRIEF_FILE"
+          CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$((SECONDS - BRIEF_DOWNLOAD_START))
+          echo "CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$CAMPAIGN_BRIEF_DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_PATH=input/briefs/$CAMPAIGN_BRIEF_FILE" >> "$GITHUB_ENV"
+
+      - name: Install free OCR tools for PDF or image campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+          BRIEF_EXT="${BRIEF_EXT,,}"
+          OCR_SETUP_START=$SECONDS
+          case "$BRIEF_EXT" in
+            pdf|png|jpg|jpeg|webp)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ind
+              ;;
+            txt|md) echo "Plain-text brief; OCR tools are not required." ;;
+          esac
+          CAMPAIGN_BRIEF_OCR_SETUP_SECONDS=$((SECONDS - OCR_SETUP_START))
+          echo "CAMPAIGN_BRIEF_OCR_SETUP_SECONDS=$CAMPAIGN_BRIEF_OCR_SETUP_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Extract optional campaign brief text
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_PATH: ${{ env.CAMPAIGN_BRIEF_PATH }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXTRACT_START=$SECONDS
+          python scripts/pipeline/campaign_brief_ingest.py \
+            --input "$CAMPAIGN_BRIEF_PATH" \
+            --output out/PIPELINE/campaign_brief.txt \
+            --report out/PIPELINE/campaign_brief_extraction.json
+          CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$((SECONDS - BRIEF_EXTRACT_START))
+          echo "CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$CAMPAIGN_BRIEF_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_TEXT_PATH=out/PIPELINE/campaign_brief.txt" >> "$GITHUB_ENV"
+
+      - name: Extract audio
+        run: |
+          set -euo pipefail
+          EXTRACT_START=$SECONDS
+          ffmpeg -y -i "$VIDEO_PATH" \
+            -vn -ac 1 -ar 16000 \
+            -c:a pcm_s16le input/audio.wav
+          AUDIO_EXTRACTION_SECONDS=$((SECONDS - EXTRACT_START))
+          echo "Audio extraction duration: $AUDIO_EXTRACTION_SECONDS seconds"
+          echo "AUDIO_EXTRACTION_SECONDS=$AUDIO_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Restore Whisper Large v3 Turbo model cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/huggingface/hub
+          key: whisper-large-v3-turbo-${{ runner.os }}-ctranslate2-v1
+          restore-keys: |
+            whisper-large-v3-turbo-${{ runner.os }}-
+
+      - name: Transcribe with Whisper Large v3 Turbo
+        env:
+          LANGUAGE: ${{ env.AUTOCLIP_LANGUAGE }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import json
+          import time
+          from pathlib import Path
+          from faster_whisper import WhisperModel
+
+          whisper_started = time.perf_counter()
+
+          def stamp(seconds):
+              ms = round(seconds * 1000)
+              hours, ms = divmod(ms, 3600000)
+              minutes, ms = divmod(ms, 60000)
+              secs, ms = divmod(ms, 1000)
+              return f"{hours:02}:{minutes:02}:{secs:02},{ms:03}"
+
+          print("Loading Whisper Large v3 Turbo on CPU...")
+          model = WhisperModel(
+              "large-v3-turbo",
+              device="cpu",
+              compute_type="int8",
+              cpu_threads=4,
+              num_workers=1,
+          )
+          segments, info = model.transcribe(
+              "input/audio.wav",
+              language=os.environ["LANGUAGE"],
+              beam_size=5,
+              vad_filter=True,
+              condition_on_previous_text=True,
+          )
+          segments = list(segments)
+
+          srt = []
+          transcript = []
+          for i, seg in enumerate(segments, 1):
+              text = seg.text.strip()
+              if not text:
+                  continue
+              srt.extend([str(i), f"{stamp(seg.start)} --> {stamp(seg.end)}", text, ""])
+              transcript.append(text)
+
+          Path("out/PIPELINE/transcript.srt").write_text("\n".join(srt), encoding="utf-8")
+          Path("out/PIPELINE/transcript.txt").write_text("\n".join(transcript), encoding="utf-8")
+
+          whisper_runtime = time.perf_counter() - whisper_started
+          audio_duration = float(info.duration) if info.duration is not None else None
+          real_time_factor = whisper_runtime / audio_duration if audio_duration and audio_duration > 0 else None
+          report = {
+              "model": "large-v3-turbo",
+              "language": info.language,
+              "language_probability": info.language_probability,
+              "segment_count": len(segments),
+              "audio_duration_seconds": round(audio_duration, 3) if audio_duration is not None else None,
+              "inference_runtime_seconds": round(whisper_runtime, 3),
+              "real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_whisper_runtime_for_60min_seconds": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "status": "success",
+          }
+          Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"WHISPER_RUNTIME_SECONDS={whisper_runtime}\n")
+              env_file.write(f"SOURCE_AUDIO_DURATION_SECONDS={audio_duration or 0}\n")
+          print(json.dumps(report, indent=2))
+          print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
+          PY
+
+      - name: Restore and persist resumable pipeline stages
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: out/PIPELINE/.stage-cache
+          key: autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-attempt-${{ github.run_attempt }}
+          restore-keys: |
+            autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-
+
+      - name: Run full pipeline
+        env:
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          AI_ROUTER_MAX_RETRIES: "0"
+          AUTOCLIP_ENABLE_VISION: "true"
+          AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, os.getcwd())
+          sys.path.insert(0, str(Path("scripts/pipeline").resolve()))
+
+          from full_pipeline import run_pipeline
+
+          # Build router only if at least one provider key is present
+          present = []
+          key_map = {
+              "groq": "GROQ_API_KEY",
+              "gemini": "GEMINI_API_KEY",
+              "openrouter": "OPENROUTER_API_KEY",
+              "zai": "ZAI_API_KEY",
+          }
+          for name, env_var in key_map.items():
+              if os.environ.get(env_var, "").strip():
+                  present.append(name)
+
+          router = None
+          if present:
+              from router.adapters import build_router
+              router = build_router(order=present)
+              print(f"Router built with providers: {present}")
+          else:
+              print("No provider keys present — AI editorial discovery will fail closed")
+
+          video_path = Path(os.environ["VIDEO_PATH"])
+          transcript_path = Path("out/PIPELINE/transcript.srt")
+          output_dir = Path("out/PIPELINE")
+          job_id = os.environ.get("JOB_ID", "PIPELINE-001")
+          blueprint_raw = os.environ.get("AUTOCLIP_PRODUCER_BLUEPRINT_JSON", "").strip()
+          if len(blueprint_raw) > 16000:
+              raise SystemExit("AI Producer blueprint exceeds the 16000-character safety limit.")
+          try:
+              producer_blueprint = json.loads(blueprint_raw) if blueprint_raw else None
+          except json.JSONDecodeError as exc:
+              raise SystemExit("AI Producer blueprint is not valid JSON.") from exc
+          campaign_brief_path = output_dir / "campaign_brief.txt"
+          campaign_brief_text = (
+              campaign_brief_path.read_text(encoding="utf-8")
+              if campaign_brief_path.is_file() else None
+          )
+          if os.environ.get("AUTOCLIP_CAMPAIGN_BRIEF_FILE", "").strip() and not campaign_brief_text:
+              raise SystemExit("Campaign brief was selected but extracted text is missing.")
+
+          report = run_pipeline(
+              video_path=video_path,
+              transcript_srt_path=transcript_path,
+              output_dir=output_dir,
+              router=router,
+              job_id=job_id,
+              producer_blueprint=producer_blueprint,
+              campaign_brief_text=campaign_brief_text,
+              checkpoint_dir=output_dir / ".stage-cache",
+              checkpoint_restore_dir=output_dir / ".stage-cache",
+          )
+          provenance_path = output_dir / "source_provenance.json"
+          if provenance_path.is_file():
+              report["source_provenance"] = json.loads(provenance_path.read_text(encoding="utf-8"))
+          whisper_report_path = output_dir / "whisper_report.json"
+          whisper_report = (
+              json.loads(whisper_report_path.read_text(encoding="utf-8"))
+              if whisper_report_path.is_file() else {}
+          )
+          audio_duration = whisper_report.get("audio_duration_seconds")
+          total_processing_seconds = sum([
+              float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_OCR_SETUP_SECONDS", "0") or 0),
+              float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
+              float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              float(whisper_report.get("inference_runtime_seconds") or 0),
+              float(report.get("duration_seconds") or 0),
+          ])
+          real_time_factor = (
+              total_processing_seconds / float(audio_duration)
+              if audio_duration and float(audio_duration) > 0 else None
+          )
+          performance_report = {
+              "source_audio_duration_seconds": audio_duration,
+              "remote_source_preflight_seconds": float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "source_download_seconds": float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_download_seconds": float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_ocr_setup_seconds": float(os.environ.get("CAMPAIGN_BRIEF_OCR_SETUP_SECONDS", "0") or 0),
+              "local_source_preflight_seconds": float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "campaign_brief_extraction_seconds": float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
+              "audio_extraction_seconds": float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              "whisper_load_and_inference_seconds": whisper_report.get("inference_runtime_seconds"),
+              "pipeline_engine_seconds": report.get("duration_seconds"),
+              "measured_processing_seconds": round(total_processing_seconds, 3),
+              "measured_real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_processing_seconds_for_60min_source": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "under_10min_for_60min_estimate": (
+                  real_time_factor * 3600 < 600 if real_time_factor is not None else None
+              ),
+              "measurement_scope": "source/brief preflight and download + optional OCR setup/extraction + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
+              "benchmark_status": (
+                  "measured_on_60min_source" if audio_duration and float(audio_duration) >= 3600
+                  else "scaled_estimate_only"
+              ),
+          }
+          performance_path = output_dir / "performance_report.json"
+          performance_path.write_text(
+              json.dumps(performance_report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          report["performance"] = performance_report
+          report["files"]["performance_report"] = str(performance_path)
+          (output_dir / "pipeline_report.json").write_text(
+              json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          print("Pipeline status:", report["status"])
+          print("Performance report:", json.dumps(performance_report, ensure_ascii=False))
+          print("Counts:", report["counts"])
+          print("AI verified:", report.get("ai_verified"))
+          print("Fallback reason:", report.get("fallback_reason"))
+          print("Adaptive quality control:", report.get("quality_control_status"))
+          print("Quality counts:", {
+              "passed": report["counts"].get("quality_passed", 0),
+              "review": report["counts"].get("quality_review", 0),
+              "rejected": report["counts"].get("quality_rejected", 0),
+          })
+
+          successful_states = {"completed"}
+          if report.get("status") not in successful_states:
+              raise SystemExit(
+                  f"No production-ready clip set: pipeline status={report.get('status')!r}; "
+                  "inspect pipeline_report.json and quality_control.json. Refusing Drive upload."
+              )
+          passed = int(report.get("counts", {}).get("quality_passed", 0))
+          rendered = list((output_dir / "clips").rglob("*.mp4")) if (output_dir / "clips").is_dir() else []
+          if passed < 1 or not rendered:
+              raise SystemExit(
+                  f"Pipeline reported completion without a QC-passed MP4 (passed={passed}, mp4_files={len(rendered)}); "
+                  "refusing to label this run successful or upload it."
+              )
+          print(f"PRODUCTION_READY_MP4_COUNT={len(rendered)}")
+          print(f"QC_PASSED_COUNT={passed}")
+          PY
+
+      - name: Save cloud artifacts before optional Drive upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoclip-full-pipeline-result
+          path: out/PIPELINE/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload PIPELINE output to Google Drive
+        if: inputs.confirm_drive_upload == true
+        env:
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to upload."
+            exit 1
+          fi
+          # Publish only a fully AI-verified, complete clip set. Partial or empty
+          # pipeline reports remain available in the Actions artifact for diagnosis.
+          python scripts/pipeline/upload_eligibility.py out/PIPELINE/pipeline_report.json
+          DEST="gdrive:OUTPUT/$JOB_ID/PIPELINE"
+          OUTPUT_DIRS="$(rclone lsf "gdrive:OUTPUT" --dirs-only)"
+          if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
+            echo "Output job directory already exists; refusing to overwrite it."
+            exit 1
+          fi
+          UPLOAD_BYTES="$(du -sb out/PIPELINE | cut -f1)"
+          FREE_BYTES="$(rclone about gdrive: --json | python -c 'import json,sys; d=json.load(sys.stdin); print(int(d["free"]))')"
+          REQUIRED_BYTES=$((UPLOAD_BYTES + 268435456))
+          if (( FREE_BYTES < REQUIRED_BYTES )); then
+            echo "Insufficient Drive space; refusing upload (free=$FREE_BYTES required=$REQUIRED_BYTES)."
+            exit 1
+          fi
+          rclone copy out/PIPELINE "$DEST" --stats 10s
+          echo "Uploaded files:"
+          rclone lsf "$DEST" --recursive
+
+\\n'* || "$VIDEO_FILE" == *              echo "Campaign brief must be an exact root-level filename."
+              exit 1
+            fi
+            BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+            BRIEF_EXT="${BRIEF_EXT,,}"
+            case "$BRIEF_EXT" in
+              txt|md|pdf|png|jpg|jpeg|webp) ;;
+              *) echo "Unsupported campaign brief extension."; exit 1 ;;
+            esac
+            if ! rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$CAMPAIGN_BRIEF_FILE" >/dev/null; then
+              echo "Campaign brief filename was not found exactly in INPUT."
+              exit 1
+            fi
+            BRIEF_META="$(rclone lsjson --stat "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE")"
+            BRIEF_BYTES="$(printf '%s' "$BRIEF_META" | python -c 'import json,sys; print(int(json.load(sys.stdin).get("Size", -1)))')"
+            if [[ "$BRIEF_BYTES" -lt 0 || "$BRIEF_BYTES" -gt 15728640 ]]; then
+              echo "Campaign brief exceeds the 15 MiB limit or its size could not be verified."
+              exit 1
+            fi
+          fi
+          SOURCE_PREFLIGHT_SECONDS=$((SECONDS - PREFLIGHT_START))
+          echo "SOURCE_PREFLIGHT_SECONDS=$SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Download source video
+        env:
+          VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
+        run: |
+          set -euo pipefail
+          if [ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]; then
+            echo "Only a filename is allowed."
+            exit 1
+          fi
+          mkdir -p input out/PIPELINE
+          DOWNLOAD_START=$SECONDS
+          rclone copyto \
+            "gdrive:INPUT/$VIDEO_FILE" \
+            "input/$VIDEO_FILE"
+          DOWNLOAD_SECONDS=$((SECONDS - DOWNLOAD_START))
+          echo "Download duration: $DOWNLOAD_SECONDS seconds"
+          echo "SOURCE_DOWNLOAD_SECONDS=$DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
+
+      - name: Validate downloaded source and record provenance
+        env:
+          VIDEO_PATH: input/${{ env.AUTOCLIP_VIDEO_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/PIPELINE
+          LOCAL_PREFLIGHT_START=$SECONDS
+          python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json
+          LOCAL_SOURCE_PREFLIGHT_SECONDS=$((SECONDS - LOCAL_PREFLIGHT_START))
+          echo "LOCAL_SOURCE_PREFLIGHT_SECONDS=$LOCAL_SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Download optional campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p input/briefs out/PIPELINE
+          BRIEF_DOWNLOAD_START=$SECONDS
+          rclone copyto "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE" "input/briefs/$CAMPAIGN_BRIEF_FILE"
+          CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$((SECONDS - BRIEF_DOWNLOAD_START))
+          echo "CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$CAMPAIGN_BRIEF_DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_PATH=input/briefs/$CAMPAIGN_BRIEF_FILE" >> "$GITHUB_ENV"
+
+      - name: Install free OCR tools for PDF or image campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+          BRIEF_EXT="${BRIEF_EXT,,}"
+          OCR_SETUP_START=$SECONDS
+          case "$BRIEF_EXT" in
+            pdf|png|jpg|jpeg|webp)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ind
+              ;;
+            txt|md) echo "Plain-text brief; OCR tools are not required." ;;
+          esac
+          CAMPAIGN_BRIEF_OCR_SETUP_SECONDS=$((SECONDS - OCR_SETUP_START))
+          echo "CAMPAIGN_BRIEF_OCR_SETUP_SECONDS=$CAMPAIGN_BRIEF_OCR_SETUP_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Extract optional campaign brief text
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_PATH: ${{ env.CAMPAIGN_BRIEF_PATH }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXTRACT_START=$SECONDS
+          python scripts/pipeline/campaign_brief_ingest.py \
+            --input "$CAMPAIGN_BRIEF_PATH" \
+            --output out/PIPELINE/campaign_brief.txt \
+            --report out/PIPELINE/campaign_brief_extraction.json
+          CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$((SECONDS - BRIEF_EXTRACT_START))
+          echo "CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$CAMPAIGN_BRIEF_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_TEXT_PATH=out/PIPELINE/campaign_brief.txt" >> "$GITHUB_ENV"
+
+      - name: Extract audio
+        run: |
+          set -euo pipefail
+          EXTRACT_START=$SECONDS
+          ffmpeg -y -i "$VIDEO_PATH" \
+            -vn -ac 1 -ar 16000 \
+            -c:a pcm_s16le input/audio.wav
+          AUDIO_EXTRACTION_SECONDS=$((SECONDS - EXTRACT_START))
+          echo "Audio extraction duration: $AUDIO_EXTRACTION_SECONDS seconds"
+          echo "AUDIO_EXTRACTION_SECONDS=$AUDIO_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Restore Whisper Large v3 Turbo model cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/huggingface/hub
+          key: whisper-large-v3-turbo-${{ runner.os }}-ctranslate2-v1
+          restore-keys: |
+            whisper-large-v3-turbo-${{ runner.os }}-
+
+      - name: Transcribe with Whisper Large v3 Turbo
+        env:
+          LANGUAGE: ${{ env.AUTOCLIP_LANGUAGE }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import json
+          import time
+          from pathlib import Path
+          from faster_whisper import WhisperModel
+
+          whisper_started = time.perf_counter()
+
+          def stamp(seconds):
+              ms = round(seconds * 1000)
+              hours, ms = divmod(ms, 3600000)
+              minutes, ms = divmod(ms, 60000)
+              secs, ms = divmod(ms, 1000)
+              return f"{hours:02}:{minutes:02}:{secs:02},{ms:03}"
+
+          print("Loading Whisper Large v3 Turbo on CPU...")
+          model = WhisperModel(
+              "large-v3-turbo",
+              device="cpu",
+              compute_type="int8",
+              cpu_threads=4,
+              num_workers=1,
+          )
+          segments, info = model.transcribe(
+              "input/audio.wav",
+              language=os.environ["LANGUAGE"],
+              beam_size=5,
+              vad_filter=True,
+              condition_on_previous_text=True,
+          )
+          segments = list(segments)
+
+          srt = []
+          transcript = []
+          for i, seg in enumerate(segments, 1):
+              text = seg.text.strip()
+              if not text:
+                  continue
+              srt.extend([str(i), f"{stamp(seg.start)} --> {stamp(seg.end)}", text, ""])
+              transcript.append(text)
+
+          Path("out/PIPELINE/transcript.srt").write_text("\n".join(srt), encoding="utf-8")
+          Path("out/PIPELINE/transcript.txt").write_text("\n".join(transcript), encoding="utf-8")
+
+          whisper_runtime = time.perf_counter() - whisper_started
+          audio_duration = float(info.duration) if info.duration is not None else None
+          real_time_factor = whisper_runtime / audio_duration if audio_duration and audio_duration > 0 else None
+          report = {
+              "model": "large-v3-turbo",
+              "language": info.language,
+              "language_probability": info.language_probability,
+              "segment_count": len(segments),
+              "audio_duration_seconds": round(audio_duration, 3) if audio_duration is not None else None,
+              "inference_runtime_seconds": round(whisper_runtime, 3),
+              "real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_whisper_runtime_for_60min_seconds": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "status": "success",
+          }
+          Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"WHISPER_RUNTIME_SECONDS={whisper_runtime}\n")
+              env_file.write(f"SOURCE_AUDIO_DURATION_SECONDS={audio_duration or 0}\n")
+          print(json.dumps(report, indent=2))
+          print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
+          PY
+
+      - name: Restore and persist resumable pipeline stages
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: out/PIPELINE/.stage-cache
+          key: autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-attempt-${{ github.run_attempt }}
+          restore-keys: |
+            autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-
+
+      - name: Run full pipeline
+        env:
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          AI_ROUTER_MAX_RETRIES: "0"
+          AUTOCLIP_ENABLE_VISION: "true"
+          AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, os.getcwd())
+          sys.path.insert(0, str(Path("scripts/pipeline").resolve()))
+
+          from full_pipeline import run_pipeline
+
+          # Build router only if at least one provider key is present
+          present = []
+          key_map = {
+              "groq": "GROQ_API_KEY",
+              "gemini": "GEMINI_API_KEY",
+              "openrouter": "OPENROUTER_API_KEY",
+              "zai": "ZAI_API_KEY",
+          }
+          for name, env_var in key_map.items():
+              if os.environ.get(env_var, "").strip():
+                  present.append(name)
+
+          router = None
+          if present:
+              from router.adapters import build_router
+              router = build_router(order=present)
+              print(f"Router built with providers: {present}")
+          else:
+              print("No provider keys present — AI editorial discovery will fail closed")
+
+          video_path = Path(os.environ["VIDEO_PATH"])
+          transcript_path = Path("out/PIPELINE/transcript.srt")
+          output_dir = Path("out/PIPELINE")
+          job_id = os.environ.get("JOB_ID", "PIPELINE-001")
+          blueprint_raw = os.environ.get("AUTOCLIP_PRODUCER_BLUEPRINT_JSON", "").strip()
+          if len(blueprint_raw) > 16000:
+              raise SystemExit("AI Producer blueprint exceeds the 16000-character safety limit.")
+          try:
+              producer_blueprint = json.loads(blueprint_raw) if blueprint_raw else None
+          except json.JSONDecodeError as exc:
+              raise SystemExit("AI Producer blueprint is not valid JSON.") from exc
+          campaign_brief_path = output_dir / "campaign_brief.txt"
+          campaign_brief_text = (
+              campaign_brief_path.read_text(encoding="utf-8")
+              if campaign_brief_path.is_file() else None
+          )
+          if os.environ.get("AUTOCLIP_CAMPAIGN_BRIEF_FILE", "").strip() and not campaign_brief_text:
+              raise SystemExit("Campaign brief was selected but extracted text is missing.")
+
+          report = run_pipeline(
+              video_path=video_path,
+              transcript_srt_path=transcript_path,
+              output_dir=output_dir,
+              router=router,
+              job_id=job_id,
+              producer_blueprint=producer_blueprint,
+              campaign_brief_text=campaign_brief_text,
+              checkpoint_dir=output_dir / ".stage-cache",
+              checkpoint_restore_dir=output_dir / ".stage-cache",
+          )
+          provenance_path = output_dir / "source_provenance.json"
+          if provenance_path.is_file():
+              report["source_provenance"] = json.loads(provenance_path.read_text(encoding="utf-8"))
+          whisper_report_path = output_dir / "whisper_report.json"
+          whisper_report = (
+              json.loads(whisper_report_path.read_text(encoding="utf-8"))
+              if whisper_report_path.is_file() else {}
+          )
+          audio_duration = whisper_report.get("audio_duration_seconds")
+          total_processing_seconds = sum([
+              float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_OCR_SETUP_SECONDS", "0") or 0),
+              float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
+              float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              float(whisper_report.get("inference_runtime_seconds") or 0),
+              float(report.get("duration_seconds") or 0),
+          ])
+          real_time_factor = (
+              total_processing_seconds / float(audio_duration)
+              if audio_duration and float(audio_duration) > 0 else None
+          )
+          performance_report = {
+              "source_audio_duration_seconds": audio_duration,
+              "remote_source_preflight_seconds": float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "source_download_seconds": float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_download_seconds": float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_ocr_setup_seconds": float(os.environ.get("CAMPAIGN_BRIEF_OCR_SETUP_SECONDS", "0") or 0),
+              "local_source_preflight_seconds": float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "campaign_brief_extraction_seconds": float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
+              "audio_extraction_seconds": float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              "whisper_load_and_inference_seconds": whisper_report.get("inference_runtime_seconds"),
+              "pipeline_engine_seconds": report.get("duration_seconds"),
+              "measured_processing_seconds": round(total_processing_seconds, 3),
+              "measured_real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_processing_seconds_for_60min_source": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "under_10min_for_60min_estimate": (
+                  real_time_factor * 3600 < 600 if real_time_factor is not None else None
+              ),
+              "measurement_scope": "source/brief preflight and download + optional OCR setup/extraction + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
+              "benchmark_status": (
+                  "measured_on_60min_source" if audio_duration and float(audio_duration) >= 3600
+                  else "scaled_estimate_only"
+              ),
+          }
+          performance_path = output_dir / "performance_report.json"
+          performance_path.write_text(
+              json.dumps(performance_report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          report["performance"] = performance_report
+          report["files"]["performance_report"] = str(performance_path)
+          (output_dir / "pipeline_report.json").write_text(
+              json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          print("Pipeline status:", report["status"])
+          print("Performance report:", json.dumps(performance_report, ensure_ascii=False))
+          print("Counts:", report["counts"])
+          print("AI verified:", report.get("ai_verified"))
+          print("Fallback reason:", report.get("fallback_reason"))
+          print("Adaptive quality control:", report.get("quality_control_status"))
+          print("Quality counts:", {
+              "passed": report["counts"].get("quality_passed", 0),
+              "review": report["counts"].get("quality_review", 0),
+              "rejected": report["counts"].get("quality_rejected", 0),
+          })
+
+          successful_states = {"completed"}
+          if report.get("status") not in successful_states:
+              raise SystemExit(
+                  f"No production-ready clip set: pipeline status={report.get('status')!r}; "
+                  "inspect pipeline_report.json and quality_control.json. Refusing Drive upload."
+              )
+          passed = int(report.get("counts", {}).get("quality_passed", 0))
+          rendered = list((output_dir / "clips").rglob("*.mp4")) if (output_dir / "clips").is_dir() else []
+          if passed < 1 or not rendered:
+              raise SystemExit(
+                  f"Pipeline reported completion without a QC-passed MP4 (passed={passed}, mp4_files={len(rendered)}); "
+                  "refusing to label this run successful or upload it."
+              )
+          print(f"PRODUCTION_READY_MP4_COUNT={len(rendered)}")
+          print(f"QC_PASSED_COUNT={passed}")
+          PY
+
+      - name: Save cloud artifacts before optional Drive upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoclip-full-pipeline-result
+          path: out/PIPELINE/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload PIPELINE output to Google Drive
+        if: inputs.confirm_drive_upload == true
+        env:
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to upload."
+            exit 1
+          fi
+          # Publish only a fully AI-verified, complete clip set. Partial or empty
+          # pipeline reports remain available in the Actions artifact for diagnosis.
+          python scripts/pipeline/upload_eligibility.py out/PIPELINE/pipeline_report.json
+          DEST="gdrive:OUTPUT/$JOB_ID/PIPELINE"
+          OUTPUT_DIRS="$(rclone lsf "gdrive:OUTPUT" --dirs-only)"
+          if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
+            echo "Output job directory already exists; refusing to overwrite it."
+            exit 1
+          fi
+          UPLOAD_BYTES="$(du -sb out/PIPELINE | cut -f1)"
+          FREE_BYTES="$(rclone about gdrive: --json | python -c 'import json,sys; d=json.load(sys.stdin); print(int(d["free"]))')"
+          REQUIRED_BYTES=$((UPLOAD_BYTES + 268435456))
+          if (( FREE_BYTES < REQUIRED_BYTES )); then
+            echo "Insufficient Drive space; refusing upload (free=$FREE_BYTES required=$REQUIRED_BYTES)."
+            exit 1
+          fi
+          rclone copy out/PIPELINE "$DEST" --stats 10s
+          echo "Uploaded files:"
+          rclone lsf "$DEST" --recursive
+
+\\r'* || "$VIDEO_FILE" == *"\\"* ]]; then
+            echo "Video filename contains unsafe control or path characters."
+            exit 1
+          fi
           python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE"
           if [[ -n "$CAMPAIGN_BRIEF_FILE" ]]; then
-            if [[ "$(basename "$CAMPAIGN_BRIEF_FILE")" != "$CAMPAIGN_BRIEF_FILE" ]]; then
+            if [[ "$(basename "$CAMPAIGN_BRIEF_FILE")" != "$CAMPAIGN_BRIEF_FILE" ]] || \
+               [[ "$CAMPAIGN_BRIEF_FILE" == *              echo "Campaign brief must be an exact root-level filename."
+              exit 1
+            fi
+            BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+            BRIEF_EXT="${BRIEF_EXT,,}"
+            case "$BRIEF_EXT" in
+              txt|md|pdf|png|jpg|jpeg|webp) ;;
+              *) echo "Unsupported campaign brief extension."; exit 1 ;;
+            esac
+            if ! rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$CAMPAIGN_BRIEF_FILE" >/dev/null; then
+              echo "Campaign brief filename was not found exactly in INPUT."
+              exit 1
+            fi
+            BRIEF_META="$(rclone lsjson --stat "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE")"
+            BRIEF_BYTES="$(printf '%s' "$BRIEF_META" | python -c 'import json,sys; print(int(json.load(sys.stdin).get("Size", -1)))')"
+            if [[ "$BRIEF_BYTES" -lt 0 || "$BRIEF_BYTES" -gt 15728640 ]]; then
+              echo "Campaign brief exceeds the 15 MiB limit or its size could not be verified."
+              exit 1
+            fi
+          fi
+          SOURCE_PREFLIGHT_SECONDS=$((SECONDS - PREFLIGHT_START))
+          echo "SOURCE_PREFLIGHT_SECONDS=$SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Download source video
+        env:
+          VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
+        run: |
+          set -euo pipefail
+          if [ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]; then
+            echo "Only a filename is allowed."
+            exit 1
+          fi
+          mkdir -p input out/PIPELINE
+          DOWNLOAD_START=$SECONDS
+          rclone copyto \
+            "gdrive:INPUT/$VIDEO_FILE" \
+            "input/$VIDEO_FILE"
+          DOWNLOAD_SECONDS=$((SECONDS - DOWNLOAD_START))
+          echo "Download duration: $DOWNLOAD_SECONDS seconds"
+          echo "SOURCE_DOWNLOAD_SECONDS=$DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
+
+      - name: Validate downloaded source and record provenance
+        env:
+          VIDEO_PATH: input/${{ env.AUTOCLIP_VIDEO_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/PIPELINE
+          LOCAL_PREFLIGHT_START=$SECONDS
+          python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json
+          LOCAL_SOURCE_PREFLIGHT_SECONDS=$((SECONDS - LOCAL_PREFLIGHT_START))
+          echo "LOCAL_SOURCE_PREFLIGHT_SECONDS=$LOCAL_SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Download optional campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p input/briefs out/PIPELINE
+          BRIEF_DOWNLOAD_START=$SECONDS
+          rclone copyto "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE" "input/briefs/$CAMPAIGN_BRIEF_FILE"
+          CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$((SECONDS - BRIEF_DOWNLOAD_START))
+          echo "CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$CAMPAIGN_BRIEF_DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_PATH=input/briefs/$CAMPAIGN_BRIEF_FILE" >> "$GITHUB_ENV"
+
+      - name: Install free OCR tools for PDF or image campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+          BRIEF_EXT="${BRIEF_EXT,,}"
+          OCR_SETUP_START=$SECONDS
+          case "$BRIEF_EXT" in
+            pdf|png|jpg|jpeg|webp)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ind
+              ;;
+            txt|md) echo "Plain-text brief; OCR tools are not required." ;;
+          esac
+          CAMPAIGN_BRIEF_OCR_SETUP_SECONDS=$((SECONDS - OCR_SETUP_START))
+          echo "CAMPAIGN_BRIEF_OCR_SETUP_SECONDS=$CAMPAIGN_BRIEF_OCR_SETUP_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Extract optional campaign brief text
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_PATH: ${{ env.CAMPAIGN_BRIEF_PATH }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXTRACT_START=$SECONDS
+          python scripts/pipeline/campaign_brief_ingest.py \
+            --input "$CAMPAIGN_BRIEF_PATH" \
+            --output out/PIPELINE/campaign_brief.txt \
+            --report out/PIPELINE/campaign_brief_extraction.json
+          CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$((SECONDS - BRIEF_EXTRACT_START))
+          echo "CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$CAMPAIGN_BRIEF_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_TEXT_PATH=out/PIPELINE/campaign_brief.txt" >> "$GITHUB_ENV"
+
+      - name: Extract audio
+        run: |
+          set -euo pipefail
+          EXTRACT_START=$SECONDS
+          ffmpeg -y -i "$VIDEO_PATH" \
+            -vn -ac 1 -ar 16000 \
+            -c:a pcm_s16le input/audio.wav
+          AUDIO_EXTRACTION_SECONDS=$((SECONDS - EXTRACT_START))
+          echo "Audio extraction duration: $AUDIO_EXTRACTION_SECONDS seconds"
+          echo "AUDIO_EXTRACTION_SECONDS=$AUDIO_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Restore Whisper Large v3 Turbo model cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/huggingface/hub
+          key: whisper-large-v3-turbo-${{ runner.os }}-ctranslate2-v1
+          restore-keys: |
+            whisper-large-v3-turbo-${{ runner.os }}-
+
+      - name: Transcribe with Whisper Large v3 Turbo
+        env:
+          LANGUAGE: ${{ env.AUTOCLIP_LANGUAGE }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import json
+          import time
+          from pathlib import Path
+          from faster_whisper import WhisperModel
+
+          whisper_started = time.perf_counter()
+
+          def stamp(seconds):
+              ms = round(seconds * 1000)
+              hours, ms = divmod(ms, 3600000)
+              minutes, ms = divmod(ms, 60000)
+              secs, ms = divmod(ms, 1000)
+              return f"{hours:02}:{minutes:02}:{secs:02},{ms:03}"
+
+          print("Loading Whisper Large v3 Turbo on CPU...")
+          model = WhisperModel(
+              "large-v3-turbo",
+              device="cpu",
+              compute_type="int8",
+              cpu_threads=4,
+              num_workers=1,
+          )
+          segments, info = model.transcribe(
+              "input/audio.wav",
+              language=os.environ["LANGUAGE"],
+              beam_size=5,
+              vad_filter=True,
+              condition_on_previous_text=True,
+          )
+          segments = list(segments)
+
+          srt = []
+          transcript = []
+          for i, seg in enumerate(segments, 1):
+              text = seg.text.strip()
+              if not text:
+                  continue
+              srt.extend([str(i), f"{stamp(seg.start)} --> {stamp(seg.end)}", text, ""])
+              transcript.append(text)
+
+          Path("out/PIPELINE/transcript.srt").write_text("\n".join(srt), encoding="utf-8")
+          Path("out/PIPELINE/transcript.txt").write_text("\n".join(transcript), encoding="utf-8")
+
+          whisper_runtime = time.perf_counter() - whisper_started
+          audio_duration = float(info.duration) if info.duration is not None else None
+          real_time_factor = whisper_runtime / audio_duration if audio_duration and audio_duration > 0 else None
+          report = {
+              "model": "large-v3-turbo",
+              "language": info.language,
+              "language_probability": info.language_probability,
+              "segment_count": len(segments),
+              "audio_duration_seconds": round(audio_duration, 3) if audio_duration is not None else None,
+              "inference_runtime_seconds": round(whisper_runtime, 3),
+              "real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_whisper_runtime_for_60min_seconds": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "status": "success",
+          }
+          Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"WHISPER_RUNTIME_SECONDS={whisper_runtime}\n")
+              env_file.write(f"SOURCE_AUDIO_DURATION_SECONDS={audio_duration or 0}\n")
+          print(json.dumps(report, indent=2))
+          print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
+          PY
+
+      - name: Restore and persist resumable pipeline stages
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: out/PIPELINE/.stage-cache
+          key: autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-attempt-${{ github.run_attempt }}
+          restore-keys: |
+            autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-
+
+      - name: Run full pipeline
+        env:
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          AI_ROUTER_MAX_RETRIES: "0"
+          AUTOCLIP_ENABLE_VISION: "true"
+          AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, os.getcwd())
+          sys.path.insert(0, str(Path("scripts/pipeline").resolve()))
+
+          from full_pipeline import run_pipeline
+
+          # Build router only if at least one provider key is present
+          present = []
+          key_map = {
+              "groq": "GROQ_API_KEY",
+              "gemini": "GEMINI_API_KEY",
+              "openrouter": "OPENROUTER_API_KEY",
+              "zai": "ZAI_API_KEY",
+          }
+          for name, env_var in key_map.items():
+              if os.environ.get(env_var, "").strip():
+                  present.append(name)
+
+          router = None
+          if present:
+              from router.adapters import build_router
+              router = build_router(order=present)
+              print(f"Router built with providers: {present}")
+          else:
+              print("No provider keys present — AI editorial discovery will fail closed")
+
+          video_path = Path(os.environ["VIDEO_PATH"])
+          transcript_path = Path("out/PIPELINE/transcript.srt")
+          output_dir = Path("out/PIPELINE")
+          job_id = os.environ.get("JOB_ID", "PIPELINE-001")
+          blueprint_raw = os.environ.get("AUTOCLIP_PRODUCER_BLUEPRINT_JSON", "").strip()
+          if len(blueprint_raw) > 16000:
+              raise SystemExit("AI Producer blueprint exceeds the 16000-character safety limit.")
+          try:
+              producer_blueprint = json.loads(blueprint_raw) if blueprint_raw else None
+          except json.JSONDecodeError as exc:
+              raise SystemExit("AI Producer blueprint is not valid JSON.") from exc
+          campaign_brief_path = output_dir / "campaign_brief.txt"
+          campaign_brief_text = (
+              campaign_brief_path.read_text(encoding="utf-8")
+              if campaign_brief_path.is_file() else None
+          )
+          if os.environ.get("AUTOCLIP_CAMPAIGN_BRIEF_FILE", "").strip() and not campaign_brief_text:
+              raise SystemExit("Campaign brief was selected but extracted text is missing.")
+
+          report = run_pipeline(
+              video_path=video_path,
+              transcript_srt_path=transcript_path,
+              output_dir=output_dir,
+              router=router,
+              job_id=job_id,
+              producer_blueprint=producer_blueprint,
+              campaign_brief_text=campaign_brief_text,
+              checkpoint_dir=output_dir / ".stage-cache",
+              checkpoint_restore_dir=output_dir / ".stage-cache",
+          )
+          provenance_path = output_dir / "source_provenance.json"
+          if provenance_path.is_file():
+              report["source_provenance"] = json.loads(provenance_path.read_text(encoding="utf-8"))
+          whisper_report_path = output_dir / "whisper_report.json"
+          whisper_report = (
+              json.loads(whisper_report_path.read_text(encoding="utf-8"))
+              if whisper_report_path.is_file() else {}
+          )
+          audio_duration = whisper_report.get("audio_duration_seconds")
+          total_processing_seconds = sum([
+              float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_OCR_SETUP_SECONDS", "0") or 0),
+              float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
+              float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              float(whisper_report.get("inference_runtime_seconds") or 0),
+              float(report.get("duration_seconds") or 0),
+          ])
+          real_time_factor = (
+              total_processing_seconds / float(audio_duration)
+              if audio_duration and float(audio_duration) > 0 else None
+          )
+          performance_report = {
+              "source_audio_duration_seconds": audio_duration,
+              "remote_source_preflight_seconds": float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "source_download_seconds": float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_download_seconds": float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_ocr_setup_seconds": float(os.environ.get("CAMPAIGN_BRIEF_OCR_SETUP_SECONDS", "0") or 0),
+              "local_source_preflight_seconds": float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "campaign_brief_extraction_seconds": float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
+              "audio_extraction_seconds": float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              "whisper_load_and_inference_seconds": whisper_report.get("inference_runtime_seconds"),
+              "pipeline_engine_seconds": report.get("duration_seconds"),
+              "measured_processing_seconds": round(total_processing_seconds, 3),
+              "measured_real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_processing_seconds_for_60min_source": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "under_10min_for_60min_estimate": (
+                  real_time_factor * 3600 < 600 if real_time_factor is not None else None
+              ),
+              "measurement_scope": "source/brief preflight and download + optional OCR setup/extraction + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
+              "benchmark_status": (
+                  "measured_on_60min_source" if audio_duration and float(audio_duration) >= 3600
+                  else "scaled_estimate_only"
+              ),
+          }
+          performance_path = output_dir / "performance_report.json"
+          performance_path.write_text(
+              json.dumps(performance_report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          report["performance"] = performance_report
+          report["files"]["performance_report"] = str(performance_path)
+          (output_dir / "pipeline_report.json").write_text(
+              json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          print("Pipeline status:", report["status"])
+          print("Performance report:", json.dumps(performance_report, ensure_ascii=False))
+          print("Counts:", report["counts"])
+          print("AI verified:", report.get("ai_verified"))
+          print("Fallback reason:", report.get("fallback_reason"))
+          print("Adaptive quality control:", report.get("quality_control_status"))
+          print("Quality counts:", {
+              "passed": report["counts"].get("quality_passed", 0),
+              "review": report["counts"].get("quality_review", 0),
+              "rejected": report["counts"].get("quality_rejected", 0),
+          })
+
+          successful_states = {"completed"}
+          if report.get("status") not in successful_states:
+              raise SystemExit(
+                  f"No production-ready clip set: pipeline status={report.get('status')!r}; "
+                  "inspect pipeline_report.json and quality_control.json. Refusing Drive upload."
+              )
+          passed = int(report.get("counts", {}).get("quality_passed", 0))
+          rendered = list((output_dir / "clips").rglob("*.mp4")) if (output_dir / "clips").is_dir() else []
+          if passed < 1 or not rendered:
+              raise SystemExit(
+                  f"Pipeline reported completion without a QC-passed MP4 (passed={passed}, mp4_files={len(rendered)}); "
+                  "refusing to label this run successful or upload it."
+              )
+          print(f"PRODUCTION_READY_MP4_COUNT={len(rendered)}")
+          print(f"QC_PASSED_COUNT={passed}")
+          PY
+
+      - name: Save cloud artifacts before optional Drive upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoclip-full-pipeline-result
+          path: out/PIPELINE/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload PIPELINE output to Google Drive
+        if: inputs.confirm_drive_upload == true
+        env:
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to upload."
+            exit 1
+          fi
+          # Publish only a fully AI-verified, complete clip set. Partial or empty
+          # pipeline reports remain available in the Actions artifact for diagnosis.
+          python scripts/pipeline/upload_eligibility.py out/PIPELINE/pipeline_report.json
+          DEST="gdrive:OUTPUT/$JOB_ID/PIPELINE"
+          OUTPUT_DIRS="$(rclone lsf "gdrive:OUTPUT" --dirs-only)"
+          if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
+            echo "Output job directory already exists; refusing to overwrite it."
+            exit 1
+          fi
+          UPLOAD_BYTES="$(du -sb out/PIPELINE | cut -f1)"
+          FREE_BYTES="$(rclone about gdrive: --json | python -c 'import json,sys; d=json.load(sys.stdin); print(int(d["free"]))')"
+          REQUIRED_BYTES=$((UPLOAD_BYTES + 268435456))
+          if (( FREE_BYTES < REQUIRED_BYTES )); then
+            echo "Insufficient Drive space; refusing upload (free=$FREE_BYTES required=$REQUIRED_BYTES)."
+            exit 1
+          fi
+          rclone copy out/PIPELINE "$DEST" --stats 10s
+          echo "Uploaded files:"
+          rclone lsf "$DEST" --recursive
+
+\\n'* || "$CAMPAIGN_BRIEF_FILE" == *              echo "Campaign brief must be an exact root-level filename."
+              exit 1
+            fi
+            BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+            BRIEF_EXT="${BRIEF_EXT,,}"
+            case "$BRIEF_EXT" in
+              txt|md|pdf|png|jpg|jpeg|webp) ;;
+              *) echo "Unsupported campaign brief extension."; exit 1 ;;
+            esac
+            if ! rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$CAMPAIGN_BRIEF_FILE" >/dev/null; then
+              echo "Campaign brief filename was not found exactly in INPUT."
+              exit 1
+            fi
+            BRIEF_META="$(rclone lsjson --stat "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE")"
+            BRIEF_BYTES="$(printf '%s' "$BRIEF_META" | python -c 'import json,sys; print(int(json.load(sys.stdin).get("Size", -1)))')"
+            if [[ "$BRIEF_BYTES" -lt 0 || "$BRIEF_BYTES" -gt 15728640 ]]; then
+              echo "Campaign brief exceeds the 15 MiB limit or its size could not be verified."
+              exit 1
+            fi
+          fi
+          SOURCE_PREFLIGHT_SECONDS=$((SECONDS - PREFLIGHT_START))
+          echo "SOURCE_PREFLIGHT_SECONDS=$SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Download source video
+        env:
+          VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
+        run: |
+          set -euo pipefail
+          if [ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]; then
+            echo "Only a filename is allowed."
+            exit 1
+          fi
+          mkdir -p input out/PIPELINE
+          DOWNLOAD_START=$SECONDS
+          rclone copyto \
+            "gdrive:INPUT/$VIDEO_FILE" \
+            "input/$VIDEO_FILE"
+          DOWNLOAD_SECONDS=$((SECONDS - DOWNLOAD_START))
+          echo "Download duration: $DOWNLOAD_SECONDS seconds"
+          echo "SOURCE_DOWNLOAD_SECONDS=$DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
+
+      - name: Validate downloaded source and record provenance
+        env:
+          VIDEO_PATH: input/${{ env.AUTOCLIP_VIDEO_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p out/PIPELINE
+          LOCAL_PREFLIGHT_START=$SECONDS
+          python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json
+          LOCAL_SOURCE_PREFLIGHT_SECONDS=$((SECONDS - LOCAL_PREFLIGHT_START))
+          echo "LOCAL_SOURCE_PREFLIGHT_SECONDS=$LOCAL_SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Download optional campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          mkdir -p input/briefs out/PIPELINE
+          BRIEF_DOWNLOAD_START=$SECONDS
+          rclone copyto "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE" "input/briefs/$CAMPAIGN_BRIEF_FILE"
+          CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$((SECONDS - BRIEF_DOWNLOAD_START))
+          echo "CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$CAMPAIGN_BRIEF_DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_PATH=input/briefs/$CAMPAIGN_BRIEF_FILE" >> "$GITHUB_ENV"
+
+      - name: Install free OCR tools for PDF or image campaign brief
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+          BRIEF_EXT="${BRIEF_EXT,,}"
+          OCR_SETUP_START=$SECONDS
+          case "$BRIEF_EXT" in
+            pdf|png|jpg|jpeg|webp)
+              sudo apt-get update -qq
+              sudo apt-get install -y --no-install-recommends poppler-utils tesseract-ocr tesseract-ocr-ind
+              ;;
+            txt|md) echo "Plain-text brief; OCR tools are not required." ;;
+          esac
+          CAMPAIGN_BRIEF_OCR_SETUP_SECONDS=$((SECONDS - OCR_SETUP_START))
+          echo "CAMPAIGN_BRIEF_OCR_SETUP_SECONDS=$CAMPAIGN_BRIEF_OCR_SETUP_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Extract optional campaign brief text
+        if: env.AUTOCLIP_CAMPAIGN_BRIEF_FILE != ''
+        env:
+          CAMPAIGN_BRIEF_PATH: ${{ env.CAMPAIGN_BRIEF_PATH }}
+        run: |
+          set -euo pipefail
+          BRIEF_EXTRACT_START=$SECONDS
+          python scripts/pipeline/campaign_brief_ingest.py \
+            --input "$CAMPAIGN_BRIEF_PATH" \
+            --output out/PIPELINE/campaign_brief.txt \
+            --report out/PIPELINE/campaign_brief_extraction.json
+          CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$((SECONDS - BRIEF_EXTRACT_START))
+          echo "CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$CAMPAIGN_BRIEF_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+          echo "CAMPAIGN_BRIEF_TEXT_PATH=out/PIPELINE/campaign_brief.txt" >> "$GITHUB_ENV"
+
+      - name: Extract audio
+        run: |
+          set -euo pipefail
+          EXTRACT_START=$SECONDS
+          ffmpeg -y -i "$VIDEO_PATH" \
+            -vn -ac 1 -ar 16000 \
+            -c:a pcm_s16le input/audio.wav
+          AUDIO_EXTRACTION_SECONDS=$((SECONDS - EXTRACT_START))
+          echo "Audio extraction duration: $AUDIO_EXTRACTION_SECONDS seconds"
+          echo "AUDIO_EXTRACTION_SECONDS=$AUDIO_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
+
+      - name: Restore Whisper Large v3 Turbo model cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/huggingface/hub
+          key: whisper-large-v3-turbo-${{ runner.os }}-ctranslate2-v1
+          restore-keys: |
+            whisper-large-v3-turbo-${{ runner.os }}-
+
+      - name: Transcribe with Whisper Large v3 Turbo
+        env:
+          LANGUAGE: ${{ env.AUTOCLIP_LANGUAGE }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          import json
+          import time
+          from pathlib import Path
+          from faster_whisper import WhisperModel
+
+          whisper_started = time.perf_counter()
+
+          def stamp(seconds):
+              ms = round(seconds * 1000)
+              hours, ms = divmod(ms, 3600000)
+              minutes, ms = divmod(ms, 60000)
+              secs, ms = divmod(ms, 1000)
+              return f"{hours:02}:{minutes:02}:{secs:02},{ms:03}"
+
+          print("Loading Whisper Large v3 Turbo on CPU...")
+          model = WhisperModel(
+              "large-v3-turbo",
+              device="cpu",
+              compute_type="int8",
+              cpu_threads=4,
+              num_workers=1,
+          )
+          segments, info = model.transcribe(
+              "input/audio.wav",
+              language=os.environ["LANGUAGE"],
+              beam_size=5,
+              vad_filter=True,
+              condition_on_previous_text=True,
+          )
+          segments = list(segments)
+
+          srt = []
+          transcript = []
+          for i, seg in enumerate(segments, 1):
+              text = seg.text.strip()
+              if not text:
+                  continue
+              srt.extend([str(i), f"{stamp(seg.start)} --> {stamp(seg.end)}", text, ""])
+              transcript.append(text)
+
+          Path("out/PIPELINE/transcript.srt").write_text("\n".join(srt), encoding="utf-8")
+          Path("out/PIPELINE/transcript.txt").write_text("\n".join(transcript), encoding="utf-8")
+
+          whisper_runtime = time.perf_counter() - whisper_started
+          audio_duration = float(info.duration) if info.duration is not None else None
+          real_time_factor = whisper_runtime / audio_duration if audio_duration and audio_duration > 0 else None
+          report = {
+              "model": "large-v3-turbo",
+              "language": info.language,
+              "language_probability": info.language_probability,
+              "segment_count": len(segments),
+              "audio_duration_seconds": round(audio_duration, 3) if audio_duration is not None else None,
+              "inference_runtime_seconds": round(whisper_runtime, 3),
+              "real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_whisper_runtime_for_60min_seconds": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "status": "success",
+          }
+          Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"WHISPER_RUNTIME_SECONDS={whisper_runtime}\n")
+              env_file.write(f"SOURCE_AUDIO_DURATION_SECONDS={audio_duration or 0}\n")
+          print(json.dumps(report, indent=2))
+          print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
+          PY
+
+      - name: Restore and persist resumable pipeline stages
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: out/PIPELINE/.stage-cache
+          key: autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-attempt-${{ github.run_attempt }}
+          restore-keys: |
+            autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-
+
+      - name: Run full pipeline
+        env:
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          AI_ROUTER_MAX_RETRIES: "0"
+          AUTOCLIP_ENABLE_VISION: "true"
+          AUTOCLIP_ENABLE_POST_RENDER_VISION: "true"
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          sys.path.insert(0, os.getcwd())
+          sys.path.insert(0, str(Path("scripts/pipeline").resolve()))
+
+          from full_pipeline import run_pipeline
+
+          # Build router only if at least one provider key is present
+          present = []
+          key_map = {
+              "groq": "GROQ_API_KEY",
+              "gemini": "GEMINI_API_KEY",
+              "openrouter": "OPENROUTER_API_KEY",
+              "zai": "ZAI_API_KEY",
+          }
+          for name, env_var in key_map.items():
+              if os.environ.get(env_var, "").strip():
+                  present.append(name)
+
+          router = None
+          if present:
+              from router.adapters import build_router
+              router = build_router(order=present)
+              print(f"Router built with providers: {present}")
+          else:
+              print("No provider keys present — AI editorial discovery will fail closed")
+
+          video_path = Path(os.environ["VIDEO_PATH"])
+          transcript_path = Path("out/PIPELINE/transcript.srt")
+          output_dir = Path("out/PIPELINE")
+          job_id = os.environ.get("JOB_ID", "PIPELINE-001")
+          blueprint_raw = os.environ.get("AUTOCLIP_PRODUCER_BLUEPRINT_JSON", "").strip()
+          if len(blueprint_raw) > 16000:
+              raise SystemExit("AI Producer blueprint exceeds the 16000-character safety limit.")
+          try:
+              producer_blueprint = json.loads(blueprint_raw) if blueprint_raw else None
+          except json.JSONDecodeError as exc:
+              raise SystemExit("AI Producer blueprint is not valid JSON.") from exc
+          campaign_brief_path = output_dir / "campaign_brief.txt"
+          campaign_brief_text = (
+              campaign_brief_path.read_text(encoding="utf-8")
+              if campaign_brief_path.is_file() else None
+          )
+          if os.environ.get("AUTOCLIP_CAMPAIGN_BRIEF_FILE", "").strip() and not campaign_brief_text:
+              raise SystemExit("Campaign brief was selected but extracted text is missing.")
+
+          report = run_pipeline(
+              video_path=video_path,
+              transcript_srt_path=transcript_path,
+              output_dir=output_dir,
+              router=router,
+              job_id=job_id,
+              producer_blueprint=producer_blueprint,
+              campaign_brief_text=campaign_brief_text,
+              checkpoint_dir=output_dir / ".stage-cache",
+              checkpoint_restore_dir=output_dir / ".stage-cache",
+          )
+          provenance_path = output_dir / "source_provenance.json"
+          if provenance_path.is_file():
+              report["source_provenance"] = json.loads(provenance_path.read_text(encoding="utf-8"))
+          whisper_report_path = output_dir / "whisper_report.json"
+          whisper_report = (
+              json.loads(whisper_report_path.read_text(encoding="utf-8"))
+              if whisper_report_path.is_file() else {}
+          )
+          audio_duration = whisper_report.get("audio_duration_seconds")
+          total_processing_seconds = sum([
+              float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_OCR_SETUP_SECONDS", "0") or 0),
+              float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
+              float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              float(whisper_report.get("inference_runtime_seconds") or 0),
+              float(report.get("duration_seconds") or 0),
+          ])
+          real_time_factor = (
+              total_processing_seconds / float(audio_duration)
+              if audio_duration and float(audio_duration) > 0 else None
+          )
+          performance_report = {
+              "source_audio_duration_seconds": audio_duration,
+              "remote_source_preflight_seconds": float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "source_download_seconds": float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_download_seconds": float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_ocr_setup_seconds": float(os.environ.get("CAMPAIGN_BRIEF_OCR_SETUP_SECONDS", "0") or 0),
+              "local_source_preflight_seconds": float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "campaign_brief_extraction_seconds": float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
+              "audio_extraction_seconds": float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              "whisper_load_and_inference_seconds": whisper_report.get("inference_runtime_seconds"),
+              "pipeline_engine_seconds": report.get("duration_seconds"),
+              "measured_processing_seconds": round(total_processing_seconds, 3),
+              "measured_real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_processing_seconds_for_60min_source": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "under_10min_for_60min_estimate": (
+                  real_time_factor * 3600 < 600 if real_time_factor is not None else None
+              ),
+              "measurement_scope": "source/brief preflight and download + optional OCR setup/extraction + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
+              "benchmark_status": (
+                  "measured_on_60min_source" if audio_duration and float(audio_duration) >= 3600
+                  else "scaled_estimate_only"
+              ),
+          }
+          performance_path = output_dir / "performance_report.json"
+          performance_path.write_text(
+              json.dumps(performance_report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          report["performance"] = performance_report
+          report["files"]["performance_report"] = str(performance_path)
+          (output_dir / "pipeline_report.json").write_text(
+              json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          print("Pipeline status:", report["status"])
+          print("Performance report:", json.dumps(performance_report, ensure_ascii=False))
+          print("Counts:", report["counts"])
+          print("AI verified:", report.get("ai_verified"))
+          print("Fallback reason:", report.get("fallback_reason"))
+          print("Adaptive quality control:", report.get("quality_control_status"))
+          print("Quality counts:", {
+              "passed": report["counts"].get("quality_passed", 0),
+              "review": report["counts"].get("quality_review", 0),
+              "rejected": report["counts"].get("quality_rejected", 0),
+          })
+
+          successful_states = {"completed"}
+          if report.get("status") not in successful_states:
+              raise SystemExit(
+                  f"No production-ready clip set: pipeline status={report.get('status')!r}; "
+                  "inspect pipeline_report.json and quality_control.json. Refusing Drive upload."
+              )
+          passed = int(report.get("counts", {}).get("quality_passed", 0))
+          rendered = list((output_dir / "clips").rglob("*.mp4")) if (output_dir / "clips").is_dir() else []
+          if passed < 1 or not rendered:
+              raise SystemExit(
+                  f"Pipeline reported completion without a QC-passed MP4 (passed={passed}, mp4_files={len(rendered)}); "
+                  "refusing to label this run successful or upload it."
+              )
+          print(f"PRODUCTION_READY_MP4_COUNT={len(rendered)}")
+          print(f"QC_PASSED_COUNT={passed}")
+          PY
+
+      - name: Save cloud artifacts before optional Drive upload
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: autoclip-full-pipeline-result
+          path: out/PIPELINE/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload PIPELINE output to Google Drive
+        if: inputs.confirm_drive_upload == true
+        env:
+          JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$JOB_ID" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$ ]]; then
+            echo "Invalid job ID; refusing to upload."
+            exit 1
+          fi
+          # Publish only a fully AI-verified, complete clip set. Partial or empty
+          # pipeline reports remain available in the Actions artifact for diagnosis.
+          python scripts/pipeline/upload_eligibility.py out/PIPELINE/pipeline_report.json
+          DEST="gdrive:OUTPUT/$JOB_ID/PIPELINE"
+          OUTPUT_DIRS="$(rclone lsf "gdrive:OUTPUT" --dirs-only)"
+          if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then
+            echo "Output job directory already exists; refusing to overwrite it."
+            exit 1
+          fi
+          UPLOAD_BYTES="$(du -sb out/PIPELINE | cut -f1)"
+          FREE_BYTES="$(rclone about gdrive: --json | python -c 'import json,sys; d=json.load(sys.stdin); print(int(d["free"]))')"
+          REQUIRED_BYTES=$((UPLOAD_BYTES + 268435456))
+          if (( FREE_BYTES < REQUIRED_BYTES )); then
+            echo "Insufficient Drive space; refusing upload (free=$FREE_BYTES required=$REQUIRED_BYTES)."
+            exit 1
+          fi
+          rclone copy out/PIPELINE "$DEST" --stats 10s
+          echo "Uploaded files:"
+          rclone lsf "$DEST" --recursive
+
+\\r'* || "$CAMPAIGN_BRIEF_FILE" == *"\\"* ]]; then
               echo "Campaign brief must be an exact root-level filename."
               exit 1
             fi
