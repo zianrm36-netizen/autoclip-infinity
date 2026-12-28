@@ -24,7 +24,7 @@ except ImportError:
     from scripts.termux.secure_transfer import SecureTransferError, decrypt_transfer_artifact, ensure_transfer_keypair
 
 REPO = "zianrm36-netizen/autoclip-infinity"
-DRIVE_REF = "cloud-agent-integration-staging"
+DRIVE_REF = "work/production-readiness-roadmap"
 SUPPORTED_VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp", ".ts", ".mts", ".m2ts"})
 SUPPORTED_BRIEF_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".webp"})
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
@@ -672,13 +672,13 @@ def render_readiness_audit() -> str:
         # Audit the actual staging branch, not the repository default branch.
         encoded = _gh([
             "api",
-            f"repos/{REPO}/contents/.github/workflows/cloud-full-pipeline.yml?ref=cloud-agent-integration-staging",
+            f"repos/{REPO}/contents/.github/workflows/cloud-full-pipeline.yml?ref={DRIVE_REF}",
             "--jq", ".content",
         ], timeout=20).stdout.strip()
         workflow = base64.b64decode(encoded).decode("utf-8")
         required = {
             "manual workflow trigger": "workflow_dispatch:",
-            "staging-only guard": "github.ref == 'refs/heads/cloud-agent-integration-staging'",
+            "staging/test-branch guard": "github.ref == 'refs/heads/cloud-agent-integration-staging' || github.ref == 'refs/heads/work/production-readiness-roadmap'",
             "processing approval gate": "inputs.confirm_processing == true",
             "separate upload approval": "confirm_drive_upload:",
             "upload approval condition": "if: inputs.confirm_drive_upload == true",
