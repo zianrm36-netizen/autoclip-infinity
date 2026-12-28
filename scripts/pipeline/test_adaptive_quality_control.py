@@ -91,6 +91,43 @@ class SequenceRouter:
 
 
 class AdaptiveQualityControlTests(unittest.TestCase):
+    def test_all_clips_are_reviewed_in_bounded_batches_above_five(self):
+        with tempfile.TemporaryDirectory() as td:
+            clips = [
+                clip_fixture(Path(td) / f"clip-{index}.mp4")
+                for index in range(6)
+            ]
+            router = SequenceRouter([
+                json.dumps({"results": [
+                    {"index": index, "score": 9, "decision": "pass",
+                     "campaign_alignment": True, "story_coherence": True,
+                     "text_evidence_alignment": True, "visual_alignment": True,
+                     "issues": [], "recommendations": []}
+                    for index in range(5)
+                ]}),
+                json.dumps({"results": [
+                    {"index": 0, "score": 9, "decision": "pass",
+                     "campaign_alignment": True, "story_coherence": True,
+                     "text_evidence_alignment": True, "visual_alignment": True,
+                     "issues": [], "recommendations": []}
+                ]}),
+            ])
+            result = assess_rendered_clips(
+                clips, [candidate_fixture()], {}, router,
+                enable_visual_review=True,
+                vision_analyzer=lambda path, max_frames: {
+                    "status": "success", "provider": "gemini",
+                    "frames_analyzed": max_frames, "scenes": [{"description": "visual"}],
+                },
+                runner=fake_runner_factory(),
+            )
+        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["clips_reviewed"], 6)
+        self.assertEqual(result["clips_passed"], 6)
+        self.assertEqual([item["index"] for item in result["clips"]], list(range(6)))
+        self.assertEqual(len(router.calls), 2)
+        self.assertEqual(result["diagnostics"]["batch_count"], 2)
+
     def test_product_review_qc_distinguishes_spoken_specs_from_live_stress_tests(self):
         prompt = _build_review_prompt(
             [{
