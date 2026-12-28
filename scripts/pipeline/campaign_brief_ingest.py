@@ -37,11 +37,6 @@ def _limit_text(text: str) -> str:
 
 
 def _extract_pdf(path: Path) -> tuple[str, str, int | None]:
-    text_result = _run(["pdftotext", "-layout", "-enc", "UTF-8", str(path), "-"], timeout=45)
-    text = text_result.stdout.strip()
-    if len(text) >= 80:
-        return text, "pdftotext", None
-
     info = _run(["pdfinfo", str(path)], timeout=20).stdout
     pages = None
     for line in info.splitlines():
@@ -53,6 +48,12 @@ def _extract_pdf(path: Path) -> tuple[str, str, int | None]:
             break
     if pages is not None and pages > MAX_PDF_PAGES:
         raise ValueError(f"campaign PDF exceeds {MAX_PDF_PAGES} pages")
+
+    text_result = _run(["pdftotext", "-layout", "-enc", "UTF-8", str(path), "-"], timeout=45)
+    text = text_result.stdout.strip()
+    if len(text) >= 80:
+        return text, "pdftotext", pages
+
     page_limit = min(pages or MAX_PDF_PAGES, MAX_PDF_PAGES)
     with tempfile.TemporaryDirectory(prefix="autoclip-brief-ocr-") as temp_dir:
         prefix = Path(temp_dir) / "page"
@@ -64,7 +65,7 @@ def _extract_pdf(path: Path) -> tuple[str, str, int | None]:
         for image_path in sorted(Path(temp_dir).glob("page-*.png")):
             pages_text.append(_run([
                 "tesseract", str(image_path), "stdout", "-l", "ind+eng", "--psm", "6",
-            ], timeout=45).stdout)
+            ], timeout=15).stdout)
     return "\n".join(pages_text), "pdf_ocr", page_limit
 
 
