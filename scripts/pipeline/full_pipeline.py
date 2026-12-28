@@ -746,6 +746,12 @@ def run_pipeline(
     report["quality_control"] = quality_result
     report["quality_control_status"] = quality_result["status"]
     report["quality_control_reason"] = quality_result.get("reason")
+    if effective_campaign_rules.get("visual_requirements"):
+        report["campaign_compliance_status"] = (
+            "passed_after_post_render_qc"
+            if quality_result["status"] == "passed"
+            else "blocked_by_post_render_qc"
+        )
     report["counts"]["quality_passed"] = quality_result.get("clips_passed", 0)
     report["counts"]["quality_review"] = quality_result.get("clips_review", 0)
     report["counts"]["quality_rejected"] = quality_result.get("clips_rejected", 0)
