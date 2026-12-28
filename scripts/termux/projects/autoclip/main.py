@@ -40,6 +40,8 @@ def save_producer_blueprint(blueprint: object, path: Path = BLUEPRINT_PATH) -> b
         if path.is_symlink():
             return False
         temporary = path.with_suffix(path.suffix + ".tmp")
+        if temporary.is_symlink():
+            return False
         temporary.write_text(encoded + "\n", encoding="utf-8")
         os.chmod(temporary, 0o600)
         temporary.replace(path)
