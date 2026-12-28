@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import time
@@ -503,7 +504,10 @@ def run_pipeline(
             campaign_strategy = campaign_result.get("strategy")
             if (
                 not isinstance(campaign_strategy, dict)
-                or campaign_strategy.get("confidence", 0) < 6
+                or (
+                    campaign_strategy.get("confidence", 0) < 6
+                    and not isinstance(campaign_strategy.get("producer_blueprint"), dict)
+                )
             ):
                 campaign_strategy = None
             return direct_candidates(
