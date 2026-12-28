@@ -2,6 +2,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -196,9 +197,16 @@ jobs:
         self.assertIn("confirm_drive_upload:", workflow)
         self.assertIn("if: inputs.confirm_drive_upload == true", workflow)
 
-    def test_panel_keeps_render_disabled_and_actions_navigation_read_only(self):
+    def test_panel_render_control_is_connected_and_requires_two_separate_consents(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
-        self.assertIn("Render belum diaktifkan", panel)
+        self.assertIn("def dispatch_full_pipeline(", panel)
+        self.assertIn("def show_render_dialog(", panel)
+        self.assertIn("lambda: dispatch_full_pipeline(", panel)
+        self.assertIn("confirm_processing=true", panel)
+        self.assertIn("confirm_drive_upload=", panel)
+        self.assertIn("upload_approved = False", panel)
+        self.assertIn("if \"HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.\" not in audit:", panel)
+        self.assertNotIn("Render belum diaktifkan", panel)
         self.assertIn("def open_actions()", panel)
         self.assertIn("def start_drive_inventory()", panel)
         self.assertNotIn("status.settext(refresh_drive_inventory()", panel)
@@ -206,6 +214,90 @@ jobs:
         self.assertIn("threading.Thread(target=worker, daemon=True).start()", panel)
         self.assertIn("lambda: refresh_drive_inventory()[:12000]", panel)
         self.assertIn("Memeriksa Drive (read-only)...", panel)
+
+    def test_dispatch_uses_exact_fresh_input_and_keeps_drive_upload_off_by_default(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        now = datetime.now(timezone.utc)
+        inventory = {
+            "schema_version": 1, "drive_root": "AUTOCLIP_INFINITY",
+            "connection_status": "connected", "checked_at": now.isoformat(),
+            "folders": {"INPUT": {"files": [
+                {"path": "source.mp4", "name": "source.mp4"},
+                {"path": "nested/ignored.mp4", "name": "ignored.mp4"},
+            ]}},
+        }
+        calls = []
+        def fake_gh(args, timeout=30):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "workflow dispatch created", "")
+        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "render_readiness_audit",
+            return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
+        ), patch.object(panel, "_gh", side_effect=fake_gh):
+            self.assertEqual(panel.available_input_files(), (["source.mp4"], None))
+            result = panel.dispatch_full_pipeline("source.mp4")
+        self.assertIn("tanpa upload Drive", result)
+        self.assertEqual(len(calls), 1)
+        args = calls[0]
+        self.assertEqual(args[:5], ["workflow", "run", "cloud-full-pipeline.yml", "--repo", panel.REPO])
+        self.assertIn("--ref", args)
+        self.assertIn("confirm_processing=true", args)
+        self.assertIn("confirm_drive_upload=false", args)
+        self.assertIn("video_file=source.mp4", args)
+
+    def test_dispatch_upload_requires_explicit_separate_true_value(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        inventory = {
+            "schema_version": 1, "drive_root": "AUTOCLIP_INFINITY",
+            "connection_status": "connected",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
+        }
+        calls = []
+        def fake_gh(args, timeout=30):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "created", "")
+        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "render_readiness_audit",
+            return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS.",
+        ), patch.object(panel, "_gh", side_effect=fake_gh):
+            panel.dispatch_full_pipeline("source.mp4", confirm_drive_upload=True)
+        self.assertIn("confirm_drive_upload=true", calls[0])
+
+    def test_dispatch_blocks_stale_unknown_or_unsafe_source_without_workflow(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        now = datetime.now(timezone.utc)
+        inventory = {
+            "schema_version": 1, "drive_root": "AUTOCLIP_INFINITY",
+            "connection_status": "connected",
+            "checked_at": (now - timedelta(days=2)).isoformat(),
+            "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
+        }
+        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "_gh"
+        ) as gh:
+            self.assertIn("kedaluwarsa", panel.dispatch_full_pipeline("source.mp4").lower())
+            inventory["checked_at"] = now.isoformat()
+            self.assertIn("tidak cocok", panel.dispatch_full_pipeline("other.mp4").lower())
+            self.assertIn("nama file persis", panel.dispatch_full_pipeline("../source.mp4").lower())
+            gh.assert_not_called()
+
+    def test_dispatch_blocks_when_static_workflow_audit_does_not_pass(self):
+        from scripts.termux.projects.autoclip import main as panel
+        inventory = {
+            "schema_version": 1, "drive_root": "AUTOCLIP_INFINITY",
+            "connection_status": "connected",
+            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
+        }
+        with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
+            panel, "render_readiness_audit", return_value="HASIL: BELUM SIAP UNTUK AKTIVASI"
+        ), patch.object(panel, "_gh") as gh:
+            self.assertIn("diblokir", panel.dispatch_full_pipeline("source.mp4").lower())
+            gh.assert_not_called()
     def test_ai_chat_reads_only_the_newly_dispatched_workflow_run(self):
         from scripts.termux.projects.autoclip import main as panel
         import json
