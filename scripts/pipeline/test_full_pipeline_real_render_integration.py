@@ -134,44 +134,42 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                 "ai_provider_used": "integration-test", "fallback_reason": None,
                 "execution_authorized": False, "drive_write_authorized": False,
             }
+            producer_blueprint = {
+                "schema_version": 1,
+                "campaign_type": "restoration_transformation",
+                "target_audience": "Penonton otomotif",
+                "objective": "Menunjukkan perubahan yang terlihat",
+                "creative_concept": "Before and after berbasis bukti",
+                "campaign_rules": {
+                    "must_include": ["hasil restorasi"],
+                    "must_avoid": ["paling murah"],
+                    "required_cta": "",
+                    "required_hashtags": ["#restorasi", "#honda"],
+                    "platform": "tiktok",
+                    "max_clip_duration_seconds": 40,
+                },
+                "clips": [{
+                    "clip_id": "CLIP_01",
+                    "category": "HOOK",
+                    "start_seconds": 1.0,
+                    "end_seconds": 3.0,
+                    "hook": "Kali ini kita bandingkan hasil restorasi ini",
+                    "story_beat": "Tampilkan perubahan kondisi motor",
+                    "on_screen_text": "HASIL RESTORASI",
+                    "text_placement": "upper_third",
+                    "visual_direction": "Fokus pada perubahan yang terlihat",
+                    "subtitle_style": "bold",
+                    "cta": "",
+                    "evidence": "Kali ini kita bandingkan hasil restorasi ini.",
+                }],
+            }
             with patch.object(FP, "discover_candidates", return_value=discovery), patch.object(
                 FP, "verify_candidates", side_effect=verify
             ), patch.object(FP, "assess_rendered_clips", side_effect=quality_review):
                 report = FP.run_pipeline(
-                    video,
-                    transcript,
-                    output,
-                    router=object(),
+                    video, transcript, output, router=object(),
                     job_id="REAL-RENDER-INTEGRATION",
-                    producer_blueprint={
-                        "schema_version": 1,
-                        "campaign_type": "restoration_transformation",
-                        "target_audience": "Penonton otomotif",
-                        "objective": "Menunjukkan perubahan yang terlihat",
-                        "creative_concept": "Before and after berbasis bukti",
-                        "campaign_rules": {
-                            "must_include": ["hasil restorasi"],
-                            "must_avoid": ["paling murah"],
-                            "required_cta": "",
-                            "required_hashtags": ["#restorasi", "#honda"],
-                            "platform": "tiktok",
-                            "max_clip_duration_seconds": 40,
-                        },
-                        "clips": [{
-                            "clip_id": "CLIP_01",
-                            "category": "HOOK",
-                            "start_seconds": 1.0,
-                            "end_seconds": 3.0,
-                            "hook": "Kali ini kita bandingkan hasil restorasi ini",
-                            "story_beat": "Tampilkan perubahan kondisi motor",
-                            "on_screen_text": "HASIL RESTORASI",
-                            "text_placement": "upper_third",
-                            "visual_direction": "Fokus pada perubahan yang terlihat",
-                            "subtitle_style": "bold",
-                            "cta": "",
-                            "evidence": "Kali ini kita bandingkan hasil restorasi ini.",
-                        }],
-                    },
+                    producer_blueprint=producer_blueprint,
                 )
 
             self.assertEqual(report["status"], "completed", report["errors"])
@@ -199,6 +197,24 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             self.assertEqual(persisted["job_id"], "REAL-RENDER-INTEGRATION")
             self.assertEqual(persisted["campaign_compliance"]["status"], "passed")
             self.assertIn("#restorasi", caption_path.read_text(encoding="utf-8"))
+
+            # A mandatory campaign phrase absent from source and overlays must block rendering.
+            rejected_blueprint = json.loads(json.dumps(producer_blueprint))
+            rejected_blueprint["campaign_rules"]["must_include"] = ["Klaim yang tidak ada di sumber"]
+            blocked_output = root / "blocked-output"
+            with patch.object(FP, "discover_candidates", return_value=discovery), patch.object(
+                FP, "verify_candidates", side_effect=verify
+            ), patch.object(FP, "render_all") as blocked_render, patch.object(
+                FP, "assess_rendered_clips", side_effect=quality_review
+            ):
+                blocked = FP.run_pipeline(
+                    video, transcript, blocked_output, router=object(),
+                    job_id="CAMPAIGN-COMPLIANCE-BLOCK",
+                    producer_blueprint=rejected_blueprint,
+                )
+            self.assertEqual(blocked["status"], "campaign_compliance_blocked")
+            self.assertEqual(blocked["campaign_compliance_status"], "rejected")
+            blocked_render.assert_not_called()
 
             # Final release contract: a completed, AI-verified, QC-passed synthetic
             # render is eligible; the same report must fail closed if QC is downgraded.
