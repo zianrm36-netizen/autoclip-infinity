@@ -18,6 +18,25 @@ class CampaignBriefIngestTests(unittest.TestCase):
         self.assertEqual(result["method"], "plain_text")
         self.assertIn("Honda ADV 150", result["text"])
 
+    def test_real_tesseract_ocr_extracts_campaign_text_from_generated_image(self):
+        import shutil
+        if not shutil.which("ffmpeg") or not shutil.which("tesseract"):
+            self.skipTest("FFmpeg and Tesseract are required for real OCR integration")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "brief.png"
+            font = Path("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+            if not font.is_file():
+                self.skipTest("DejaVu Sans test font is unavailable")
+            subprocess.run([
+                "ffmpeg", "-hide_banner", "-loglevel", "error",
+                "-f", "lavfi", "-i", "color=c=white:s=1400x500",
+                "-vf", f"drawtext=fontfile={font}:text='MUST INCLUDE HONDA ADV 150':fontcolor=black:fontsize=72:x=(w-text_w)/2:y=(h-text_h)/2",
+                "-frames:v", "1", str(path),
+            ], check=True, capture_output=True, text=True)
+            result = ingest.extract_campaign_brief(path)
+        self.assertEqual(result["method"], "image_ocr")
+        self.assertIn("HONDA ADV 150", result["text"].upper())
+
     def test_extracts_image_with_free_ocr_tool(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "brief.png"
