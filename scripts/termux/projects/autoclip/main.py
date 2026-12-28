@@ -482,11 +482,6 @@ def dispatch_full_pipeline(
             "RENDER dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi, "
             "karena nama sumber dan hasil produksi dapat terekspos. Jadikan repo privat."
         )
-    if use_latest_blueprint and repository_is_private() is not True:
-        return (
-            "Blueprint AI Producer tidak dikirim melalui workflow pada repo publik atau saat "
-            "privasi repo tidak dapat diverifikasi. Jadikan repo privat sebelum mengirim blueprint."
-        )
     if not isinstance(video_file, str) or not video_file.strip():
         return "Nama video wajib dipilih secara eksplisit."
     selected = video_file.strip()
