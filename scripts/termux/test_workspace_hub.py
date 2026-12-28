@@ -148,6 +148,9 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
       producer_blueprint_json:
         type: string
         default: ""
+      campaign_brief_file:
+        type: string
+        default: ""
       confirm_processing:
         default: false
       confirm_drive_upload:
@@ -182,6 +185,8 @@ jobs:
         self.assertIn("processing approval gate", rendered)
         self.assertIn("separate upload approval", rendered)
         self.assertIn("AI Producer blueprint input compatibility", rendered)
+        self.assertIn("campaign brief input compatibility", rendered)
+        self.assertIn("campaign brief extraction compatibility", rendered)
         self.assertIn("BELUM SIAP UNTUK AKTIVASI", rendered)
         self.assertIn("workflow tidak dijalankan", rendered.lower())
         self.assertEqual(len(calls), 2)
