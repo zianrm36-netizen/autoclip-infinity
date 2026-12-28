@@ -498,13 +498,19 @@ jobs:
           PY
 
       - name: Save cloud artifacts before optional Drive upload
-        if: always()
+        if: always() && github.event.repository.visibility == 'private'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: autoclip-full-pipeline-result
           path: out/PIPELINE/
           if-no-files-found: warn
           retention-days: 7
+
+      - name: Skip GitHub artifacts for public repositories
+        if: always() && github.event.repository.visibility != 'private'
+        run: |
+          echo "GitHub artifact publication skipped: this repository is public and output may contain private video or campaign data."
+          echo "Use only a separately approved private delivery destination for production outputs."
 
       - name: Upload PIPELINE output to Google Drive
         if: inputs.confirm_drive_upload == true
