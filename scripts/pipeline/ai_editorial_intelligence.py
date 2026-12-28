@@ -3,7 +3,7 @@ from __future__ import annotations
 import json, math, re
 from typing import Any
 
-MAX_CANDIDATES=5
+MAX_CANDIDATES=20
 MAX_PROMPT_CHARS=24000
 MAX_SEGMENTS=128
 STAGES=("hook","attention","reveal","payoff")
