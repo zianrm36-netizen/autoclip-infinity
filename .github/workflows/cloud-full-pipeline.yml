@@ -174,9 +174,12 @@ jobs:
           fi
           mkdir -p input out/PIPELINE
           DOWNLOAD_START=$SECONDS
-          rclone copyto \
+          if ! rclone copyto \
             "gdrive:INPUT/$VIDEO_FILE" \
-            "input/$VIDEO_FILE"
+            "input/$VIDEO_FILE" > "$RUNNER_TEMP/source-download.log" 2>&1; then
+            echo "Source download failed; private diagnostics were suppressed."
+            exit 1
+          fi
           DOWNLOAD_SECONDS=$((SECONDS - DOWNLOAD_START))
           echo "Download duration: $DOWNLOAD_SECONDS seconds"
           echo "SOURCE_DOWNLOAD_SECONDS=$DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
@@ -201,7 +204,10 @@ jobs:
           set -euo pipefail
           mkdir -p input/briefs out/PIPELINE
           BRIEF_DOWNLOAD_START=$SECONDS
-          rclone copyto "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE" "input/briefs/$CAMPAIGN_BRIEF_FILE"
+          if ! rclone copyto "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE" "input/briefs/$CAMPAIGN_BRIEF_FILE" > "$RUNNER_TEMP/brief-download.log" 2>&1; then
+            echo "Campaign brief download failed; private diagnostics were suppressed."
+            exit 1
+          fi
           CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$((SECONDS - BRIEF_DOWNLOAD_START))
           echo "CAMPAIGN_BRIEF_DOWNLOAD_SECONDS=$CAMPAIGN_BRIEF_DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
           echo "CAMPAIGN_BRIEF_PATH=input/briefs/$CAMPAIGN_BRIEF_FILE" >> "$GITHUB_ENV"
@@ -232,10 +238,14 @@ jobs:
         run: |
           set -euo pipefail
           BRIEF_EXTRACT_START=$SECONDS
-          python scripts/pipeline/campaign_brief_ingest.py \
+          if ! python scripts/pipeline/campaign_brief_ingest.py \
             --input "$CAMPAIGN_BRIEF_PATH" \
             --output out/PIPELINE/campaign_brief.txt \
-            --report out/PIPELINE/campaign_brief_extraction.json
+            --report out/PIPELINE/campaign_brief_extraction.json \
+            > "$RUNNER_TEMP/campaign-brief-ingest.log" 2>&1; then
+            echo "Campaign brief extraction failed; private diagnostics were suppressed."
+            exit 1
+          fi
           CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$((SECONDS - BRIEF_EXTRACT_START))
           echo "CAMPAIGN_BRIEF_EXTRACTION_SECONDS=$CAMPAIGN_BRIEF_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
           echo "CAMPAIGN_BRIEF_TEXT_PATH=out/PIPELINE/campaign_brief.txt" >> "$GITHUB_ENV"
@@ -244,9 +254,12 @@ jobs:
         run: |
           set -euo pipefail
           EXTRACT_START=$SECONDS
-          ffmpeg -y -i "$VIDEO_PATH" \
+          if ! ffmpeg -hide_banner -loglevel error -y -i "$VIDEO_PATH" \
             -vn -ac 1 -ar 16000 \
-            -c:a pcm_s16le input/audio.wav
+            -c:a pcm_s16le input/audio.wav > "$RUNNER_TEMP/audio-extraction.log" 2>&1; then
+            echo "Audio extraction failed; private diagnostics were suppressed."
+            exit 1
+          fi
           AUDIO_EXTRACTION_SECONDS=$((SECONDS - EXTRACT_START))
           echo "Audio extraction duration: $AUDIO_EXTRACTION_SECONDS seconds"
           echo "AUDIO_EXTRACTION_SECONDS=$AUDIO_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
@@ -554,6 +567,8 @@ jobs:
             echo "Insufficient Drive space; refusing upload (free=$FREE_BYTES required=$REQUIRED_BYTES)."
             exit 1
           fi
-          rclone copy out/PIPELINE "$DEST" --stats 10s
-          echo "Uploaded files:"
-          rclone lsf "$DEST" --recursive
+          if ! rclone copy out/PIPELINE "$DEST" --stats 10s > "$RUNNER_TEMP/drive-upload.log" 2>&1; then
+            echo "Drive OUTPUT upload failed; private diagnostics were suppressed."
+            exit 1
+          fi
+          echo "Drive OUTPUT upload completed; remote file listing suppressed."
