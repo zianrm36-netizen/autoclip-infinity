@@ -34,7 +34,7 @@ class CampaignBriefIngestTests(unittest.TestCase):
             path = Path(temp) / "brief.pdf"
             path.write_bytes(b"synthetic-pdf")
             responses = [
-                subprocess.CompletedProcess(["pdfinfo"], 0, "Pages: 2\\n", ""),
+                subprocess.CompletedProcess(["pdfinfo"], 0, "Pages: 2\n", ""),
                 subprocess.CompletedProcess(["pdftotext"], 0, "Campaign brief " + "X" * 100, ""),
             ]
             with patch.object(ingest, "_run", side_effect=responses):
