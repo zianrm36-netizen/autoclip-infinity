@@ -19,9 +19,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 try:
-    from secure_transfer import SecureTransferError, decrypt_transfer_artifact, ensure_transfer_keypair
+    from secure_transfer import SecureTransferError, decrypt_transfer_artifact, ensure_transfer_keypair, extract_pipeline_archive
 except ImportError:
-    from scripts.termux.secure_transfer import SecureTransferError, decrypt_transfer_artifact, ensure_transfer_keypair
+    from scripts.termux.secure_transfer import SecureTransferError, decrypt_transfer_artifact, ensure_transfer_keypair, extract_pipeline_archive
 
 REPO = "zianrm36-netizen/autoclip-infinity"
 DRIVE_REF = "work/production-readiness-roadmap"
@@ -30,6 +30,8 @@ SUPPORTED_BRIEF_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".png", ".jpg", "
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
 CHAT_HISTORY_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "ai-producer-chat.json"
 BLUEPRINT_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "last-editing-blueprint.json"
+RENDER_STATE_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "last-render-request.json"
+OUTPUTS_DIR = Path.home() / ".local" / "share" / "autoclip-infinity" / "outputs"
 
 
 def save_producer_blueprint(blueprint: object, path: Path = BLUEPRINT_PATH) -> bool:
@@ -473,6 +475,123 @@ def available_campaign_brief_files(inventory: object = None, now: datetime | Non
     return sorted(set(names), key=str.casefold), None
 
 
+def save_render_request_state(job_id: str, requested_at: datetime) -> bool:
+    """Persist the last render request so encrypted results can be retrieved after app restart."""
+    try:
+        RENDER_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "schema_version": 1,
+            "job_id": job_id,
+            "requested_at": requested_at.astimezone(timezone.utc).isoformat(),
+            "downloaded": False,
+        }
+        temporary = RENDER_STATE_PATH.with_suffix(".json.tmp")
+        if temporary.is_symlink() or RENDER_STATE_PATH.is_symlink():
+            return False
+        temporary.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        temporary.replace(RENDER_STATE_PATH)
+        return True
+    except OSError:
+        return False
+
+
+def load_render_request_state() -> dict | None:
+    try:
+        if RENDER_STATE_PATH.is_symlink() or not RENDER_STATE_PATH.is_file() or RENDER_STATE_PATH.stat().st_size > 4096:
+            return None
+        payload = json.loads(RENDER_STATE_PATH.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (
+        not isinstance(payload, dict) or payload.get("schema_version") != 1
+        or not isinstance(payload.get("job_id"), str)
+        or not payload["job_id"]
+        or not isinstance(payload.get("requested_at"), str)
+    ):
+        return None
+    return payload
+
+
+def download_latest_pipeline_result() -> str:
+    """Download and decrypt only the latest render requested by this device."""
+    state = load_render_request_state()
+    if state is None:
+        return "Belum ada permintaan render tersimpan di perangkat ini."
+    if state.get("downloaded") is True:
+        return f"Hasil render sudah tersimpan di {state.get('output_path', OUTPUTS_DIR)}."
+    job_id = state["job_id"]
+    if len(job_id) > 100 or not all(char.isalnum() or char in "._-" for char in job_id):
+        return "Identitas render lokal tidak valid; hasil tidak akan diunduh."
+    try:
+        requested_at = datetime.fromisoformat(state["requested_at"].replace("Z", "+00:00"))
+        if requested_at.tzinfo is None:
+            requested_at = requested_at.replace(tzinfo=timezone.utc)
+        runs_result = _gh([
+            "run", "list", "--repo", REPO, "--workflow", "cloud-full-pipeline.yml",
+            "--branch", DRIVE_REF, "--limit", "20",
+            "--json", "databaseId,status,conclusion,createdAt,headBranch,url",
+        ], timeout=25)
+        runs = json.loads(runs_result.stdout or "[]")
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired, json.JSONDecodeError, ValueError):
+        return "Belum bisa membaca status render dari GitHub Actions. Coba lagi."
+    run = None
+    for candidate in runs if isinstance(runs, list) else []:
+        if not isinstance(candidate, dict) or candidate.get("headBranch") != DRIVE_REF:
+            continue
+        created = candidate.get("createdAt")
+        if not isinstance(created, str):
+            continue
+        try:
+            created_at = datetime.fromisoformat(created.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if created_at >= requested_at:
+            run = candidate
+            break
+    if run is None:
+        return "Workflow render sedang didaftarkan GitHub. Tekan HASIL lagi sebentar."
+    if run.get("status") != "completed":
+        return f"Render masih berjalan (run {run.get('databaseId')}). Tekan HASIL lagi setelah selesai."
+    if run.get("conclusion") != "success":
+        return f"Render belum menghasilkan status sukses. Periksa diagnostik di {run.get('url') or ACTIONS_URL}."
+    try:
+        with tempfile.TemporaryDirectory(prefix="autoclip-result-") as temp_dir:
+            _gh([
+                "run", "download", str(run["databaseId"]), "--repo", REPO,
+                "--name", "autoclip-full-pipeline-result-encrypted", "--dir", temp_dir,
+            ], timeout=180)
+            encrypted_path = Path(temp_dir) / "autoclip-result.tar.gz.gpg"
+            archive_path = Path(temp_dir) / "autoclip-result.tar.gz"
+            decrypt_transfer_artifact(
+                encrypted_path, archive_path, max_bytes=2 * 1024 * 1024 * 1024
+            )
+            shared_outputs = Path.home() / "storage" / "shared" / "Movies" / "AUTOCLIP_INFINITY"
+            try:
+                shared_outputs.mkdir(parents=True, exist_ok=True)
+                destination_root = shared_outputs if os.access(shared_outputs, os.W_OK) else OUTPUTS_DIR
+            except OSError:
+                destination_root = OUTPUTS_DIR
+            destination = destination_root / job_id
+            if destination.exists():
+                return f"Folder hasil sudah ada dan tidak akan ditimpa: {destination}"
+            extracted = extract_pipeline_archive(
+                archive_path, destination, max_uncompressed_bytes=4 * 1024 * 1024 * 1024
+            )
+    except (KeyError, OSError, SecureTransferError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return "Artifact render tidak dapat diunduh atau dibuka dengan kunci perangkat ini."
+    mp4_files = [path for path in extracted if path.suffix.lower() == ".mp4"]
+    if not mp4_files:
+        return f"Artifact berhasil dibuka, tetapi tidak ada MP4 yang ditemukan. Diagnostik lokal: {destination}"
+    state["downloaded"] = True
+    state["output_path"] = str(destination)
+    save_render_request_state(job_id, requested_at)
+    return (
+        f"Berhasil mengambil {len(mp4_files)} video MP4. Hasil tersimpan di:\n{destination}\n"
+        "File hanya didekripsi pada perangkat ini; tidak dipublikasikan sebagai artifact terbuka."
+    )
+
+
 def dispatch_full_pipeline(
     video_file: str,
     confirm_drive_upload: bool = False,
@@ -523,6 +642,7 @@ def dispatch_full_pipeline(
     except SecureTransferError as exc:
         return str(exc)
     job_id = "AUTOCLIP-" + uuid.uuid4().hex[:16].upper()
+    requested_at = datetime.now(timezone.utc).replace(microsecond=0)
     try:
         args = [
             "workflow", "run", "cloud-full-pipeline.yml", "--repo", REPO,
@@ -543,6 +663,8 @@ def dispatch_full_pipeline(
                 return "Blueprint AI Producer melebihi batas aman 16000 karakter."
             args.extend(["-f", f"producer_blueprint_json={blueprint_json}"])
         result = _gh(args, timeout=30)
+        if not save_render_request_state(job_id, requested_at):
+            return "Workflow terkirim, tetapi status lokal gagal disimpan. Ambil hasil melalui GitHub Actions setelah selesai."
     except FileNotFoundError:
         return "GitHub CLI (gh) tidak ditemukan di Termux."
     except subprocess.CalledProcessError as exc:
@@ -860,7 +982,7 @@ def format_ai_chat(history: list[dict[str, str]]) -> str:
             "AI PRODUCER\n"
             "Halo! Gue siap bantu merancang produksi AUTOCLIP.\n\n"
             "Ceritakan tujuan video, campaign, atau gaya editing yang lu inginkan.\n\n"
-            "Catatan: tahap ini mendukung percakapan teks. Analisis video dan kontrol editing akan ditambahkan pada fase berikutnya."
+            "Catatan: AI Producer merancang blueprint; RENDER menjalankan mesin produksi dan QC."
         )
     lines = ["AUTOCLIP AI PRODUCER", ""]
     for item in history[-18:]:
@@ -972,7 +1094,7 @@ def run_cli_menu() -> None:
     print("1. PROJECT — buka repository AUTOCLIP")
     print("2. DRIVE ↻ — refresh dan tampilkan INPUT + OUTPUT")
     print("3. STATUS — ringkasan login, Actions, dan Drive")
-    print("4. ACTIONS — buka riwayat workflow")
+    print("4. HASIL — ambil dan dekripsi hasil render terakhir")
     print("5. AUDIT RENDER — pemeriksaan keamanan read-only")
     print("6. RENDER — pilih sumber dan setujui processing")
     choice = input("\nPilih: ").strip()
@@ -983,7 +1105,7 @@ def run_cli_menu() -> None:
     elif choice == "3":
         print(system_status())
     elif choice == "4":
-        print(open_actions())
+        print(download_latest_pipeline_result())
     elif choice == "5":
         print(render_readiness_audit())
     elif choice == "6":
@@ -1083,7 +1205,7 @@ def run_gui() -> None:
         nav_layouts = []
         for labels in (
             ("PROJECT", "DRIVE ↻", "STATUS"),
-            ("ACTIONS", "AUDIT RENDER", "RENDER"),
+            ("HASIL", "AUDIT RENDER", "RENDER"),
         ):
             row = tg.LinearLayout(activity, root, False)
             row.setlinearlayoutparams(0)
@@ -1180,8 +1302,8 @@ def run_gui() -> None:
                     run_with_loading("Memeriksa kontrak keamanan render...", lambda: format_render_audit_summary(render_readiness_audit()))
                 elif selected == "STATUS":
                     run_with_loading("Memeriksa GitHub, Actions, dan Drive...", lambda: system_status()[:5000])
-                elif selected == "ACTIONS":
-                    run_with_loading("Membuka GitHub Actions...", open_actions)
+                elif selected == "HASIL":
+                    run_with_loading("Mengambil hasil render terenkripsi...", download_latest_pipeline_result)
                 elif selected == "DRIVE ↻":
                     run_with_loading("Memeriksa Drive (read-only)...", lambda: refresh_drive_inventory()[:12000])
             elif event.type == tg.Event.destroy and event.value.get("finishing"):
