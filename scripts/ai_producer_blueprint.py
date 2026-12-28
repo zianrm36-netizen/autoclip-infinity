@@ -75,9 +75,9 @@ def validate_blueprint(raw: Any) -> dict[str, Any]:
         raise BlueprintValidationError("campaign_rules.platform tidak didukung")
     max_duration = raw_rules.get("max_clip_duration_seconds")
     if max_duration is not None and (
-        isinstance(max_duration, bool) or not isinstance(max_duration, int) or not 10 <= max_duration <= 90
+        isinstance(max_duration, bool) or not isinstance(max_duration, int) or not 25 <= max_duration <= 60
     ):
-        raise BlueprintValidationError("max_clip_duration_seconds harus integer 10-90")
+        raise BlueprintValidationError("max_clip_duration_seconds harus integer 25-60")
     result = {
         "schema_version": SCHEMA_VERSION,
         "campaign_type": _text(raw.get("campaign_type"), "campaign_type"),
