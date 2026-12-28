@@ -1,6 +1,7 @@
-Owner-authorized staging full-pipeline dispatch request.
-Request nonce: 2026-12-29-termux-input-confirmed-01
+Owner-authorized staging full-pipeline QC diagnostic rerun.
+Request nonce: 2026-12-29-qc-diagnostics-02
 Exact source: tikmate.app_7713142697971797268.mp4.
 Language: id.
-Processing approved; Drive OUTPUT upload disabled.
+Processing approved for QC diagnosis and repair verification.
+Drive OUTPUT upload disabled.
 Encrypted result delivery to the synced Termux public key required.
