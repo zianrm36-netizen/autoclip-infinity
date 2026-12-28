@@ -164,6 +164,8 @@ jobs:
           if [[ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]]; then exit 1; fi
           if ! rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$VIDEO_FILE" >/dev/null; then exit 1; fi
           if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then exit 1; fi
+      - name: Extract campaign brief
+        run: python scripts/pipeline/campaign_brief_ingest.py
       - name: Upload
         if: inputs.confirm_drive_upload == true
 """
