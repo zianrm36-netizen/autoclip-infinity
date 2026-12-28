@@ -57,6 +57,7 @@ def validate_campaign_rules(raw_rules: Any) -> dict[str, Any]:
         raise BlueprintValidationError("campaign_rules harus berupa object")
     must_include = _text_list(raw_rules.get("must_include"), "campaign_rules.must_include")
     must_avoid = _text_list(raw_rules.get("must_avoid"), "campaign_rules.must_avoid")
+    visual_requirements = _text_list(raw_rules.get("visual_requirements"), "campaign_rules.visual_requirements")
     required_hashtags = _text_list(raw_rules.get("required_hashtags"), "campaign_rules.required_hashtags")
     if any(
         not tag.startswith("#") or not 2 <= len(tag) <= 42
@@ -80,6 +81,7 @@ def validate_campaign_rules(raw_rules: Any) -> dict[str, Any]:
     return {
         "must_include": must_include,
         "must_avoid": must_avoid,
+        "visual_requirements": visual_requirements,
         "required_cta": required_cta,
         "required_hashtags": required_hashtags,
         "platform": platform,
@@ -170,13 +172,14 @@ def format_blueprint(blueprint: dict[str, Any]) -> str:
         f"Konsep: {blueprint['creative_concept']}",
     ]
     rules = blueprint.get("campaign_rules", {})
-    if any((rules.get("must_include"), rules.get("must_avoid"), rules.get("required_cta"),
-            rules.get("required_hashtags"), rules.get("max_clip_duration_seconds"))):
+    if any((rules.get("must_include"), rules.get("must_avoid"), rules.get("visual_requirements"),
+            rules.get("required_cta"), rules.get("required_hashtags"), rules.get("max_clip_duration_seconds"))):
         lines.extend([
             "",
             "ATURAN CAMPAIGN (WAJIB)",
             f"Wajib: {', '.join(rules.get('must_include', [])) or '—'}",
             f"Dilarang: {', '.join(rules.get('must_avoid', [])) or '—'}",
+            f"Visual: {', '.join(rules.get('visual_requirements', [])) or '—'}",
             f"CTA wajib: {rules.get('required_cta') or '—'}",
             f"Hashtag: {' '.join(rules.get('required_hashtags', [])) or '—'}",
             f"Platform: {rules.get('platform') or '—'}",
