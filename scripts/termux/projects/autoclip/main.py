@@ -559,6 +559,7 @@ def render_readiness_audit() -> str:
             "filename-only path guard": '$(basename "$VIDEO_FILE") != "$VIDEO_FILE"',
             "exact INPUT source lookup": 'rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$VIDEO_FILE"',
             "output overwrite protection": 'grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS"',
+            "AI Producer blueprint input compatibility": "producer_blueprint_json:",
         }
         missing = [label for label, token in required.items() if token not in workflow]
         for label in required:
