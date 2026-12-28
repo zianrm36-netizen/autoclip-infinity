@@ -181,6 +181,7 @@ jobs:
         self.assertIn("manual workflow trigger", rendered)
         self.assertIn("processing approval gate", rendered)
         self.assertIn("separate upload approval", rendered)
+        self.assertIn("AI Producer blueprint input compatibility", rendered)
         self.assertIn("BELUM SIAP UNTUK AKTIVASI", rendered)
         self.assertIn("workflow tidak dijalankan", rendered.lower())
         self.assertEqual(len(calls), 2)
