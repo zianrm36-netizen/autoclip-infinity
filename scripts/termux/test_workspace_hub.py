@@ -119,7 +119,7 @@ class WorkspaceHubRegistryTests(unittest.TestCase):
 
 ✓ Login GitHub aktif.
 ✓ Workflow: manual workflow trigger.
-✗ Workflow: staging-only guard belum terverifikasi.
+✗ Workflow: staging/test-branch guard belum terverifikasi.
 ✗ Inventaris Drive belum dimuat di sesi panel ini.
 
 Tidak ada video yang diunduh atau diproses. Workflow tidak dijalankan.
