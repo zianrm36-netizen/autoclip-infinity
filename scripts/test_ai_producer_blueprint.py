@@ -48,6 +48,18 @@ class EditingBlueprintTests(unittest.TestCase):
         self.assertIsNone(result["clips"][0]["start_seconds"])
         self.assertIn("timestamp perlu ditentukan", format_blueprint(result))
 
+    def test_maximum_blueprint_text_stays_within_termux_and_workflow_input_budget(self):
+        import json
+        data = valid_blueprint()
+        for field in ("campaign_type", "target_audience", "objective", "creative_concept"):
+            data[field] = "X" * 250
+        clip = data["clips"][0]
+        for field in ("hook", "story_beat", "on_screen_text", "visual_direction", "subtitle_style", "cta", "evidence"):
+            clip[field] = "X" * 250
+        data["clips"] = [dict(clip, clip_id=f"CLIP_{index:02d}") for index in range(1, 6)]
+        result = validate_blueprint(data)
+        self.assertLessEqual(len(json.dumps(result, ensure_ascii=False, separators=(",", ":"))), 16000)
+
     def test_allows_empty_evidence_for_creative_only_blueprints(self):
         data = valid_blueprint()
         data["clips"][0]["evidence"] = ""
