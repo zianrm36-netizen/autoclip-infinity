@@ -1,0 +1,45 @@
+name: AUTOCLIP staging dispatch relay (validation only)
+
+on:
+  push:
+    branches:
+      - cloud-agent-integration-staging
+    paths:
+      - ".autoclip/dispatch/validation-trigger.txt"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: autoclip-staging-dispatch-relay
+  cancel-in-progress: false
+
+jobs:
+  dispatch-validation:
+    if: github.ref == 'refs/heads/cloud-agent-integration-staging' && github.actor == 'zianrm36-netizen'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dispatch Cloud Runner validation without queue access
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api --method POST \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${GITHUB_REPOSITORY}/actions/workflows/cloud-agent-runner.yml/dispatches" \
+            --input - <<'JSON'
+          {
+            "ref": "cloud-agent-integration-staging",
+            "inputs": {
+              "run_queue": "false",
+              "confirm_processing": "false",
+              "confirm_drive_upload": "false",
+              "task_id": "",
+              "checkpoint_run_id": ""
+            }
+          }
+          JSON
+          echo "Dispatched validation-only Cloud Runner run; queue processing and Drive writes are disabled."
