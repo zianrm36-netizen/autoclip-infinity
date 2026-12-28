@@ -57,6 +57,14 @@ class EditingBlueprintTests(unittest.TestCase):
         for field in ("hook", "story_beat", "on_screen_text", "visual_direction", "subtitle_style", "cta", "evidence"):
             clip[field] = "X" * 250
         data["clips"] = [dict(clip, clip_id=f"CLIP_{index:02d}") for index in range(1, 6)]
+        data["campaign_rules"] = {
+            "must_include": ["I" * 120 for _ in range(10)],
+            "must_avoid": ["A" * 120 for _ in range(10)],
+            "required_cta": "C" * 120,
+            "required_hashtags": ["#" + "h" * 40 + str(index) for index in range(10)],
+            "platform": "tiktok",
+            "max_clip_duration_seconds": 60,
+        }
         result = validate_blueprint(data)
         self.assertLessEqual(len(json.dumps(result, ensure_ascii=False, separators=(",", ":"))), 16000)
 
