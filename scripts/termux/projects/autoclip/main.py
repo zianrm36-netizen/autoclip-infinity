@@ -579,6 +579,8 @@ def render_readiness_audit() -> str:
             "exact INPUT source lookup": 'rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$VIDEO_FILE"',
             "output overwrite protection": 'grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS"',
             "AI Producer blueprint input compatibility": "producer_blueprint_json:",
+            "campaign brief input compatibility": "campaign_brief_file:",
+            "campaign brief extraction compatibility": "campaign_brief_ingest.py",
         }
         missing = [label for label, token in required.items() if token not in workflow]
         for label in required:
