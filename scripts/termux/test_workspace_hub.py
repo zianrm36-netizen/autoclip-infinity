@@ -205,6 +205,8 @@ jobs:
         self.assertIn("inputs.confirm_processing == true", workflow)
         self.assertIn("confirm_drive_upload:", workflow)
         self.assertIn("if: inputs.confirm_drive_upload == true", workflow)
+        self.assertIn("producer_blueprint_json:", workflow)
+        self.assertIn("producer_blueprint=producer_blueprint", workflow)
 
     def test_panel_render_control_is_connected_and_requires_two_separate_consents(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
