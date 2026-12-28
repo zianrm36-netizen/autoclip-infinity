@@ -137,7 +137,9 @@ jobs:
           rclone copyto \
             "gdrive:INPUT/$VIDEO_FILE" \
             "input/$VIDEO_FILE"
-          echo "Download duration: $((SECONDS - DOWNLOAD_START)) seconds"
+          DOWNLOAD_SECONDS=$((SECONDS - DOWNLOAD_START))
+          echo "Download duration: $DOWNLOAD_SECONDS seconds"
+          echo "SOURCE_DOWNLOAD_SECONDS=$DOWNLOAD_SECONDS" >> "$GITHUB_ENV"
           echo "VIDEO_PATH=input/$VIDEO_FILE" >> "$GITHUB_ENV"
 
       - name: Validate downloaded source and record provenance
@@ -155,7 +157,9 @@ jobs:
           ffmpeg -y -i "$VIDEO_PATH" \
             -vn -ac 1 -ar 16000 \
             -c:a pcm_s16le input/audio.wav
-          echo "Audio extraction duration: $((SECONDS - EXTRACT_START)) seconds"
+          AUDIO_EXTRACTION_SECONDS=$((SECONDS - EXTRACT_START))
+          echo "Audio extraction duration: $AUDIO_EXTRACTION_SECONDS seconds"
+          echo "AUDIO_EXTRACTION_SECONDS=$AUDIO_EXTRACTION_SECONDS" >> "$GITHUB_ENV"
 
       - name: Restore Whisper Large v3 Turbo model cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
@@ -232,6 +236,9 @@ jobs:
               "status": "success",
           }
           Path("out/PIPELINE/whisper_report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
+              env_file.write(f"WHISPER_RUNTIME_SECONDS={whisper_runtime}\\n")
+              env_file.write(f"SOURCE_AUDIO_DURATION_SECONDS={audio_duration or 0}\\n")
           print(json.dumps(report, indent=2))
           print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
           PY
@@ -312,10 +319,53 @@ jobs:
           provenance_path = output_dir / "source_provenance.json"
           if provenance_path.is_file():
               report["source_provenance"] = json.loads(provenance_path.read_text(encoding="utf-8"))
-              (output_dir / "pipeline_report.json").write_text(
-                  json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
-              )
+          whisper_report_path = output_dir / "whisper_report.json"
+          whisper_report = (
+              json.loads(whisper_report_path.read_text(encoding="utf-8"))
+              if whisper_report_path.is_file() else {}
+          )
+          audio_duration = whisper_report.get("audio_duration_seconds")
+          total_processing_seconds = sum([
+              float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              float(whisper_report.get("inference_runtime_seconds") or 0),
+              float(report.get("duration_seconds") or 0),
+          ])
+          real_time_factor = (
+              total_processing_seconds / float(audio_duration)
+              if audio_duration and float(audio_duration) > 0 else None
+          )
+          performance_report = {
+              "source_audio_duration_seconds": audio_duration,
+              "source_download_seconds": float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              "audio_extraction_seconds": float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
+              "whisper_load_and_inference_seconds": whisper_report.get("inference_runtime_seconds"),
+              "pipeline_engine_seconds": report.get("duration_seconds"),
+              "measured_processing_seconds": round(total_processing_seconds, 3),
+              "measured_real_time_factor": round(real_time_factor, 4) if real_time_factor is not None else None,
+              "estimated_processing_seconds_for_60min_source": (
+                  round(real_time_factor * 3600, 1) if real_time_factor is not None else None
+              ),
+              "under_10min_for_60min_estimate": (
+                  real_time_factor * 3600 < 600 if real_time_factor is not None else None
+              ),
+              "measurement_scope": "download + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
+              "benchmark_status": (
+                  "measured_on_60min_source" if audio_duration and float(audio_duration) >= 3600
+                  else "scaled_estimate_only"
+              ),
+          }
+          performance_path = output_dir / "performance_report.json"
+          performance_path.write_text(
+              json.dumps(performance_report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
+          report["performance"] = performance_report
+          report["files"]["performance_report"] = str(performance_path)
+          (output_dir / "pipeline_report.json").write_text(
+              json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
+          )
           print("Pipeline status:", report["status"])
+          print("Performance report:", json.dumps(performance_report, ensure_ascii=False))
           print("Counts:", report["counts"])
           print("AI verified:", report.get("ai_verified"))
           print("Fallback reason:", report.get("fallback_reason"))
