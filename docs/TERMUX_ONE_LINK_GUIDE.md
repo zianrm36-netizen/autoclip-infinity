@@ -9,10 +9,10 @@ Workspace Hub adalah satu pintu masuk untuk semua project di HP. Setelah instala
 3. Jalankan satu blok berikut di Termux:
 
 ```bash
-pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/130898a4aac713851f1406a8fa15ee7abb1be7dc/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
+pkg update -y && pkg install curl -y && curl -fsSLo "$HOME/workspace-install.sh" "https://raw.githubusercontent.com/zianrm36-netizen/autoclip-infinity/b6477ca25f30c6e90ed7fe2a21cc783cfa908160/scripts/termux/install.sh" && bash "$HOME/workspace-install.sh"
 ```
 
-Installer memasang GitHub CLI, Git, OpenSSH, Python, GnuPG, kebutuhan GUI, dan perintah `workspace`. Login browser hanya diminta jika sesi GitHub belum valid. Installer tidak menjalankan pemrosesan video, upload Drive, deployment, atau job cloud.
+Installer memasang GitHub CLI, Git, OpenSSH, Python, GnuPG, kebutuhan GUI, dan perintah `workspace`. Installer membuat keypair GPG di perangkat dan menyimpan hanya public key sebagai repository variable `AUTOCLIP_CLIENT_PUBLIC_KEY_B64`; private key tetap lokal di Termux. Login browser hanya diminta jika sesi GitHub belum valid. Installer tidak menjalankan pemrosesan video, upload Drive, deployment, atau job cloud.
 
 Untuk memperbarui instalasi yang sudah ada, jalankan blok yang sama. Tidak perlu copy-paste kode project secara manual.
 
@@ -49,7 +49,7 @@ Detail teknis: [Secure Public Repo Workflows](SECURE_PUBLIC_REPO_WORKFLOWS.md).
 ### Kontrol project
 
 - **PROJECT** — membuka repository.
-- **DRIVE ↻** — meminta inventaris Drive INPUT/OUTPUT secara read-only; hasilnya dienkripsi untuk perangkat.
+- **DRIVE ↻** — meminta inventaris Drive INPUT saja secara read-only; OUTPUT tidak diinventarisasi. Hasil inventaris dienkripsi untuk perangkat.
 - **STATUS** — ringkasan autentikasi, workflow terbaru, dan inventaris Drive.
 - **HASIL** — mengunduh artifact render terakhir, mendekripsinya di perangkat, lalu menyimpan MP4 dan laporan.
 - **AUDIT RENDER** — memeriksa kontrak workflow dan consent sebelum dispatch.
@@ -68,10 +68,10 @@ Aturan teks seperti frasa wajib, larangan klaim, CTA, hashtag, platform, dan dur
 ## Batasan dan status deployment
 
 - Termux hanya menjadi remote control; video diproses di GitHub Actions, bukan di HP.
-- Google Drive tetap menggunakan root `AUTOCLIP_INFINITY/INPUT` dan `OUTPUT`.
+- Google Drive tetap memakai root `AUTOCLIP_INFINITY`; akses inventaris dibatasi ke `INPUT` read-only. Upload ke `OUTPUT` hanya dapat terjadi bila persetujuan terpisah diberikan pada workflow yang mendukungnya.
 - Tidak menggunakan Cloudflare Worker/D1 atau dashboard web.
-- Build installer saat ini menargetkan branch validasi `work/production-readiness-roadmap`. Setelah perubahan di-merge ke branch staging/default yang diperlukan, target branch dapat dipindahkan.
-- Workflow `workflow_dispatch` harus tersedia pada default branch GitHub agar bisa dipicu. Jika GitHub menolak input baru karena definisi workflow default belum diperbarui, PR perlu disetujui dan di-merge ke branch yang sesuai terlebih dahulu.
+- Installer dan panel Termux saat ini menargetkan branch `cloud-agent-integration-staging`.
+- Relay pemrosesan staging berjalan hanya dari commit pemicu pada branch staging dan hanya bila actor adalah pemilik repo. Relay memvalidasi public key perangkat sebelum memicu FULL PIPELINE dengan `confirm_processing=true` dan `confirm_drive_upload=false`.
 - Tidak ada production merge/deployment atau Google Drive OUTPUT write otomatis.
 
 Repo: https://github.com/zianrm36-netizen/autoclip-infinity
