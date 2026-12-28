@@ -121,7 +121,7 @@ class AdaptiveQualityControlTests(unittest.TestCase):
                 },
                 runner=fake_runner_factory(),
             )
-        self.assertEqual(result["status"], "passed")
+        self.assertEqual(result["status"], "passed", result)
         self.assertEqual(result["clips_reviewed"], 6)
         self.assertEqual(result["clips_passed"], 6)
         self.assertEqual([item["index"] for item in result["clips"]], list(range(6)))
