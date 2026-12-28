@@ -511,82 +511,91 @@ def assess_rendered_clips(
             if item["status"] != "rejected":
                 item["status"] = "review"
     else:
-        try:
-            campaign_strategy = (campaign_result or {}).get("strategy") or {}
-            campaign_rules = campaign_strategy.get("campaign_rules", {}) if isinstance(campaign_strategy, dict) else {}
-            visual_requirements = (
-                campaign_rules.get("visual_requirements", [])
-                if isinstance(campaign_rules, dict) else []
-            )
-            review_prompt = _build_review_prompt(prompt_items, campaign_strategy)
+        campaign_strategy = (campaign_result or {}).get("strategy") or {}
+        campaign_rules = campaign_strategy.get("campaign_rules", {}) if isinstance(campaign_strategy, dict) else {}
+        visual_requirements = (
+            campaign_rules.get("visual_requirements", [])
+            if isinstance(campaign_rules, dict) else []
+        )
+        review_diagnostics: list[dict[str, Any]] = []
+        # Each rendered clip gets its own request and one-item evidence payload.
+        # This prevents one clip's labels, claims, or reviewer judgment from
+        # influencing the independent decision for another clip.
+        for item, prompt_item in zip(inspected, prompt_items):
+            single_item = dict(prompt_item)
+            single_item["index"] = 0
+            review_prompt = _build_review_prompt([single_item], campaign_strategy)
             review_messages = [{"role": "user", "content": review_prompt}]
-            ai_results = None
+            review: dict[str, Any] | None = None
+            attempts_used = 0
+            last_error: Exception | None = None
             for attempt in range(1, MAX_AI_REVIEW_ATTEMPTS + 1):
-                review_attempts = attempt
-                response = router.route_call(review_messages)
-                if not getattr(response, "ok", False):
-                    raise ValueError("AI Router did not return a successful response")
+                attempts_used = attempt
                 try:
+                    response = router.route_call(review_messages)
+                    if not getattr(response, "ok", False):
+                        raise ValueError("AI Router did not return a successful response")
                     ai_results = _parse_ai_review(
-                        response.content or "", len(inspected), prompt_items, visual_requirements
+                        response.content or "", 1, [single_item], visual_requirements
                     )
+                    review = ai_results[0]
                     break
-                except ValueError as exc:
-                    if attempt >= MAX_AI_REVIEW_ATTEMPTS:
-                        raise
-                    # A schema failure is not a technical pass. Give the same
-                    # provider router one bounded repair attempt; the router
-                    # re-evaluates its live provider plan for the next call.
-                    review_messages = [{
-                        "role": "user",
-                        "content": (
-                            review_prompt
-                            + "\n\nFORMAT REPAIR REQUIRED: The previous response failed strict "
-                            "schema validation ("
-                            + _safe_error_message(exc)
-                            + "). Return one complete JSON object matching the requested "
-                            "schema exactly. Do not add markdown fences or commentary."
-                        ),
-                    }]
-            if ai_results is None:
-                raise ValueError("AI quality review attempts exhausted")
-            for item in inspected:
-                review = ai_results[item["index"]]
-                item["ai_review"] = review
-                if (
-                    review["decision"] == "reject" or review["score"] < 5
-                    or review["visual_requirement_failure"]
-                ):
-                    item["status"] = "rejected"
-                elif (
-                    review["decision"] != "pass"
-                    or review["score"] < MIN_PASS_SCORE
-                    or not all(review["checks"].values())
-                    or not review["visual_requirements_verified"]
-                    or item["technical"]["status"] != "passed"
-                ):
-                    item["status"] = "review"
-                else:
-                    item["status"] = "passed"
-            overall = (
-                "rejected" if any(item["status"] == "rejected" for item in inspected)
-                else "review" if any(item["status"] != "passed" for item in inspected)
-                else "passed"
-            )
-            ai_reason = None
-        except Exception as exc:
-            overall = "review"
-            ai_reason = f"ai_quality_review_unavailable:{type(exc).__name__}"
-            diagnostics = {
-                "stage": "ai_review",
-                "error_type": type(exc).__name__,
-                "error_message": _safe_error_message(exc),
-                "attempts": review_attempts,
-                "max_attempts": MAX_AI_REVIEW_ATTEMPTS,
-            }
-            for item in inspected:
-                if item["status"] != "rejected":
-                    item["status"] = "review"
+                except Exception as exc:
+                    last_error = exc
+                    if attempt < MAX_AI_REVIEW_ATTEMPTS:
+                        review_messages = [{
+                            "role": "user",
+                            "content": (
+                                review_prompt
+                                + "\n\nFORMAT REPAIR REQUIRED: The previous response failed strict "
+                                "schema validation ("
+                                + _safe_error_message(exc)
+                                + "). Re-evaluate only this clip and return one complete JSON "
+                                "object matching the requested schema exactly. Do not add "
+                                "markdown fences or commentary."
+                            ),
+                        }]
+            review_attempts += attempts_used
+            if review is None:
+                item["status"] = "review"
+                review_diagnostics.append({
+                    "index": item["index"],
+                    "filename": item.get("filename"),
+                    "error_type": type(last_error).__name__ if last_error else "UnknownError",
+                    "error_message": _safe_error_message(last_error) if last_error else "AI review unavailable",
+                    "attempts": attempts_used,
+                    "max_attempts": MAX_AI_REVIEW_ATTEMPTS,
+                })
+                continue
+
+            item["ai_review"] = review
+            if (
+                review["decision"] == "reject" or review["score"] < 5
+                or review["visual_requirement_failure"]
+            ):
+                item["status"] = "rejected"
+            elif (
+                review["decision"] != "pass"
+                or review["score"] < MIN_PASS_SCORE
+                or not all(review["checks"].values())
+                or not review["visual_requirements_verified"]
+                or item["technical"]["status"] != "passed"
+            ):
+                item["status"] = "review"
+            else:
+                item["status"] = "passed"
+
+        statuses = [item.get("status") for item in inspected]
+        overall = (
+            "rejected" if any(status == "rejected" for status in statuses)
+            else "review" if any(status != "passed" for status in statuses)
+            else "passed"
+        )
+        ai_reason = "ai_quality_review_unavailable" if review_diagnostics else None
+        diagnostics = (
+            {"stage": "independent_ai_review", "clips": review_diagnostics}
+            if review_diagnostics else None
+        )
 
     return {
         "status": overall,
