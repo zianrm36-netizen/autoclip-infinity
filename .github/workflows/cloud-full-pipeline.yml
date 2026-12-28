@@ -492,6 +492,36 @@ jobs:
               "review": report["counts"].get("quality_review", 0),
               "rejected": report["counts"].get("quality_rejected", 0),
           })
+          # Emit bounded, non-transcript QC evidence so a REVIEW decision can
+          # be diagnosed from Actions logs without exposing the source transcript.
+          qc = report.get("quality_control", {})
+          print("QC_DIAGNOSTICS:", json.dumps({
+              "reason": qc.get("reason"),
+              "diagnostics": qc.get("diagnostics"),
+              "clips": [{
+                  "index": item.get("index"),
+                  "filename": item.get("filename"),
+                  "status": item.get("status"),
+                  "technical": {
+                      "status": (item.get("technical") or {}).get("status"),
+                      "checks": (item.get("technical") or {}).get("checks"),
+                      "reasons": (item.get("technical") or {}).get("reasons"),
+                  },
+                  "vision": {
+                      "status": (item.get("vision") or {}).get("status"),
+                      "provider": (item.get("vision") or {}).get("provider"),
+                      "frames_analyzed": (item.get("vision") or {}).get("frames_analyzed"),
+                  },
+                  "ai_review": {
+                      "score": (item.get("ai_review") or {}).get("score"),
+                      "decision": (item.get("ai_review") or {}).get("decision"),
+                      "checks": (item.get("ai_review") or {}).get("checks"),
+                      "issues": (item.get("ai_review") or {}).get("issues"),
+                      "recommendations": (item.get("ai_review") or {}).get("recommendations"),
+                      "visual_requirement_checks": (item.get("ai_review") or {}).get("visual_requirement_checks"),
+                  } if isinstance(item.get("ai_review"), dict) else None,
+              } for item in qc.get("clips", []) if isinstance(item, dict)],
+          }, ensure_ascii=False, separators=(",", ":"))[:12000])
 
           successful_states = {"completed"}
           if report.get("status") not in successful_states:
