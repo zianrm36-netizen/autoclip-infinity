@@ -58,10 +58,10 @@ class EditingBlueprintTests(unittest.TestCase):
             clip[field] = "X" * 250
         data["clips"] = [dict(clip, clip_id=f"CLIP_{index:02d}") for index in range(1, 6)]
         data["campaign_rules"] = {
-            "must_include": ["I" * 120 for _ in range(10)],
-            "must_avoid": ["A" * 120 for _ in range(10)],
+            "must_include": ["I" + str(index) + "X" * 118 for index in range(10)],
+            "must_avoid": ["A" + str(index) + "Y" * 118 for index in range(10)],
             "required_cta": "C" * 120,
-            "required_hashtags": ["#" + "h" * 40 + str(index) for index in range(10)],
+            "required_hashtags": ["#" + "h" * 39 + str(index) for index in range(10)],
             "platform": "tiktok",
             "max_clip_duration_seconds": 60,
         }
