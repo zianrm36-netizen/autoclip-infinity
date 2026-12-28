@@ -870,11 +870,10 @@ def format_ai_chat(history: list[dict[str, str]]) -> str:
 
 
 def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int = 240) -> str:
-    if repository_is_private() is not True:
-        return (
-            "AI Producer Chat dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi, "
-            "karena percakapan dan blueprint tidak boleh dipublikasikan. Repo harus privat."
-        )
+    try:
+        client_public_key = ensure_transfer_keypair()
+    except SecureTransferError as exc:
+        return str(exc)
     bounded = history[-12:]
     while bounded and len(json.dumps(bounded, ensure_ascii=False)) > 24000:
         bounded = bounded[1:]
@@ -898,6 +897,7 @@ def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int =
         _gh([
             "workflow", "run", "ai-producer-chat.yml", "--repo", REPO,
             "--ref", DRIVE_REF, "-f", f"conversation_json={conversation_json}",
+            "-f", f"client_public_key_b64={base64.b64encode(client_public_key.encode('utf-8')).decode('ascii')}",
         ], timeout=30)
     except FileNotFoundError:
         return "GitHub CLI tidak ditemukan. AI Producer belum bisa menghubungi AI Router."
@@ -934,11 +934,13 @@ def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int =
         try:
             _gh([
                 "run", "download", str(run["databaseId"]), "--repo", REPO,
-                "--name", "ai-producer-chat-result", "--dir", temp_dir,
+                "--name", "ai-producer-chat-result-encrypted", "--dir", temp_dir,
             ], timeout=60)
+            encrypted_path = Path(temp_dir) / "ai-producer-chat-result.json.gpg"
             result_path = Path(temp_dir) / "ai-producer-chat-result.json"
+            decrypt_transfer_artifact(encrypted_path, result_path)
             payload = json.loads(result_path.read_text(encoding="utf-8"))
-        except (KeyError, OSError, json.JSONDecodeError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        except (KeyError, OSError, json.JSONDecodeError, SecureTransferError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
             return "Workflow AI Producer selesai, tetapi jawaban tidak dapat diambil. Coba lagi."
     if not isinstance(payload, dict) or payload.get("status") != "ok":
         return str(payload.get("message") if isinstance(payload, dict) else "Respons AI tidak valid.")
