@@ -4,6 +4,7 @@ import json, math, re
 from typing import Any
 
 MAX_CANDIDATES=20
+MIN_TARGET_CANDIDATES=3
 MAX_PROMPT_CHARS=24000
 MAX_SEGMENTS=128
 STAGES=("hook","attention","reveal","payoff")
@@ -723,6 +724,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
     last_error=None
     result=None
     rejected_history=[]
+    accepted_history=[]
     repair_notes=""
     for attempt in range(3):
         try:
@@ -748,7 +750,29 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                 raise ValueError(f"provider_unavailable:{getattr(response,'reason','unknown')}")
             result=parse_response(response.content,segments,float(source_duration),max_candidates)
             rejected_history.extend(result.get("rejected_candidates", []))
-            if result["candidates"] or attempt == 2:
+            # Keep valid candidates from earlier recovery rounds while asking for
+            # additional distinct clips. A partial first response must not end discovery.
+            for candidate in result.get("candidates", []):
+                overlaps = False
+                for prior in accepted_history:
+                    intersection = max(
+                        0.0,
+                        min(candidate["end_seconds"], prior["end_seconds"])
+                        - max(candidate["start_seconds"], prior["start_seconds"]),
+                    )
+                    shorter = min(candidate["duration_seconds"], prior["duration_seconds"])
+                    if shorter > 0 and intersection / shorter > 0.30:
+                        overlaps = True
+                        break
+                if not overlaps:
+                    accepted_history.append(candidate)
+            accepted_history.sort(
+                key=lambda item: (-item["editorial_score"], item["start_seconds"])
+            )
+            result["candidates"] = accepted_history[:max_candidates]
+            result["candidates_after"] = len(result["candidates"])
+            target_count = min(MIN_TARGET_CANDIDATES, max_candidates)
+            if len(result["candidates"]) >= target_count or attempt == 2:
                 result["repair_attempted"]=attempt > 0
                 result["recovery_attempts"]=attempt + 1
                 if repair_notes:
@@ -816,6 +840,23 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
                         "klip sama dengan hook.start_seconds. Hook boleh berupa pertanyaan/kontras singkat "
                         "yang secara makna utuh; jangan menyalin seluruh kalimat 4-6 detik."
                     )
+            elif result.get("candidates"):
+                accepted_windows = [
+                    {
+                        "start_seconds": item["start_seconds"],
+                        "end_seconds": item["end_seconds"],
+                    }
+                    for item in result["candidates"]
+                ]
+                feedback = (
+                    f"Sudah ada {len(result['candidates'])} kandidat valid, tetapi target kerja adalah "
+                    f"{min(MIN_TARGET_CANDIDATES, max_candidates)} klip bila bukti sumber mencukupi. "
+                    "Pertahankan kandidat valid tersebut dan cari kandidat tambahan dari momen/rentang "
+                    "berbeda yang tidak tumpang tindih; jangan mengulang rentang berikut: "
+                    + json.dumps(accepted_windows, ensure_ascii=False)
+                    + ". Evaluasi bagian awal, tengah, dan akhir. Jangan memaksakan kandidat jika "
+                    "transkrip/visual tidak menyediakan cerita mandiri yang memenuhi semua syarat."
+                )
             else:
                 feedback = (
                     "output sebelumnya mengembalikan candidates kosong tanpa alasan penolakan. "
