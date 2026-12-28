@@ -35,8 +35,8 @@ class CampaignComplianceTests(unittest.TestCase):
             [candidate()], {"visual_requirements": ["Tampilkan before-after"]}
         )
         self.assertEqual(len(items), 1)
-        self.assertEqual(report["status"], "advisory")
-        self.assertEqual(report["visual_requirements_enforcement"], "AI editorial/QC advisory; not deterministic")
+        self.assertEqual(report["status"], "pending_post_render_verification")
+        self.assertIn("post-render AI QC fail-closed", report["visual_requirements_enforcement"])
 
     def test_required_phrase_can_be_grounded_in_transcript_or_overlay(self):
         items, report = assess_campaign_compliance(
