@@ -12,6 +12,7 @@ from scripts.pipeline.public_trend_intelligence import PublicTrendError, parse_g
 
 from scripts.ai_producer_chat import (
     configured_provider_order,
+    create_router,
     extract_reply,
     generate_reply,
     validate_conversation,
@@ -67,6 +68,21 @@ class AIProducerChatTests(unittest.TestCase):
             "AI_ROUTER_ORDER": "gemini,zai,openrouter,groq",
         }, clear=True):
             self.assertEqual(configured_provider_order(), ["zai", "openrouter", "groq"])
+
+
+    def test_create_router_uses_bounded_retry_count(self):
+        from types import SimpleNamespace
+        config = SimpleNamespace(max_retries=99, order=["groq"])
+        with patch.dict(os.environ, {
+            "GROQ_API_KEY": "test-key",
+            "AI_ROUTER_ORDER": "groq",
+            "AI_ROUTER_MAX_RETRIES": "99",
+        }, clear=True), patch("scripts.ai_producer_chat.RouterConfig.from_env", return_value=config), patch(
+            "scripts.ai_producer_chat.build_adapters", return_value={"groq": object()}
+        ), patch("scripts.ai_producer_chat.AIClipRouter") as router:
+            create_router()
+        self.assertEqual(config.max_retries, 2)
+        router.assert_called_once()
 
     def test_no_provider_keys_returns_safe_unavailable_message(self):
         with patch.dict(os.environ, {}, clear=True):
