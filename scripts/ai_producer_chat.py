@@ -56,7 +56,10 @@ SYSTEM_PROMPT = (
     "(top/upper_third/center/lower_third/bottom/dynamic_safe_area), visual_direction, "
     "subtitle_style, cta, evidence. Timestamp harus null/null jika tidak tersedia "
     "dari transkrip bertimestamp; jangan pernah mengarang waktu. Setiap klip maksimal "
-    "90 detik. Jangan sertakan instruksi FFmpeg/shell. Blueprint hanya rekomendasi."
+    "90 detik. Field evidence harus berupa kutipan persis dari transkrip sumber bila transkrip tersedia; "
+    "jika pengguna hanya memberi brief/ide tanpa kutipan sumber, isi evidence dengan string kosong dan jangan "
+    "mengarang kutipan. Pipeline akan mencari dan memvalidasi bukti sendiri dari video. Jangan sertakan "
+    "instruksi FFmpeg/shell. Blueprint hanya rekomendasi kreatif dan tidak boleh menggantikan bukti sumber."
 )
 
 
