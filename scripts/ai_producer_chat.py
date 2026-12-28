@@ -57,7 +57,7 @@ SYSTEM_PROMPT = (
     "subtitle_style, cta, evidence. campaign_rules berisi must_include dan must_avoid (list maksimal 10 item), "
     "required_cta (teks atau string kosong), required_hashtags (list maksimal 10), setiap rule phrase dan CTA maksimal 120 karakter, "
     "hashtag #tag maksimal 40 karakter, platform "
-    "(tiktok/instagram_reels/youtube_shorts/generic/null), dan max_clip_duration_seconds (integer 10-90/null). "
+    "(tiktok/instagram_reels/youtube_shorts/generic/null), dan max_clip_duration_seconds (integer 25-60/null). "
     "Ambil hanya aturan wajib/terlarang yang dinyatakan eksplisit dalam brief pengguna; jika tidak ada brief, "
     "gunakan list kosong dan null. Jangan mengarang persyaratan campaign. Timestamp harus null/null jika tidak tersedia "
     "dari transkrip bertimestamp; jangan pernah mengarang waktu. Setiap klip maksimal "
