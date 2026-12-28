@@ -1,10 +1,19 @@
 # AUTOCLIP INFINITY — CURRENT PROJECT STATE
 
-**Last updated:** 2026-12-27  
+**Last updated:** 2026-12-28  
 **Repository:** `zianrm36-netizen/autoclip-infinity`  
 **Main code baseline after docs PR #201 (before this status refresh):** `85d9948ac1b731fb99471b9618d42a53d6b0f3fa`  
 **Staging code baseline after PR #205 (before this docs-only PR):** `6bcc498dcac9e3a0263624e3aa6ca75749157f85`  
 **Status:** Engineering hardening and CI are green on main and staging. Cloudflare deployment workflows are archived on both branches. Real-source QC and publication verification remain open; production readiness is not claimed.
+
+## Latest readiness work — PR #222 (2026-12-28)
+
+- **PR #222:** [candidate scaling and complete QC coverage](https://github.com/zianrm36-netizen/autoclip-infinity/pull/222) is open as a draft on `work/production-readiness-roadmap`, based on `cloud-agent-integration-staging`. It is not merged.
+- **Latest tested head:** `399617b06a608168a0054272b990111e40ae6f41`.
+- **CI evidence:** AUTOCLIP Pipeline Tests [run #823](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52224914714) completed SUCCESS on that exact head. Pipeline/verifier/renderer, Cloud Runner/QC, intake/idempotency, supervisor failure simulation, source preflight, recovery, OAuth bootstrap, and optional CLI steps all passed. The pipeline suite ran 262 tests.
+- **Renderer integration evidence:** CI generated a synthetic 32-second source, rendered a real 720x1280 MP4 with FFmpeg, decoded the media, and passed the subtitle render integration test. This is synthetic-media validation, not a real-source benchmark.
+- **QC scaling:** the default editorial discovery ceiling is now 20 candidates. Adaptive QC reviews all rendered clips in batches of at most five, preserves global clip indices and per-clip diagnostics, and fails closed unless every clip passes. The target is a ceiling, not a forced output quota.
+- **Important limits:** this PR does not establish live-provider reliability, real-source editorial quality, a 60-minute-under-10-minute speed result, or Google Drive publication. AI Producer Chat still returns advisory conversation/blueprint output; it does not dispatch production rendering. No real video or Drive write was performed for this PR.
 
 ## Current architecture
 
