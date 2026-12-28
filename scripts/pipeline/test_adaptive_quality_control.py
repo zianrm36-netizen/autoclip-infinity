@@ -128,8 +128,13 @@ class AdaptiveQualityControlTests(unittest.TestCase):
         self.assertEqual(result["clips_reviewed"], 6)
         self.assertEqual(result["clips_passed"], 6)
         self.assertEqual([item["index"] for item in result["clips"]], list(range(6)))
-        self.assertEqual(len(router.calls), 2)
+        self.assertEqual(len(router.calls), 7)  # one repair retry, then one request per clip
         self.assertEqual(result["diagnostics"]["batch_count"], 2)
+        for call in router.calls:
+            prompt = call[0]["content"]
+            self.assertEqual(prompt.count('"filename"'), 1)
+        self.assertIn("clip-0.mp4", router.calls[0][0]["content"])
+        self.assertNotIn("clip-1.mp4", router.calls[0][0]["content"])
 
     def test_product_review_qc_distinguishes_spoken_specs_from_live_stress_tests(self):
         prompt = _build_review_prompt(
