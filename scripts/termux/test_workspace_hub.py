@@ -614,6 +614,8 @@ jobs:
         self.assertIn('"rclone", "lsjson"', workflow)
         self.assertIn('for folder in ("INPUT", "OUTPUT")', workflow)
         self.assertIn("actions/upload-artifact@", workflow)
+        self.assertIn("github.event.repository.visibility == 'private'", workflow)
+        self.assertIn("Skip GitHub artifacts for public repositories", workflow)
         self.assertIn("${{ secrets.RCLONE_REFRESH_TOKEN }}", workflow)
         self.assertNotIn("rclone copy ", workflow)
         self.assertNotIn("rclone delete", workflow)
