@@ -485,11 +485,6 @@ def dispatch_full_pipeline(
         or not isinstance(campaign_brief_file, str)
     ):
         return "Persetujuan upload, pilihan blueprint, dan nama brief harus berupa nilai yang valid."
-    if repository_is_private() is not True:
-        return (
-            "RENDER dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi, "
-            "karena nama sumber dan hasil produksi dapat terekspos. Jadikan repo privat."
-        )
     if not isinstance(video_file, str) or not video_file.strip():
         return "Nama video wajib dipilih secara eksplisit."
     selected = video_file.strip()
@@ -523,6 +518,10 @@ def dispatch_full_pipeline(
     audit = render_readiness_audit()
     if "HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS." not in audit:
         return "Dispatch diblokir oleh audit keamanan RENDER. " + format_render_audit_summary(audit)
+    try:
+        client_public_key = ensure_transfer_keypair()
+    except SecureTransferError as exc:
+        return str(exc)
     job_id = "AUTOCLIP-" + uuid.uuid4().hex[:16].upper()
     try:
         args = [
@@ -531,6 +530,7 @@ def dispatch_full_pipeline(
             "-f", f"video_file={selected}", "-f", "language=id",
             "-f", "confirm_processing=true",
             "-f", f"confirm_drive_upload={'true' if confirm_drive_upload else 'false'}",
+            "-f", f"client_public_key={client_public_key}",
         ]
         if selected_brief:
             args.extend(["-f", f"campaign_brief_file={selected_brief}"])
@@ -693,8 +693,10 @@ def render_readiness_audit() -> str:
             "campaign brief exact INPUT lookup": 'rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$CAMPAIGN_BRIEF_FILE"',
             "campaign brief size cap": "15728640",
             "campaign brief extraction compatibility": "campaign_brief_ingest.py",
-            "private-only artifact publication": "github.event.repository.visibility == 'private'",
-            "private repository production gate": "github.event.repository.visibility == 'private'",
+            "device public-key input": "client_public_key:",
+            "encrypted result artifact": "autoclip-full-pipeline-result-encrypted",
+            "public-compatible processing guard": "inputs.client_public_key != ''",
+            "raw artifact publication disabled": "name: autoclip-full-pipeline-result-encrypted",
         }
         missing = [label for label, token in required.items() if token not in workflow]
         for label in required:
