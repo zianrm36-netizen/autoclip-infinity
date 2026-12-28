@@ -449,7 +449,7 @@ jobs:
               "under_10min_for_60min_estimate": (
                   real_time_factor * 3600 < 600 if real_time_factor is not None else None
               ),
-              "measurement_scope": "remote/local source preflight + download + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
+              "measurement_scope": "source/brief preflight and download + optional OCR setup/extraction + audio extraction + Whisper load/inference + pipeline engine; excludes Actions queue and runner setup",
               "benchmark_status": (
                   "measured_on_60min_source" if audio_duration and float(audio_duration) >= 3600
                   else "scaled_estimate_only"
