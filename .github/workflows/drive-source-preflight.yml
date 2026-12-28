@@ -44,7 +44,7 @@ jobs:
           python scripts/configure_rclone_from_secrets.py
           python scripts/verify_drive_root.py
 
-      - name: Inventory INPUT and OUTPUT (read-only)
+      - name: Inventory INPUT only (read-only)
         shell: bash
         run: |
           set -euo pipefail
@@ -55,7 +55,7 @@ jobs:
           from pathlib import PurePosixPath
 
           folders = {}
-          for folder in ("INPUT", "OUTPUT"):
+          for folder in ("INPUT",):
               remote = f"gdrive:{folder}"
               result = subprocess.run(
                   ["rclone", "lsjson", remote, "--recursive", "--files-only"],
@@ -100,10 +100,10 @@ jobs:
           }
           with open("drive-inventory.json", "w", encoding="utf-8") as output:
               json.dump(inventory, output, ensure_ascii=False, indent=2)
-          print("DRIVE_INVENTORY_SUCCESS: INPUT and OUTPUT listed read-only.")
+          print("DRIVE_INVENTORY_SUCCESS: INPUT listed read-only.")
           for name, data in folders.items():
               print(f"{name}_FILE_COUNT: {data['file_count']}")
-          print("No file was downloaded, uploaded, moved, renamed, or deleted.")
+          print("Only AUTOCLIP_INFINITY/INPUT was listed. No file was downloaded, uploaded, moved, renamed, or deleted.")
           PY
 
       - name: Encrypt inventory for the requesting device
