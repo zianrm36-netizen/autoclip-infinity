@@ -38,6 +38,14 @@ class BriefRouter:
         )
 
 
+class UnresolvedBriefRouter(BriefRouter):
+    def route_call(self, messages):
+        response = super().route_call(messages)
+        parsed = json.loads(response.content)
+        parsed["unresolved_items"] = ["Batas durasi tidak terbaca dengan jelas"]
+        return SimpleNamespace(ok=True, content=json.dumps(parsed))
+
+
 @unittest.skipUnless(
     shutil.which("ffmpeg") and shutil.which("ffprobe"),
     "FFmpeg and FFprobe are required for the real-render integration test",
@@ -241,6 +249,19 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             self.assertEqual(blocked["status"], "campaign_compliance_blocked")
             self.assertEqual(blocked["campaign_compliance_status"], "rejected")
             blocked_render.assert_not_called()
+
+            # Ambiguous brief requirements are reported and block rendering.
+            review_output = root / "review-output"
+            with patch.object(FP, "render_all") as review_render:
+                needs_review = FP.run_pipeline(
+                    video, transcript, review_output, router=UnresolvedBriefRouter(),
+                    job_id="CAMPAIGN-BRIEF-REVIEW",
+                    producer_blueprint=producer_blueprint,
+                    campaign_brief_text="Brief with ambiguous duration constraints.",
+                )
+            self.assertEqual(needs_review["status"], "campaign_brief_needs_review")
+            self.assertEqual(needs_review["campaign_brief_status"], "needs_review")
+            review_render.assert_not_called()
 
             # Final release contract: a completed, AI-verified, QC-passed synthetic
             # render is eligible; the same report must fail closed if QC is downgraded.
