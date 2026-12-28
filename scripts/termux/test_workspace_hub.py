@@ -666,6 +666,7 @@ jobs:
                     return subprocess.CompletedProcess(args, 0, json.dumps([{
                         "databaseId": 55, "status": "completed", "conclusion": "success",
                         "headBranch": panel.DRIVE_REF, "createdAt": now.isoformat(),
+                        "displayTitle": "AUTOCLIP RENDER AUTOCLIP-TEST123",
                         "url": "https://github.com/example/run/55",
                     }]), "")
                 if args[:2] == ["run", "download"]:
