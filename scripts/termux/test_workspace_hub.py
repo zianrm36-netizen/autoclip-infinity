@@ -238,6 +238,100 @@ jobs:
         self.assertIn("lambda: refresh_drive_inventory()[:12000]", panel)
         self.assertIn("Memeriksa Drive (read-only)...", panel)
 
+    def test_render_dialog_uses_native_source_selection_and_explicit_optional_checkboxes(self):
+        import sys
+        from types import SimpleNamespace
+        from scripts.termux.projects.autoclip import main as panel
+
+        state = {}
+        class View:
+            def __init__(self, activity, text="", parent=None, *args, **kwargs):
+                self.text = text
+                self.id = text
+                state[text] = self
+            def settext(self, text):
+                self.text = text
+            def settextsize(self, size):
+                pass
+            def setmargin(self, margin):
+                pass
+        class Activity:
+            def __init__(self, connection, dialog=False):
+                self.finished = False
+            def finish(self):
+                self.finished = True
+            def toast(self, message):
+                state["toast"] = message
+        class Connection:
+            def events(self):
+                return iter([
+                    SimpleNamespace(type="click", value={"id": "source.mp4"}),
+                    SimpleNamespace(type="click", value={"id": "PROSES VIDEO"}),
+                ])
+        fake_gui = SimpleNamespace(
+            Activity=Activity,
+            LinearLayout=View,
+            NestedScrollView=View,
+            TextView=View,
+            Button=View,
+            Checkbox=View,
+            Event=SimpleNamespace(click="click", destroy="destroy"),
+        )
+        with patch.object(panel, "available_input_files", return_value=(["source.mp4"], None)), \
+             patch.object(panel, "load_producer_blueprint", return_value=None), \
+             patch.dict(sys.modules, {"termuxgui": fake_gui}):
+            result = panel.show_render_dialog(Connection())
+        self.assertEqual(result, ("source.mp4", False, False))
+
+    def test_render_dialog_returns_upload_and_blueprint_only_when_the_user_checks_them(self):
+        import sys
+        from types import SimpleNamespace
+        from scripts.termux.projects.autoclip import main as panel
+
+        upload_label = "Saya juga menyetujui upload hasil ke Drive OUTPUT (persetujuan terpisah)"
+        blueprint_label = "Gunakan blueprint AI Producer terakhir (bukti sumber akan divalidasi ulang)"
+        state = {}
+        class View:
+            def __init__(self, activity, text="", parent=None, *args, **kwargs):
+                self.text = text
+                self.id = text
+                state[text] = self
+            def settext(self, text):
+                self.text = text
+            def settextsize(self, size):
+                pass
+            def setmargin(self, margin):
+                pass
+        class Activity:
+            def __init__(self, connection, dialog=False):
+                pass
+            def finish(self):
+                pass
+            def toast(self, message):
+                state["toast"] = message
+        class Connection:
+            def events(self):
+                return iter([
+                    SimpleNamespace(type="click", value={"id": "source.mp4"}),
+                    SimpleNamespace(type="click", value={"id": upload_label, "set": True}),
+                    SimpleNamespace(type="click", value={"id": blueprint_label, "set": True}),
+                    SimpleNamespace(type="click", value={"id": "PROSES VIDEO"}),
+                ])
+        fake_gui = SimpleNamespace(
+            Activity=Activity,
+            LinearLayout=View,
+            NestedScrollView=View,
+            TextView=View,
+            Button=View,
+            Checkbox=View,
+            Event=SimpleNamespace(click="click", destroy="destroy"),
+        )
+        with patch.object(panel, "available_input_files", return_value=(["source.mp4"], None)), \
+             patch.object(panel, "load_producer_blueprint", return_value={"schema_version": 1, "clips": [{}]}), \
+             patch.dict(sys.modules, {"termuxgui": fake_gui}):
+            result = panel.show_render_dialog(Connection())
+        self.assertEqual(result, ("source.mp4", True, True))
+
     def test_dispatch_uses_exact_fresh_input_and_keeps_drive_upload_off_by_default(self):
         from scripts.termux.projects.autoclip import main as panel
         import subprocess
