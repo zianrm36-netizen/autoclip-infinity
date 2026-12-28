@@ -269,7 +269,11 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     video, transcript, review_output, router=UnresolvedBriefRouter(),
                     job_id="CAMPAIGN-BRIEF-REVIEW",
                     producer_blueprint=producer_blueprint,
-                    campaign_brief_text=(\n                        "Wajib sebut Kali ini. Hindari klaim paling murah. " \n                        "Tampilkan perubahan yang terlihat. Hashtag #adv150. " \n                        "Platform TikTok. Durasi maksimal 50 detik."\n                    ),
+                    campaign_brief_text=(
+                        "Wajib sebut Kali ini. Hindari klaim paling murah. "
+                        "Tampilkan perubahan yang terlihat. Hashtag #adv150. "
+                        "Platform TikTok. Durasi maksimal 50 detik."
+                    ),
                 )
             self.assertEqual(needs_review["status"], "campaign_brief_needs_review")
             self.assertEqual(needs_review["campaign_brief_status"], "needs_review")
