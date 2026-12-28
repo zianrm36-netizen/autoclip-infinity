@@ -249,7 +249,7 @@ def check_drive_inventory() -> str:
             "run", "list", "--repo", REPO,
             "--workflow", "drive-source-preflight.yml",
             "--branch", DRIVE_REF, "--limit", "5",
-            "--json", "databaseId,status,conclusion,createdAt,headBranch,url",
+            "--json", "databaseId,status,conclusion,createdAt,headBranch,url,displayTitle",
         ], timeout=20)
         runs = json.loads(result.stdout or "[]")
         run = None
@@ -532,7 +532,11 @@ def download_latest_pipeline_result() -> str:
         return "Belum bisa membaca status render dari GitHub Actions. Coba lagi."
     run = None
     for candidate in runs if isinstance(runs, list) else []:
-        if not isinstance(candidate, dict) or candidate.get("headBranch") != DRIVE_REF:
+        if (
+            not isinstance(candidate, dict)
+            or candidate.get("headBranch") != DRIVE_REF
+            or candidate.get("displayTitle") != f"AUTOCLIP RENDER {job_id}"
+        ):
             continue
         created = candidate.get("createdAt")
         if not isinstance(created, str):
