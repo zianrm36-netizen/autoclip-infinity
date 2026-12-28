@@ -112,7 +112,11 @@ def create_router() -> AIClipRouter | None:
         return None
     config = RouterConfig.from_env()
     config.order = order
-    config.max_retries = 0
+    try:
+        requested_retries = int(os.environ.get("AI_ROUTER_MAX_RETRIES", "1"))
+    except (TypeError, ValueError):
+        requested_retries = 1
+    config.max_retries = max(0, min(requested_retries, 2))
     adapters = build_adapters(order)
     return AIClipRouter(adapters, config)
 
