@@ -575,6 +575,16 @@ jobs:
         self.assertIn("github.event.repository.visibility != 'private'", workflow)
         self.assertIn("Publish short-lived response artifact", workflow)
 
+    def test_repository_privacy_check_fails_closed(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import subprocess
+        with patch.object(panel, "_gh", return_value=subprocess.CompletedProcess([], 0, "true\\n", "")):
+            self.assertIs(panel.repository_is_private(), True)
+        with patch.object(panel, "_gh", return_value=subprocess.CompletedProcess([], 0, "false\\n", "")):
+            self.assertIs(panel.repository_is_private(), False)
+        with patch.object(panel, "_gh", side_effect=subprocess.CalledProcessError(1, ["gh"])):
+            self.assertIsNone(panel.repository_is_private())
+
     def test_public_repository_blocks_private_ai_chat_and_blueprint_dispatch(self):
         from scripts.termux.projects.autoclip import main as panel
         import subprocess
