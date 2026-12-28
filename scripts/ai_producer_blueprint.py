@@ -13,7 +13,7 @@ TEXT_PLACEMENTS = {
     "top", "upper_third", "center", "lower_third", "bottom", "dynamic_safe_area"
 }
 MAX_CLIPS = 5
-MAX_TEXT = 500
+MAX_TEXT = 250
 
 
 class BlueprintValidationError(ValueError):
