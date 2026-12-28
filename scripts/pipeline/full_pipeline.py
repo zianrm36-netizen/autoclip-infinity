@@ -57,6 +57,28 @@ def validate_producer_blueprint(
     return blueprint
 
 
+def producer_blueprint_prompt_context(blueprint: dict[str, Any]) -> dict[str, Any]:
+    """Expose only compact creative hints; never pass model-authored timestamps to AI stages."""
+    return {
+        "campaign_type": str(blueprint.get("campaign_type", "general"))[:80],
+        "target_audience": str(blueprint.get("target_audience", ""))[:160],
+        "objective": str(blueprint.get("objective", ""))[:160],
+        "creative_concept": str(blueprint.get("creative_concept", ""))[:200],
+        "clips": [{
+            "clip_id": str(clip.get("clip_id", ""))[:60],
+            "category": clip.get("category"),
+            "hook": str(clip.get("hook", ""))[:180],
+            "story_beat": str(clip.get("story_beat", ""))[:180],
+            "on_screen_text": str(clip.get("on_screen_text", ""))[:180],
+            "text_placement": clip.get("text_placement"),
+            "visual_direction": str(clip.get("visual_direction", ""))[:180],
+            "subtitle_style": str(clip.get("subtitle_style", ""))[:40],
+            "cta": str(clip.get("cta", ""))[:120],
+            "evidence": str(clip.get("evidence", ""))[:180],
+        } for clip in blueprint.get("clips", [])[:5]],
+    }
+
+
 def _source_duration_seconds(video_path: Path, segments: list[dict[str, Any]]) -> float:
     """Prefer the media container duration; use transcript bounds only as a test-safe fallback."""
     try:
@@ -365,7 +387,7 @@ def run_pipeline(
                 "narrative_arc": "Pertahankan urutan Hook, Attention, Reveal, Payoff dari bukti sumber.",
                 "cta_strategy": "Gunakan CTA blueprint hanya jika sesuai bukti dan aturan campaign.",
             }
-        strategy["producer_blueprint"] = validated_blueprint
+        strategy["producer_blueprint"] = producer_blueprint_prompt_context(validated_blueprint)
         campaign_result["strategy"] = strategy
         campaign_result["producer_blueprint_status"] = "validated"
     campaign_path = output_dir / "campaign_strategy.json"
