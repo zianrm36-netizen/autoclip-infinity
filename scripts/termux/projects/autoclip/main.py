@@ -25,7 +25,7 @@ except ImportError:
     from scripts.termux.secure_transfer import SecureTransferError, decrypt_transfer_artifact, ensure_transfer_keypair, extract_pipeline_archive
 
 REPO = "zianrm36-netizen/autoclip-infinity"
-DRIVE_REF = "work/production-readiness-roadmap"
+DRIVE_REF = "cloud-agent-integration-staging"
 SUPPORTED_VIDEO_EXTENSIONS = frozenset({".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp", ".ts", ".mts", ".m2ts"})
 SUPPORTED_BRIEF_EXTENSIONS = frozenset({".txt", ".md", ".pdf", ".png", ".jpg", ".jpeg", ".webp"})
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
@@ -159,7 +159,7 @@ def format_drive_inventory(data: object) -> str:
         f"Diperiksa: {data.get('checked_at', 'waktu tidak tersedia')}",
         f"Root: {data.get('drive_root', 'AUTOCLIP_INFINITY')}",
     ]
-    for folder in ("INPUT", "OUTPUT"):
+    for folder in ("INPUT",):
         record = folders.get(folder)
         if not isinstance(record, dict) or not isinstance(record.get("files"), list):
             lines.extend(["", f"{folder}: data tidak tersedia"])
@@ -184,8 +184,8 @@ DRIVE_INVENTORY: dict | None = None
 
 def format_drive_folder(data: object, folder: str) -> str:
     """Render one cached Drive folder without starting another workflow."""
-    if folder not in {"INPUT", "OUTPUT"}:
-        return "Folder Drive tidak dikenal."
+    if folder != "INPUT":
+        return "Inventaris Drive dibatasi ke INPUT; akses OUTPUT tidak tersedia dalam mode ini."
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         return "Belum ada inventaris Drive. Tekan DRIVE ↻ untuk memuat daftar terbaru."
     folders = data.get("folders")
@@ -211,23 +211,33 @@ def show_input_files() -> str:
 
 
 def show_output_files() -> str:
-    return format_drive_folder(DRIVE_INVENTORY, "OUTPUT")
+    return "Inventaris Drive OUTPUT dinonaktifkan; ruang lingkup read-only hanya INPUT."
 
 
 DRIVE_REQUESTED_AT: datetime | None = None
 
 
+def publish_transfer_public_key(public_key: str) -> None:
+    """Publish only the device public GPG key so the relay can encrypt results."""
+    encoded = base64.b64encode(public_key.encode("utf-8")).decode("ascii")
+    subprocess.run(
+        ["gh", "variable", "set", "AUTOCLIP_CLIENT_PUBLIC_KEY_B64", "--repo", REPO, "--body", encoded],
+        check=True, capture_output=True, text=True, timeout=30,
+    )
+
+
 def start_drive_inventory() -> str:
-    """Dispatch a fresh read-only inventory without blocking the GUI."""
+    """Dispatch a fresh INPUT-only read-only inventory without blocking the GUI."""
     global DRIVE_REQUESTED_AT
     try:
         public_key = ensure_transfer_keypair()
+        publish_transfer_public_key(public_key)
         _gh([
             "workflow", "run", "drive-source-preflight.yml", "--repo", REPO, "--ref", DRIVE_REF,
             "-f", f"client_public_key_b64={base64.b64encode(public_key.encode('utf-8')).decode('ascii')}",
         ], timeout=25)
         DRIVE_REQUESTED_AT = datetime.now(timezone.utc).replace(microsecond=0)
-        return "Permintaan inventaris Drive dikirim. Tunggu sebentar, lalu tekan DRIVE ↻ lagi untuk melihat INPUT dan OUTPUT."
+        return "Permintaan inventaris INPUT dikirim. Kunci publik perangkat tersinkron untuk pengiriman hasil terenkripsi."
     except SecureTransferError as exc:
         return str(exc)
     except FileNotFoundError:
@@ -350,7 +360,7 @@ def format_system_status(github_authenticated: bool, runs: object, drive_invento
         lines.append("Inventaris berhasil dimuat.")
         lines.append(f"Pemeriksaan terakhir: {checked_at}")
         folders = drive_inventory.get("folders", {})
-        for folder in ("INPUT", "OUTPUT"):
+        for folder in ("INPUT",):
             record = folders.get(folder) if isinstance(folders, dict) else None
             files = record.get("files") if isinstance(record, dict) else None
             if isinstance(files, list):
@@ -652,6 +662,7 @@ def dispatch_full_pipeline(
         return "Dispatch diblokir oleh audit keamanan RENDER. " + format_render_audit_summary(audit)
     try:
         client_public_key = ensure_transfer_keypair()
+        publish_transfer_public_key(client_public_key)
     except SecureTransferError as exc:
         return str(exc)
     job_id = "AUTOCLIP-" + uuid.uuid4().hex[:16].upper()
@@ -1105,7 +1116,7 @@ def run_cli_menu() -> None:
     print("\n=== AUTOCLIP INFINITY ===")
     print(installation_info())
     print("1. PROJECT — buka repository AUTOCLIP")
-    print("2. DRIVE ↻ — refresh dan tampilkan INPUT + OUTPUT")
+    print("2. DRIVE ↻ — refresh inventaris INPUT (read-only)")
     print("3. STATUS — ringkasan login, Actions, dan Drive")
     print("4. HASIL — ambil dan dekripsi hasil render terakhir")
     print("5. AUDIT RENDER — pemeriksaan keamanan read-only")
