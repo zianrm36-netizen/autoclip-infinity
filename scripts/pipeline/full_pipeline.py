@@ -43,7 +43,7 @@ def validate_producer_blueprint(
         if isinstance(item, dict) and isinstance(item.get("text"), str)
     )
     normalized_source = " ".join(
-        __import__("re").sub(r"[^\w\s]", " ", transcript.casefold()).split()
+        re.sub(r"[^\w\s]", " ", transcript.casefold()).split()
     )
     for index, clip in enumerate(blueprint["clips"]):
         evidence = " ".join(
