@@ -27,6 +27,11 @@ on:
         required: true
         default: false
         type: boolean
+      producer_blueprint_json:
+        description: "Optional AI Producer blueprint JSON; its evidence must match the selected source transcript"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -45,6 +50,7 @@ jobs:
       AUTOCLIP_VIDEO_FILE: ${{ inputs.video_file }}
       AUTOCLIP_LANGUAGE: ${{ inputs.language }}
       AUTOCLIP_CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
+      AUTOCLIP_PRODUCER_BLUEPRINT_JSON: ${{ inputs.producer_blueprint_json }}
 
     steps:
       - name: Checkout repository
@@ -270,6 +276,13 @@ jobs:
           transcript_path = Path("out/PIPELINE/transcript.srt")
           output_dir = Path("out/PIPELINE")
           job_id = os.environ.get("JOB_ID", "PIPELINE-001")
+          blueprint_raw = os.environ.get("AUTOCLIP_PRODUCER_BLUEPRINT_JSON", "").strip()
+          if len(blueprint_raw) > 16000:
+              raise SystemExit("AI Producer blueprint exceeds the 16000-character safety limit.")
+          try:
+              producer_blueprint = json.loads(blueprint_raw) if blueprint_raw else None
+          except json.JSONDecodeError as exc:
+              raise SystemExit("AI Producer blueprint is not valid JSON.") from exc
 
           report = run_pipeline(
               video_path=video_path,
@@ -277,6 +290,7 @@ jobs:
               output_dir=output_dir,
               router=router,
               job_id=job_id,
+              producer_blueprint=producer_blueprint,
               checkpoint_dir=output_dir / ".stage-cache",
               checkpoint_restore_dir=output_dir / ".stage-cache",
           )
