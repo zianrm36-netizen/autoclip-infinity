@@ -145,6 +145,9 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
         type: string
       video_file:
         type: string
+      producer_blueprint_json:
+        type: string
+        default: ""
       confirm_processing:
         default: false
       confirm_drive_upload:
