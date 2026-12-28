@@ -126,7 +126,7 @@ def run_pipeline(
     output_dir: Path | str,
     router: Any | None = None,
     job_id: str = DEFAULT_JOB_ID,
-    max_clips: int = 5,
+    max_clips: int = 20,
     min_confidence: int = 7,
     checkpoint_dir: Path | str | None = None,
     checkpoint_restore_dir: Path | str | None = None,
