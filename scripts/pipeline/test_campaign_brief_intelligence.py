@@ -74,7 +74,7 @@ class CampaignBriefIntelligenceTests(unittest.TestCase):
 
     def test_retries_when_json_omits_the_campaign_rule_schema(self):
         router = FakeRouter([json.dumps({"summary": "No rules"}), self.valid_response()])
-        result = parse_campaign_brief("Brief campaign text", router)
+        result = parse_campaign_brief(self.valid_brief(), router)
         self.assertTrue(result["repair_attempted"])
         self.assertEqual(len(router.calls), 2)
 
