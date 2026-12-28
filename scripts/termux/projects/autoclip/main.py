@@ -484,10 +484,19 @@ def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
         "Pilih nama file persis dari INPUT. Menekan PROSES berarti menyetujui download dan pemrosesan file tersebut.",
         root,
     )
-    tg.TextView(activity, "\n".join(f"• {name}" for name in names[:20]), root)
-    if len(names) > 20:
-        tg.TextView(activity, f"... dan {len(names) - 20} file lainnya.", root)
-    source_input = tg.EditText(activity, names[0] if len(names) == 1 else "", root, singleline=True)
+    selected_file = names[0] if len(names) == 1 else None
+    selected_label = tg.TextView(
+        activity, f"Terpilih: {selected_file or 'Belum dipilih'}", root
+    )
+    selected_label.setmargin(4)
+    file_scroll = tg.NestedScrollView(activity, root)
+    file_list = tg.LinearLayout(activity, file_scroll)
+    file_buttons = {}
+    for name in names[:50]:
+        button = tg.Button(activity, name, file_list)
+        file_buttons[button.id] = name
+    if len(names) > 50:
+        tg.TextView(activity, f"... {len(names) - 50} file lain tidak ditampilkan di dialog.", root)
     upload_checkbox = tg.Checkbox(
         activity,
         "Saya juga menyetujui upload hasil ke Drive OUTPUT (persetujuan terpisah)",
@@ -511,6 +520,9 @@ def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
     for event in connection.events():
         if event.type == tg.Event.destroy and event.value.get("finishing"):
             return None
+        if event.type == tg.Event.click and event.value.get("id") in file_buttons:
+            selected_file = file_buttons[event.value.get("id")]
+            selected_label.settext(f"Terpilih: {selected_file}")
         if event.type == tg.Event.click and event.value.get("id") == upload_checkbox.id:
             upload_approved = bool(event.value.get("set"))
         if (
@@ -523,9 +535,11 @@ def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
             activity.finish()
             return None
         if event.type == tg.Event.click and event.value.get("id") == submit.id:
-            selected = source_input.gettext().strip()
+            if not selected_file:
+                activity.toast("Pilih satu video dari INPUT terlebih dahulu.")
+                continue
             activity.finish()
-            return selected, upload_approved, blueprint_approved
+            return selected_file, upload_approved, blueprint_approved
     return None
 
 
