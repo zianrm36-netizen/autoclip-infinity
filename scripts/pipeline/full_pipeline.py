@@ -58,12 +58,22 @@ def validate_producer_blueprint(
 
 
 def producer_blueprint_prompt_context(blueprint: dict[str, Any]) -> dict[str, Any]:
-    """Expose only compact creative hints; never pass model-authored timestamps to AI stages."""
+    """Expose compact creative hints and user campaign rules, never model-authored timestamps."""
+    rules = blueprint.get("campaign_rules", {})
+    rules = rules if isinstance(rules, dict) else {}
     return {
         "campaign_type": str(blueprint.get("campaign_type", "general"))[:80],
         "target_audience": str(blueprint.get("target_audience", ""))[:160],
         "objective": str(blueprint.get("objective", ""))[:160],
         "creative_concept": str(blueprint.get("creative_concept", ""))[:200],
+        "campaign_rules": {
+            "must_include": [str(item)[:120] for item in rules.get("must_include", [])[:10]],
+            "must_avoid": [str(item)[:120] for item in rules.get("must_avoid", [])[:10]],
+            "required_cta": str(rules.get("required_cta", ""))[:120],
+            "required_hashtags": [str(item)[:42] for item in rules.get("required_hashtags", [])[:10]],
+            "platform": rules.get("platform"),
+            "max_clip_duration_seconds": rules.get("max_clip_duration_seconds"),
+        },
         "clips": [{
             "clip_id": str(clip.get("clip_id", ""))[:60],
             "category": clip.get("category"),
