@@ -184,8 +184,10 @@ DRIVE_INVENTORY: dict | None = None
 
 def format_drive_folder(data: object, folder: str) -> str:
     """Render one cached Drive folder without starting another workflow."""
-    if folder != "INPUT":
-        return "Inventaris Drive dibatasi ke INPUT; akses OUTPUT tidak tersedia dalam mode ini."
+    if folder not in {"INPUT", "OUTPUT"}:
+        return "Folder Drive tidak dikenal."
+    if folder == "OUTPUT":
+        return "Inventaris Drive OUTPUT tidak diakses; ruang lingkup read-only hanya INPUT."
     if not isinstance(data, dict) or data.get("schema_version") != 1:
         return "Belum ada inventaris Drive. Tekan DRIVE ↻ untuk memuat daftar terbaru."
     folders = data.get("folders")
@@ -220,10 +222,7 @@ DRIVE_REQUESTED_AT: datetime | None = None
 def publish_transfer_public_key(public_key: str) -> None:
     """Publish only the device public GPG key so the relay can encrypt results."""
     encoded = base64.b64encode(public_key.encode("utf-8")).decode("ascii")
-    subprocess.run(
-        ["gh", "variable", "set", "AUTOCLIP_CLIENT_PUBLIC_KEY_B64", "--repo", REPO, "--body", encoded],
-        check=True, capture_output=True, text=True, timeout=30,
-    )
+    _gh(["variable", "set", "AUTOCLIP_CLIENT_PUBLIC_KEY_B64", "--repo", REPO, "--body", encoded], timeout=30)
 
 
 def start_drive_inventory() -> str:
