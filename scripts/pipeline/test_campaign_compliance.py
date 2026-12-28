@@ -30,6 +30,14 @@ class CampaignComplianceTests(unittest.TestCase):
         self.assertFalse(report["execution_authorized"])
         self.assertFalse(report["drive_write_authorized"])
 
+    def test_visual_only_campaign_rules_are_reported_as_advisory(self):
+        items, report = assess_campaign_compliance(
+            [candidate()], {"visual_requirements": ["Tampilkan before-after"]}
+        )
+        self.assertEqual(len(items), 1)
+        self.assertEqual(report["status"], "advisory")
+        self.assertEqual(report["visual_requirements_enforcement"], "AI editorial/QC advisory; not deterministic")
+
     def test_required_phrase_can_be_grounded_in_transcript_or_overlay(self):
         items, report = assess_campaign_compliance(
             [candidate()], {"must_include": ["Proses restorasi motor"]}
