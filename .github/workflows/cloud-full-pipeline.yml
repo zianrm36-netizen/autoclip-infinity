@@ -27,6 +27,11 @@ on:
         required: true
         default: false
         type: boolean
+      campaign_brief_file:
+        description: "Optional exact PDF/image/text campaign brief filename in Google Drive INPUT"
+        required: false
+        default: ""
+        type: string
       producer_blueprint_json:
         description: "Optional AI Producer blueprint JSON; its evidence must match the selected source transcript"
         required: false
@@ -50,6 +55,7 @@ jobs:
       AUTOCLIP_VIDEO_FILE: ${{ inputs.video_file }}
       AUTOCLIP_LANGUAGE: ${{ inputs.language }}
       AUTOCLIP_CONFIRM_DRIVE_UPLOAD: ${{ inputs.confirm_drive_upload }}
+      AUTOCLIP_CAMPAIGN_BRIEF_FILE: ${{ inputs.campaign_brief_file }}
       AUTOCLIP_PRODUCER_BLUEPRINT_JSON: ${{ inputs.producer_blueprint_json }}
 
     steps:
