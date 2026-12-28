@@ -125,10 +125,33 @@ jobs:
       - name: Check source size and local disk reserve
         env:
           VIDEO_FILE: ${{ env.AUTOCLIP_VIDEO_FILE }}
+          CAMPAIGN_BRIEF_FILE: ${{ env.AUTOCLIP_CAMPAIGN_BRIEF_FILE }}
         run: |
           set -euo pipefail
           PREFLIGHT_START=$SECONDS
           python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE"
+          if [[ -n "$CAMPAIGN_BRIEF_FILE" ]]; then
+            if [[ "$(basename "$CAMPAIGN_BRIEF_FILE")" != "$CAMPAIGN_BRIEF_FILE" ]]; then
+              echo "Campaign brief must be an exact root-level filename."
+              exit 1
+            fi
+            BRIEF_EXT="${CAMPAIGN_BRIEF_FILE##*.}"
+            BRIEF_EXT="${BRIEF_EXT,,}"
+            case "$BRIEF_EXT" in
+              txt|md|pdf|png|jpg|jpeg|webp) ;;
+              *) echo "Unsupported campaign brief extension."; exit 1 ;;
+            esac
+            if ! rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$CAMPAIGN_BRIEF_FILE" >/dev/null; then
+              echo "Campaign brief filename was not found exactly in INPUT."
+              exit 1
+            fi
+            BRIEF_META="$(rclone lsjson --stat "gdrive:INPUT/$CAMPAIGN_BRIEF_FILE")"
+            BRIEF_BYTES="$(printf '%s' "$BRIEF_META" | python -c 'import json,sys; print(int(json.load(sys.stdin).get("Size", -1)))')"
+            if [[ "$BRIEF_BYTES" -lt 0 || "$BRIEF_BYTES" -gt 15728640 ]]; then
+              echo "Campaign brief exceeds the 15 MiB limit or its size could not be verified."
+              exit 1
+            fi
+          fi
           SOURCE_PREFLIGHT_SECONDS=$((SECONDS - PREFLIGHT_START))
           echo "SOURCE_PREFLIGHT_SECONDS=$SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
 
