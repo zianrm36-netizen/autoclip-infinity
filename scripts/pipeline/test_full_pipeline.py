@@ -200,10 +200,20 @@ class TestProducerBlueprintValidation(unittest.TestCase):
         blueprint["clips"][0]["start_seconds"] = 1.0
         blueprint["clips"][0]["end_seconds"] = 2.0
         blueprint["clips"][0]["visual_direction"] = "V" * 400
+        blueprint["campaign_rules"] = {
+            "must_include": ["Honda ADV 150"],
+            "must_avoid": ["klaim termurah"],
+            "required_cta": "Cek link di bio",
+            "required_hashtags": ["#honda"],
+            "platform": "tiktok",
+            "max_clip_duration_seconds": 45,
+        }
         context = FP.producer_blueprint_prompt_context(blueprint)
         self.assertNotIn("start_seconds", json.dumps(context))
         self.assertNotIn("end_seconds", json.dumps(context))
         self.assertLessEqual(len(context["clips"][0]["visual_direction"]), 180)
+        self.assertEqual(context["campaign_rules"]["must_include"], ["Honda ADV 150"])
+        self.assertEqual(context["campaign_rules"]["max_clip_duration_seconds"], 45)
 
     def test_blueprint_rejects_timestamp_beyond_source_duration(self):
         blueprint = self.valid_blueprint()
