@@ -561,6 +561,24 @@ jobs:
         ), patch.object(panel, "_gh") as gh:
             self.assertIn("diblokir", panel.dispatch_full_pipeline("source.mp4").lower())
             gh.assert_not_called()
+
+    def test_legacy_sensitive_workflows_remain_blocked_on_public_repo(self):
+        root = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+        protected = [
+            "cloud-agent-runner.yml",
+            "cloud-runner-adv150-staging.yml",
+            "drive-readonly-diagnostics.yml",
+            "rclone-quick-setup.yml",
+            "read-only-media-validation.yml",
+            "source-capacity-preflight.yml",
+            "staging-e2e-adv150.yml",
+            "youtube-url-drive-import.yml",
+        ]
+        for name in protected:
+            with self.subTest(workflow=name):
+                workflow = (root / name).read_text(encoding="utf-8")
+                self.assertIn("github.event.repository.visibility == 'private'", workflow)
+
     def test_ai_producer_chat_uses_encrypted_response_artifact_on_public_repo(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ai-producer-chat.yml").read_text(encoding="utf-8")
         self.assertIn("client_public_key_b64:", workflow)
