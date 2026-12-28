@@ -54,7 +54,7 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
           AI_ROUTER_ORDER: groq,gemini,openrouter,zai
-          AI_ROUTER_MAX_RETRIES: "0"
+          AI_ROUTER_MAX_RETRIES: "1"
         run: python scripts/ai_producer_chat.py "$RUNNER_TEMP/ai-producer-chat-result.json"
 
       - name: Encrypt AI Producer response for the requesting device
