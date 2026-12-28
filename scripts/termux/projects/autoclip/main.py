@@ -952,8 +952,16 @@ def run_cli_menu() -> None:
             return
         upload = input("Ketik UPLOAD hanya jika juga menyetujui penulisan ke Drive OUTPUT: ").strip() == "UPLOAD"
         use_blueprint = input("Ketik BLUEPRINT jika ingin memakai blueprint AI Producer terakhir: ").strip() == "BLUEPRINT"
+        briefs, brief_error = available_campaign_brief_files()
+        selected_brief = ""
+        if not brief_error and briefs:
+            print("Campaign brief opsional:")
+            for name in briefs:
+                print(f"• {name}")
+            selected_brief = input("Nama brief persis (kosongkan untuk tanpa brief): ").strip()
         print(dispatch_full_pipeline(
-            selected, confirm_drive_upload=upload, use_latest_blueprint=use_blueprint
+            selected, confirm_drive_upload=upload, use_latest_blueprint=use_blueprint,
+            campaign_brief_file=selected_brief,
         ))
 
 
@@ -1110,13 +1118,14 @@ def run_gui() -> None:
                     if selection is None:
                         status.settext("Render dibatalkan. Tidak ada workflow yang dijalankan.")
                         continue
-                    video_file, upload_approved, blueprint_approved = selection
+                    video_file, upload_approved, blueprint_approved, campaign_brief_file = selection
                     run_with_loading(
                         "Mengirim workflow produksi dengan persetujuan yang dipilih...",
                         lambda: dispatch_full_pipeline(
                             video_file,
                             confirm_drive_upload=upload_approved,
                             use_latest_blueprint=blueprint_approved,
+                            campaign_brief_file=campaign_brief_file,
                         ),
                     )
                 elif selected == "AUDIT RENDER":
