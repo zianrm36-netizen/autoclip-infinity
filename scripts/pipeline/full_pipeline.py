@@ -23,6 +23,7 @@ from clipyyy_adapter import map_harp_candidates  # noqa: E402
 from visual_intelligence import analyze_video, attach_visual_context  # noqa: E402
 from editing_director import direct_candidates  # noqa: E402
 from campaign_intelligence import analyze_campaign  # noqa: E402
+from campaign_compliance import assess_campaign_compliance  # noqa: E402
 from adaptive_quality_control import assess_rendered_clips  # noqa: E402
 from scene_detection import detect_shot_boundaries  # noqa: E402
 from stage_cache import StageCache  # noqa: E402
@@ -555,6 +556,38 @@ def run_pipeline(
 
     director_result = _cached_stage("editing_direction", "director-v1", _direct_candidates)
     candidates_for_render = director_result["candidates"]
+    campaign_rules = (
+        validated_blueprint.get("campaign_rules", {})
+        if validated_blueprint is not None else {}
+    )
+    try:
+        candidates_for_render, compliance_result = assess_campaign_compliance(
+            candidates_for_render, campaign_rules
+        )
+    except Exception as exc:
+        report["campaign_compliance_status"] = "rejected"
+        report["status"] = "campaign_compliance_error"
+        report["errors"].append(
+            f"campaign_compliance_validation: {type(exc).__name__}: {str(exc)[:200]}"
+        )
+        _write_report(output_dir, report, started_ts)
+        return report
+    compliance_path = output_dir / "campaign_compliance.json"
+    compliance_path.write_text(
+        json.dumps(compliance_result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    report["files"]["campaign_compliance"] = str(compliance_path)
+    report["campaign_compliance_status"] = compliance_result["status"]
+    report["counts"]["campaign_compliant"] = compliance_result["passed"]
+    report["counts"]["campaign_rejected"] = compliance_result["rejected"]
+    if compliance_result.get("caption_text"):
+        caption_path = output_dir / "campaign_caption.txt"
+        caption_path.write_text(compliance_result["caption_text"] + "\\n", encoding="utf-8")
+        report["files"]["campaign_caption"] = str(caption_path)
+    if compliance_result["status"] == "rejected" or not candidates_for_render:
+        report["status"] = "campaign_compliance_blocked"
+        _write_report(output_dir, report, started_ts)
+        return report
     director_path = output_dir / "editing_directions.json"
     director_path.write_text(
         json.dumps(director_result, indent=2, ensure_ascii=False), encoding="utf-8"
