@@ -24,6 +24,7 @@ from visual_intelligence import analyze_video, attach_visual_context  # noqa: E4
 from editing_director import direct_candidates  # noqa: E402
 from campaign_intelligence import analyze_campaign  # noqa: E402
 from campaign_compliance import assess_campaign_compliance  # noqa: E402
+from campaign_brief_intelligence import parse_campaign_brief, merge_campaign_rules  # noqa: E402
 from adaptive_quality_control import assess_rendered_clips  # noqa: E402
 from scene_detection import detect_shot_boundaries  # noqa: E402
 from stage_cache import StageCache  # noqa: E402
@@ -194,6 +195,7 @@ def run_pipeline(
     checkpoint_identity: dict[str, str] | None = None,
     enable_visual_analysis: bool | None = None,
     producer_blueprint: dict[str, Any] | None = None,
+    campaign_brief_text: str | None = None,
 ) -> dict[str, Any]:
     """Run visual/campaign intelligence -> AI editorial -> verify -> render -> AI QC.
 
@@ -226,6 +228,7 @@ def run_pipeline(
         "min_confidence": min_confidence,
         "source_duration_seconds": None,
         "producer_blueprint_status": "not_provided" if producer_blueprint is None else "pending_validation",
+        "campaign_brief_status": "not_provided" if campaign_brief_text is None else "pending_parse",
         "router_provided": router is not None,
         "editorial_engine": "AI_EDITORIAL_1.0",
         "status": "in_progress",
@@ -282,6 +285,56 @@ def run_pipeline(
         )
         report["files"]["producer_blueprint"] = str(blueprint_path)
 
+    campaign_brief_result = None
+    if campaign_brief_text is not None:
+        try:
+            campaign_brief_result = parse_campaign_brief(campaign_brief_text, router)
+            report["campaign_brief_status"] = "parsed"
+            brief_text_path = output_dir / "campaign_brief.txt"
+            brief_text_path.write_text(campaign_brief_text[:30000], encoding="utf-8")
+            report["files"]["campaign_brief_text"] = str(brief_text_path)
+            brief_rules_path = output_dir / "campaign_brief_rules.json"
+            brief_rules_path.write_text(
+                json.dumps(campaign_brief_result, indent=2, ensure_ascii=False), encoding="utf-8"
+            )
+            report["files"]["campaign_brief_rules"] = str(brief_rules_path)
+            report["campaign_brief_summary"] = campaign_brief_result.get("summary", "")
+            report["campaign_brief_unresolved_items"] = campaign_brief_result.get("unresolved_items", [])
+        except Exception as exc:
+            report["campaign_brief_status"] = "rejected"
+            report["status"] = "campaign_brief_parse_failed"
+            report["errors"].append(
+                f"campaign_brief_validation: {type(exc).__name__}: {str(exc)[:240]}"
+            )
+            _write_report(output_dir, report, started_ts)
+            return report
+
+    blueprint_rules = (
+        validated_blueprint.get("campaign_rules", {})
+        if validated_blueprint is not None else {}
+    )
+    try:
+        effective_campaign_rules = merge_campaign_rules(
+            campaign_brief_result.get("rules", {}) if campaign_brief_result else {},
+            blueprint_rules,
+        )
+    except Exception as exc:
+        report["campaign_brief_status"] = (
+            "conflict" if campaign_brief_result is not None else report["campaign_brief_status"]
+        )
+        report["status"] = "campaign_rules_conflict"
+        report["errors"].append(
+            f"campaign_rules_merge: {type(exc).__name__}: {str(exc)[:240]}"
+        )
+        _write_report(output_dir, report, started_ts)
+        return report
+    report["campaign_rules"] = effective_campaign_rules
+    report["campaign_rules_source"] = (
+        "brief_and_blueprint" if campaign_brief_result and validated_blueprint
+        else "brief" if campaign_brief_result
+        else "blueprint" if validated_blueprint else "none"
+    )
+
     # Resume only when job, source bytes, transcript bytes and stage version match.
     def _file_sha256(path: Path) -> str:
         digest = hashlib.sha256()
@@ -309,6 +362,10 @@ def run_pipeline(
                 json.dumps(validated_blueprint, sort_keys=True, ensure_ascii=False).encode("utf-8")
             ).hexdigest()
             if validated_blueprint is not None else None
+        ),
+        "campaign_brief_sha256": (
+            hashlib.sha256(campaign_brief_text.encode("utf-8")).hexdigest()
+            if campaign_brief_text is not None else None
         ),
     }
     stage_cache = StageCache(
@@ -385,23 +442,38 @@ def run_pipeline(
         }
 
     campaign_result = _cached_stage("campaign_intelligence", "campaign-v2-grounded-fallback", _analyze_campaign)
-    if validated_blueprint is not None:
+    if validated_blueprint is not None or campaign_brief_result is not None:
         strategy = campaign_result.get("strategy")
         if not isinstance(strategy, dict):
             strategy = {
-                "campaign_type": validated_blueprint["campaign_type"],
+                "campaign_type": validated_blueprint["campaign_type"] if validated_blueprint else "general",
                 "confidence": 0,
                 "evidence_basis": "transcript",
-                "evidence": [clip["evidence"] for clip in validated_blueprint["clips"][:3]],
-                "audience_promise": validated_blueprint["objective"][:120],
-                "primary_angle": validated_blueprint["creative_concept"][:120],
-                "hook_strategy": "Gunakan blueprint sebagai arahan kreatif; bukti dan timestamp tetap berasal dari sumber.",
+                "evidence": (
+                    [clip["evidence"] for clip in validated_blueprint["clips"][:3]]
+                    if validated_blueprint else []
+                ),
+                "audience_promise": (
+                    validated_blueprint["objective"][:120]
+                    if validated_blueprint else "Penuhi aturan brief tanpa mengarang fakta."
+                ),
+                "primary_angle": (
+                    validated_blueprint["creative_concept"][:120]
+                    if validated_blueprint else "Pilih sudut cerita dari bukti video."
+                ),
+                "hook_strategy": "Patuhi aturan campaign dan pilih hook dari bukti sumber.",
                 "narrative_arc": "Pertahankan urutan Hook, Attention, Reveal, Payoff dari bukti sumber.",
-                "cta_strategy": "Gunakan CTA blueprint hanya jika sesuai bukti dan aturan campaign.",
+                "cta_strategy": "Gunakan CTA wajib hanya sesuai brief dan bukti yang tersedia.",
             }
-        strategy["producer_blueprint"] = producer_blueprint_prompt_context(validated_blueprint)
+        strategy["campaign_rules"] = effective_campaign_rules
+        if validated_blueprint is not None:
+            blueprint_context = producer_blueprint_prompt_context(validated_blueprint)
+            blueprint_context["campaign_rules"] = effective_campaign_rules
+            strategy["producer_blueprint"] = blueprint_context
+            campaign_result["producer_blueprint_status"] = "validated"
+        if campaign_brief_result is not None:
+            campaign_result["campaign_brief_status"] = "parsed"
         campaign_result["strategy"] = strategy
-        campaign_result["producer_blueprint_status"] = "validated"
     campaign_path = output_dir / "campaign_strategy.json"
     campaign_path.write_text(json.dumps(campaign_result, indent=2, ensure_ascii=False), encoding="utf-8")
     report["files"]["campaign_strategy"] = str(campaign_path)
@@ -557,10 +629,7 @@ def run_pipeline(
 
     director_result = _cached_stage("editing_direction", "director-v1", _direct_candidates)
     candidates_for_render = director_result["candidates"]
-    campaign_rules = (
-        validated_blueprint.get("campaign_rules", {})
-        if validated_blueprint is not None else {}
-    )
+    campaign_rules = effective_campaign_rules
     try:
         candidates_for_render, compliance_result = assess_campaign_compliance(
             candidates_for_render, campaign_rules
