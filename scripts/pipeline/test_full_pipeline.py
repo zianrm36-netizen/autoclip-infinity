@@ -179,6 +179,14 @@ class TestProducerBlueprintValidation(unittest.TestCase):
         result = FP.validate_producer_blueprint(self.valid_blueprint(), segments, 31.0)
         self.assertEqual(result["clips"][0]["category"], "HOOK")
 
+    def test_creative_blueprint_without_source_quote_is_allowed_without_fabricating_evidence(self):
+        blueprint = self.valid_blueprint()
+        blueprint["clips"][0]["evidence"] = ""
+        result = FP.validate_producer_blueprint(
+            blueprint, [{"text": "Sumber video belum disertakan dalam percakapan AI Producer."}], 31.0
+        )
+        self.assertEqual(result["clips"][0]["evidence"], "")
+
     def test_blueprint_rejects_evidence_not_present_in_selected_source(self):
         blueprint = self.valid_blueprint()
         blueprint["clips"][0]["evidence"] = "Motor ini punya tenaga 200 HP"
