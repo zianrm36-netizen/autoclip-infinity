@@ -581,6 +581,15 @@ def run_pipeline(
     report["campaign_compliance"] = compliance_result
     report["counts"]["campaign_compliant"] = compliance_result["passed"]
     report["counts"]["campaign_rejected"] = compliance_result["rejected"]
+    if compliance_result["status"] in {"passed", "partial"} and compliance_result.get("items"):
+        compliant_indices = {
+            item["index"] for item in compliance_result["items"]
+            if item.get("status") == "passed"
+        }
+        director_result["directions"] = [
+            item for item in director_result.get("directions", [])
+            if item.get("index") in compliant_indices
+        ]
     if compliance_result.get("caption_text"):
         caption_path = output_dir / "campaign_caption.txt"
         caption_path.write_text(compliance_result["caption_text"] + "\n", encoding="utf-8")
