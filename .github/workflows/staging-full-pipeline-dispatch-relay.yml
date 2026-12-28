@@ -1,0 +1,77 @@
+name: AUTOCLIP staging full-pipeline dispatch relay
+
+on:
+  push:
+    branches:
+      - cloud-agent-integration-staging
+    paths:
+      - ".autoclip/dispatch/pipeline-trigger.txt"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: autoclip-staging-full-pipeline-dispatch
+  cancel-in-progress: false
+
+jobs:
+  dispatch-approved-source:
+    if: github.ref == 'refs/heads/cloud-agent-integration-staging' && github.actor == 'zianrm36-netizen'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate Termux public-key configuration
+        env:
+          CLIENT_PUBLIC_KEY_B64: ${{ vars.AUTOCLIP_CLIENT_PUBLIC_KEY_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${CLIENT_PUBLIC_KEY_B64:-}" ]]; then
+            echo "AUTOCLIP_CLIENT_PUBLIC_KEY_B64 repository variable is missing; refusing to dispatch an unencrypted result."
+            exit 1
+          fi
+          KEY_FILE="$(mktemp)"
+          trap 'rm -f "$KEY_FILE"' EXIT
+          printf '%s' "$CLIENT_PUBLIC_KEY_B64" | base64 --decode > "$KEY_FILE"
+          if ! gpg --batch --show-keys "$KEY_FILE" >/dev/null 2>&1; then
+            echo "Configured Termux public key is not a valid OpenPGP public key; refusing dispatch."
+            exit 1
+          fi
+          if ! gpg --batch --with-colons --show-keys "$KEY_FILE" | grep -q '^pub:'; then
+            echo "Configured key contains no public key; refusing dispatch."
+            exit 1
+          fi
+          echo "Termux OpenPGP public key validated; result encryption can proceed."
+
+      - name: Dispatch exact approved INPUT source without Drive OUTPUT access
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLIENT_PUBLIC_KEY_B64: ${{ vars.AUTOCLIP_CLIENT_PUBLIC_KEY_B64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          JOB_ID="AUTOCLIP-${GITHUB_RUN_ID}"
+          PAYLOAD="$(jq -n \
+            --arg ref "cloud-agent-integration-staging" \
+            --arg job_id "$JOB_ID" \
+            --arg video_file "tikmate.app_7713142697971797268.mp4" \
+            --arg public_key "$CLIENT_PUBLIC_KEY_B64" \
+            '{
+              ref: $ref,
+              inputs: {
+                job_id: $job_id,
+                video_file: $video_file,
+                language: "id",
+                confirm_processing: "true",
+                confirm_drive_upload: "false",
+                campaign_brief_file: "",
+                producer_blueprint_json: "",
+                client_public_key_b64: $public_key
+              }
+            }')"
+          gh api --method POST \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${GITHUB_REPOSITORY}/actions/workflows/cloud-full-pipeline.yml/dispatches" \
+            --input - <<< "$PAYLOAD"
+          echo "Dispatched the explicitly authorized source to staging FULL PIPELINE; Drive OUTPUT upload is disabled."
