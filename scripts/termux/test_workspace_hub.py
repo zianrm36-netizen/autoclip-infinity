@@ -567,10 +567,12 @@ jobs:
         ), patch.object(panel, "_gh") as gh:
             self.assertIn("diblokir", panel.dispatch_full_pipeline("source.mp4").lower())
             gh.assert_not_called()
-    def test_ai_producer_chat_workflow_is_private_only(self):
+    def test_ai_producer_chat_uses_encrypted_response_artifact_on_public_repo(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ai-producer-chat.yml").read_text(encoding="utf-8")
-        self.assertIn("github.event.repository.visibility == 'private'", workflow)
-        self.assertIn("Publish short-lived response artifact", workflow)
+        self.assertIn("client_public_key_b64:", workflow)
+        self.assertIn("ai-producer-chat-result-encrypted", workflow)
+        self.assertNotIn("github.event.repository.visibility == 'private'", workflow)
+        self.assertNotIn("name: ai-producer-chat-result\\n", workflow)
 
     def test_repository_privacy_check_fails_closed(self):
         from scripts.termux.projects.autoclip import main as panel
@@ -582,7 +584,7 @@ jobs:
         with patch.object(panel, "_gh", side_effect=subprocess.CalledProcessError(1, ["gh"])):
             self.assertIsNone(panel.repository_is_private())
 
-    def test_public_repository_allows_encrypted_render_but_keeps_chat_blocked(self):
+    def test_public_repository_allows_encrypted_render_dispatch(self):
         from scripts.termux.projects.autoclip import main as panel
         import subprocess
         inventory = {
@@ -600,9 +602,7 @@ jobs:
         ), patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
             panel, "render_readiness_audit", return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS."
         ), patch.object(panel, "_gh", side_effect=fake_gh):
-            chat = panel.request_ai_producer_reply([{"role": "user", "content": "brief rahasia"}])
             dispatch = panel.dispatch_full_pipeline("source.mp4")
-        self.assertIn("repo publik", chat)
         self.assertIn("Workflow produksi dikirim", dispatch)
         self.assertTrue(any(any(value.startswith("client_public_key_b64=") for value in call) for call in calls))
         self.assertTrue(any(any(value == "confirm_drive_upload=false" for value in call) for call in calls))
@@ -630,21 +630,21 @@ jobs:
                 return subprocess.CompletedProcess(args, 0, "", "")
             if args[:2] == ["run", "download"]:
                 output_dir = Path(args[args.index("--dir") + 1])
-                (output_dir / "ai-producer-chat-result.json").write_text(
-                    json.dumps({"status": "ok", "reply": "Jawaban terbaru"}),
-                    encoding="utf-8",
-                )
+                (output_dir / "ai-producer-chat-result.json.gpg").write_bytes(b"encrypted")
                 return subprocess.CompletedProcess(args, 0, "", "")
             raise AssertionError(f"Unexpected command: {args}")
-        with patch.object(panel, "repository_is_private", return_value=True), patch.object(
-            panel, "_gh", side_effect=fake_gh
-        ), patch.object(panel.time, "sleep", return_value=None):
+        def fake_decrypt(encrypted_path, output_path):
+            output_path.write_text(json.dumps({"status": "ok", "reply": "Jawaban terbaru"}), encoding="utf-8")
+        with patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
+            panel, "decrypt_transfer_artifact", side_effect=fake_decrypt
+        ), patch.object(panel, "_gh", side_effect=fake_gh), patch.object(panel.time, "sleep", return_value=None):
             reply = panel.request_ai_producer_reply([{"role": "user", "content": "Halo"}], wait_seconds=30)
         self.assertEqual(reply, "Jawaban terbaru")
         download_call = next(call for call in calls if call[:2] == ["run", "download"])
         self.assertEqual(download_call[2], "101")
         dispatch_call = next(call for call in calls if call[:2] == ["workflow", "run"])
         self.assertTrue(any("conversation_json=" in value for value in dispatch_call))
+        self.assertTrue(any("client_public_key_b64=" in value for value in dispatch_call))
 
     def test_autoclip_gui_uses_six_nonredundant_controls(self):
         panel = (Path(__file__).parent / 'projects' / 'autoclip' / 'main.py').read_text(encoding='utf-8')
