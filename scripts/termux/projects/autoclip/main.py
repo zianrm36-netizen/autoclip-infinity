@@ -14,6 +14,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -334,6 +335,73 @@ def system_status() -> str:
         runs = "Respons GitHub Actions tidak valid."
     return format_system_status(True, runs, DRIVE_INVENTORY)
 
+
+
+def available_input_files(inventory: object = None, now: datetime | None = None) -> tuple[list[str], str | None]:
+    """Return exact root-level INPUT filenames only from a fresh read-only inventory."""
+    data = DRIVE_INVENTORY if inventory is None else inventory
+    if not isinstance(data, dict) or data.get("schema_version") != 1:
+        return [], "Inventaris Drive belum tersedia. Tekan DRIVE ↻ terlebih dahulu."
+    try:
+        checked = datetime.fromisoformat(str(data.get("checked_at")).replace("Z", "+00:00"))
+        if checked.tzinfo is None:
+            checked = checked.replace(tzinfo=timezone.utc)
+        age = ((now or datetime.now(timezone.utc)) - checked.astimezone(timezone.utc)).total_seconds()
+    except (TypeError, ValueError):
+        return [], "Waktu inventaris Drive tidak valid; refresh sebelum render."
+    if age < -300 or age > 24 * 60 * 60:
+        return [], "Inventaris Drive kedaluwarsa atau waktunya tidak valid. Tekan DRIVE ↻ sebelum render."
+    folders = data.get("folders")
+    record = folders.get("INPUT") if isinstance(folders, dict) else None
+    entries = record.get("files") if isinstance(record, dict) else None
+    if not isinstance(entries, list):
+        return [], "Daftar file INPUT tidak lengkap. Tekan DRIVE ↻ untuk memeriksa ulang."
+    names = []
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        path_value, name = item.get("path"), item.get("name")
+        if (isinstance(path_value, str) and path_value and "/" not in path_value
+                and "\\" not in path_value and isinstance(name, str)
+                and name == path_value and name not in {".", ".."}):
+            names.append(name)
+    return sorted(set(names), key=str.casefold), None
+
+
+def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False) -> str:
+    """Dispatch one exact source with explicit processing consent; upload stays separately opt-in."""
+    if not isinstance(confirm_drive_upload, bool):
+        return "Persetujuan upload harus berupa pilihan eksplisit true/false."
+    if not isinstance(video_file, str) or not video_file.strip():
+        return "Nama video wajib dipilih secara eksplisit."
+    selected = video_file.strip()
+    if selected in {".", ".."} or "/" in selected or "\\" in selected or Path(selected).name != selected:
+        return "Hanya nama file persis di folder INPUT yang diizinkan."
+    available, error = available_input_files()
+    if error:
+        return error
+    if selected not in available:
+        return "Nama file tidak cocok dengan inventaris INPUT terbaru. Refresh Drive dan pilih satu file yang terdaftar."
+    job_id = "AUTOCLIP-" + uuid.uuid4().hex[:16].upper()
+    try:
+        result = _gh([
+            "workflow", "run", "cloud-full-pipeline.yml", "--repo", REPO,
+            "--ref", DRIVE_REF, "-f", f"job_id={job_id}",
+            "-f", f"video_file={selected}", "-f", "language=id",
+            "-f", "confirm_processing=true",
+            "-f", f"confirm_drive_upload={'true' if confirm_drive_upload else 'false'}",
+        ], timeout=30)
+    except FileNotFoundError:
+        return "GitHub CLI (gh) tidak ditemukan di Termux."
+    except subprocess.CalledProcessError as exc:
+        detail = (exc.stderr or exc.stdout or "Tidak ada detail.").strip()
+        return f"Workflow gagal dikirim; tidak ada klaim proses berhasil. {detail[:500]}"
+    except subprocess.TimeoutExpired:
+        return "Permintaan workflow timeout. Periksa GitHub Actions sebelum mencoba lagi agar tidak membuat proses duplikat."
+    confirmation = "dan upload Drive OUTPUT" if confirm_drive_upload else "tanpa upload Drive"
+    detail = (result.stdout or "").strip()
+    return (f"Workflow produksi dikirim untuk {selected} ({job_id}), dengan persetujuan processing "
+            f"dan {confirmation}. Pantau hasil di GitHub Actions. " + detail[:240])
 
 
 def render_readiness_audit() -> str:
