@@ -135,12 +135,16 @@ HASIL: BELUM SIAP UNTUK AKTIVASI
         self.assertIn("Inventaris Drive belum dimuat", summary)
         self.assertIn("Tidak ada render atau upload dijalankan.", summary)
 
-    def test_render_audit_is_read_only_and_keeps_render_disabled(self):
+    def test_render_audit_is_read_only_and_checks_full_source_contract(self):
         from scripts.termux.projects.autoclip import main as panel
         import subprocess
         workflow = """on:
   workflow_dispatch:
     inputs:
+      job_id:
+        type: string
+      video_file:
+        type: string
       confirm_processing:
         default: false
       confirm_drive_upload:
@@ -149,6 +153,11 @@ jobs:
   full-pipeline:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true
     steps:
+      - name: Validate exact source
+        run: |
+          if [[ "$(basename "$VIDEO_FILE")" != "$VIDEO_FILE" ]]; then exit 1; fi
+          if ! rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$VIDEO_FILE" >/dev/null; then exit 1; fi
+          if grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS" >/dev/null; then exit 1; fi
       - name: Upload
         if: inputs.confirm_drive_upload == true
 """
