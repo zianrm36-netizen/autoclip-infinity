@@ -252,7 +252,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     video, transcript, blocked_output, router=object(),
                     job_id="CAMPAIGN-COMPLIANCE-BLOCK",
                     producer_blueprint=rejected_blueprint,
-                    campaign_brief_text="Wajib sebut Kali ini. Hindari klaim paling murah.",
+                    campaign_brief_text=(\n                        "Wajib sebut Kali ini. Hindari klaim paling murah. " \n                        "Tampilkan perubahan yang terlihat. Hashtag #adv150. " \n                        "Platform TikTok. Durasi maksimal 50 detik."\n                    ),
                 )
             self.assertEqual(blocked["status"], "campaign_compliance_blocked", blocked)
             self.assertEqual(blocked["campaign_compliance_status"], "rejected")
