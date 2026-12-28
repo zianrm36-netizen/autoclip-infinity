@@ -613,6 +613,10 @@ def run_pipeline(
                 or (
                     campaign_strategy.get("confidence", 0) < 6
                     and not isinstance(campaign_strategy.get("producer_blueprint"), dict)
+                    and not any(
+                        campaign_strategy.get("campaign_rules", {}).values()
+                        if isinstance(campaign_strategy.get("campaign_rules"), dict) else []
+                    )
                 )
             ):
                 campaign_strategy = None
