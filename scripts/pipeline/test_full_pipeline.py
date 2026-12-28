@@ -150,6 +150,68 @@ class TestPipelineOptionValidation(unittest.TestCase):
             self.assertEqual(report["min_confidence"], 8)
 
 
+class TestProducerBlueprintValidation(unittest.TestCase):
+    def valid_blueprint(self):
+        return {
+            "schema_version": 1,
+            "campaign_type": "restoration_transformation",
+            "target_audience": "Penonton otomotif",
+            "objective": "Menampilkan perubahan motor",
+            "creative_concept": "Before and after yang faktual",
+            "clips": [{
+                "clip_id": "CLIP_01",
+                "category": "HOOK",
+                "start_seconds": 0.0,
+                "end_seconds": 2.0,
+                "hook": "Lihat perubahan motor ini",
+                "story_beat": "Tunjukkan kondisi awal lalu hasil",
+                "on_screen_text": "MOTOR INI BERUBAH",
+                "text_placement": "upper_third",
+                "visual_direction": "Sorot perubahan bodi",
+                "subtitle_style": "bold",
+                "cta": "",
+                "evidence": "Kali ini kita bandingkan hasil restorasi ini",
+            }],
+        }
+
+    def test_blueprint_is_accepted_when_evidence_is_grounded_in_transcript(self):
+        segments = [{"text": "Kali ini kita bandingkan hasil restorasi ini."}]
+        result = FP.validate_producer_blueprint(self.valid_blueprint(), segments, 31.0)
+        self.assertEqual(result["clips"][0]["category"], "HOOK")
+
+    def test_blueprint_rejects_evidence_not_present_in_selected_source(self):
+        blueprint = self.valid_blueprint()
+        blueprint["clips"][0]["evidence"] = "Motor ini punya tenaga 200 HP"
+        with self.assertRaisesRegex(ValueError, "not grounded"):
+            FP.validate_producer_blueprint(
+                blueprint, [{"text": "Kali ini kita bandingkan hasil restorasi ini."}], 31.0
+            )
+
+    def test_blueprint_rejects_timestamp_beyond_source_duration(self):
+        blueprint = self.valid_blueprint()
+        blueprint["clips"][0]["end_seconds"] = 90.0
+        with self.assertRaisesRegex(ValueError, "exceeds source duration"):
+            FP.validate_producer_blueprint(
+                blueprint, [{"text": "Kali ini kita bandingkan hasil restorasi ini."}], 31.0
+            )
+
+    def test_run_pipeline_fails_closed_before_ai_or_render_when_blueprint_mismatches_source(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            blueprint = self.valid_blueprint()
+            blueprint["clips"][0]["evidence"] = "Kutipan yang tidak ada di sumber"
+            with patch.object(FP, "detect_shot_boundaries") as detect, patch.object(FP, "render_all") as render:
+                report = FP.run_pipeline(
+                    make_video(root), make_srt(root), root / "out",
+                    producer_blueprint=blueprint,
+                )
+            self.assertEqual(report["status"], "failed")
+            self.assertEqual(report["producer_blueprint_status"], "rejected")
+            self.assertTrue(any("producer_blueprint_validation" in item for item in report["errors"]))
+            detect.assert_not_called()
+            render.assert_not_called()
+
+
 class TestLegacyHarpCheckpointRetirement(unittest.TestCase):
     def test_same_checkpoint_directory_reuses_without_overwrite_error(self):
         with tempfile.TemporaryDirectory() as td:
