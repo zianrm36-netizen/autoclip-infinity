@@ -482,6 +482,10 @@ def render_readiness_audit() -> str:
             "separate upload approval": "confirm_drive_upload:",
             "upload approval condition": "if: inputs.confirm_drive_upload == true",
             "processing approval defaults off": "default: false",
+            "exact source filename input": "video_file:",
+            "filename-only path guard": '$(basename "$VIDEO_FILE") != "$VIDEO_FILE"',
+            "exact INPUT source lookup": 'rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$VIDEO_FILE"',
+            "output overwrite protection": 'grep -Fx -- "$JOB_ID/" <<< "$OUTPUT_DIRS"',
         }
         missing = [label for label, token in required.items() if token not in workflow]
         for label in required:
