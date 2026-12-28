@@ -222,6 +222,7 @@ jobs:
         self.assertIn("inputs.confirm_processing == true", workflow)
         self.assertIn("confirm_drive_upload:", workflow)
         self.assertIn("if: inputs.confirm_drive_upload == true", workflow)
+        self.assertIn("client_public_key_b64:", workflow)
         self.assertIn("producer_blueprint_json:", workflow)
         self.assertIn("producer_blueprint=producer_blueprint", workflow)
         self.assertIn("performance_report.json", workflow)
@@ -581,7 +582,7 @@ jobs:
         with patch.object(panel, "_gh", side_effect=subprocess.CalledProcessError(1, ["gh"])):
             self.assertIsNone(panel.repository_is_private())
 
-    def test_public_repository_blocks_private_ai_chat_and_blueprint_dispatch(self):
+    def test_public_repository_allows_encrypted_render_but_keeps_chat_blocked(self):
         from scripts.termux.projects.autoclip import main as panel
         import subprocess
         inventory = {
@@ -590,14 +591,21 @@ jobs:
             "checked_at": datetime.now(timezone.utc).isoformat(),
             "folders": {"INPUT": {"files": [{"path": "source.mp4", "name": "source.mp4"}]}},
         }
+        calls = []
+        def fake_gh(args, timeout=30):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, "workflow dispatch created", "")
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
             panel, "repository_is_private", return_value=False
-        ), patch.object(panel, "_gh") as gh:
+        ), patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
+            panel, "render_readiness_audit", return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS."
+        ), patch.object(panel, "_gh", side_effect=fake_gh):
             chat = panel.request_ai_producer_reply([{"role": "user", "content": "brief rahasia"}])
-            dispatch = panel.dispatch_full_pipeline("source.mp4", use_latest_blueprint=True)
+            dispatch = panel.dispatch_full_pipeline("source.mp4")
         self.assertIn("repo publik", chat)
-        self.assertIn("repo publik", dispatch)
-        gh.assert_not_called()
+        self.assertIn("Workflow produksi dikirim", dispatch)
+        self.assertTrue(any(any(value.startswith("client_public_key_b64=") for value in call) for call in calls))
+        self.assertTrue(any(any(value == "confirm_drive_upload=false" for value in call) for call in calls))
 
     def test_ai_chat_reads_only_the_newly_dispatched_workflow_run(self):
         from scripts.termux.projects.autoclip import main as panel
@@ -653,8 +661,8 @@ jobs:
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "drive-source-preflight.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", workflow)
         self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", workflow)
-        self.assertIn("inputs.client_public_key != ''", workflow)
-        self.assertIn("client_public_key:", workflow)
+        self.assertIn("inputs.client_public_key_b64 != ''", workflow)
+        self.assertIn("client_public_key_b64:", workflow)
         self.assertIn("drive-inventory.json.gpg", workflow)
         self.assertIn("drive-inventory-encrypted", workflow)
         self.assertNotIn("github.event.repository.visibility == 'private'", workflow)
@@ -664,10 +672,13 @@ jobs:
         self.assertIn("${{ secrets.RCLONE_REFRESH_TOKEN }}", workflow)
         self.assertNotIn("rclone copy ", workflow)
         self.assertNotIn("rclone delete", workflow)
-    def test_cloud_pipeline_artifacts_are_private_only(self):
+    def test_cloud_pipeline_publishes_only_encrypted_results_for_public_repo(self):
         workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "cloud-full-pipeline.yml").read_text(encoding="utf-8")
         self.assertIn("actions/upload-artifact@", workflow)
-        self.assertIn("github.event.repository.visibility == 'private'", workflow)
+        self.assertIn("client_public_key_b64:", workflow)
+        self.assertIn("autoclip-full-pipeline-result-encrypted", workflow)
+        self.assertNotIn("name: autoclip-full-pipeline-result\n", workflow)
+        self.assertNotIn("github.event.repository.visibility == 'private'", workflow)
 
     def test_panel_drive_control_refreshes_read_only_inventory(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
