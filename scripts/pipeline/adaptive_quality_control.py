@@ -206,7 +206,7 @@ def _candidate_evidence(candidate: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normalize_visual_evidence(value: str) -> str:
-    return " ".join(re.sub(r"[^\\w\\s]", " ", value.casefold()).split())
+    return " ".join(re.sub(r"[^\w\s]", " ", value.casefold()).split())
 
 
 def _parse_ai_review(
@@ -218,7 +218,7 @@ def _parse_ai_review(
     if not isinstance(content, str) or len(content) > MAX_PROMPT_CHARS:
         raise ValueError("AI quality response missing or oversized")
     raw = content.strip()
-    fenced = re.fullmatch(r"```(?:json)?\\s*(.*?)\\s*```", raw, flags=re.IGNORECASE | re.DOTALL)
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", raw, flags=re.IGNORECASE | re.DOTALL)
     if fenced:
         raw = fenced.group(1).strip()
     try:
