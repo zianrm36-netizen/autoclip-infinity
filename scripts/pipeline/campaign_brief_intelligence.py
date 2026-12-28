@@ -54,16 +54,26 @@ def merge_campaign_rules(
     ]
     must_include = merge_list("must_include")
     must_avoid = merge_list("must_avoid")
-    include_set = {item.casefold() for item in must_include}
-    conflict = include_set.intersection(item.casefold() for item in must_avoid)
-    if conflict:
-        raise ValueError("campaign rules both require and prohibit the same phrase")
+    for required in must_include:
+        for prohibited in must_avoid:
+            if required.casefold() in prohibited.casefold() or prohibited.casefold() in required.casefold():
+                raise ValueError("campaign rules both require and prohibit overlapping phrases")
+    if required_cta and any(
+        prohibited.casefold() in required_cta.casefold() for prohibited in must_avoid
+    ):
+        raise ValueError("required CTA contains a prohibited phrase")
+    required_hashtags = merge_list("required_hashtags")
+    if any(
+        prohibited.casefold() in tag.casefold()
+        for tag in required_hashtags for prohibited in must_avoid
+    ):
+        raise ValueError("required hashtag contains a prohibited phrase")
     return {
         "must_include": must_include,
         "must_avoid": must_avoid,
         "visual_requirements": merge_list("visual_requirements"),
         "required_cta": required_cta,
-        "required_hashtags": merge_list("required_hashtags"),
+        "required_hashtags": required_hashtags,
         "platform": platform,
         "max_clip_duration_seconds": min(limits) if limits else None,
     }
