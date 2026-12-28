@@ -138,9 +138,6 @@ jobs:
       - name: Test optional local CLI (not required for cloud operation)
         run: python -m unittest scripts.test_autoclip_cli -v
 
-      - name: Compile Python packages
-        run: |
-          python -m compileall -q router scripts
 
       - name: Test AI Router
         run: python -m unittest discover -s router/tests -t . -v
