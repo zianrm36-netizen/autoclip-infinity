@@ -5,6 +5,7 @@ Blueprints are advisory data only. They never authorize rendering or Drive write
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 SCHEMA_VERSION = 1
@@ -31,6 +32,23 @@ def _text(value: Any, field: str, *, required: bool = True) -> str:
     return value
 
 
+def _text_list(value: Any, field: str) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > 10:
+        raise BlueprintValidationError(f"{field} harus berupa list maksimal 10 item")
+    result, seen = [], set()
+    for index, item in enumerate(value):
+        normalized = _text(item, f"{field}[{index}]")
+        if len(normalized) > 120:
+            raise BlueprintValidationError(f"{field}[{index}] melebihi 120 karakter")
+        key = normalized.casefold()
+        if key not in seen:
+            result.append(normalized)
+            seen.add(key)
+    return result
+
+
 def validate_blueprint(raw: Any) -> dict[str, Any]:
     """Validate and normalize a bounded, non-executable editing blueprint."""
     if not isinstance(raw, dict):
@@ -38,12 +56,39 @@ def validate_blueprint(raw: Any) -> dict[str, Any]:
     if raw.get("schema_version") != SCHEMA_VERSION:
         raise BlueprintValidationError("schema_version blueprint tidak didukung")
 
+    raw_rules = raw.get("campaign_rules", {})
+    if not isinstance(raw_rules, dict):
+        raise BlueprintValidationError("campaign_rules harus berupa object")
+    must_include = _text_list(raw_rules.get("must_include"), "campaign_rules.must_include")
+    must_avoid = _text_list(raw_rules.get("must_avoid"), "campaign_rules.must_avoid")
+    required_hashtags = _text_list(raw_rules.get("required_hashtags"), "campaign_rules.required_hashtags")
+    if any(len(tag) > 42 or not re.fullmatch(r"#[\\w]{1,40}", tag) for tag in required_hashtags):
+        raise BlueprintValidationError("required_hashtags harus berupa hashtag #tag maksimal 40 karakter")
+    required_cta = _text(raw_rules.get("required_cta", ""), "campaign_rules.required_cta", required=False)
+    if len(required_cta) > 120:
+        raise BlueprintValidationError("required_cta melebihi 120 karakter")
+    platform = raw_rules.get("platform")
+    if platform is not None and platform not in {"tiktok", "instagram_reels", "youtube_shorts", "generic"}:
+        raise BlueprintValidationError("campaign_rules.platform tidak didukung")
+    max_duration = raw_rules.get("max_clip_duration_seconds")
+    if max_duration is not None and (
+        isinstance(max_duration, bool) or not isinstance(max_duration, int) or not 10 <= max_duration <= 90
+    ):
+        raise BlueprintValidationError("max_clip_duration_seconds harus integer 10-90")
     result = {
         "schema_version": SCHEMA_VERSION,
         "campaign_type": _text(raw.get("campaign_type"), "campaign_type"),
         "target_audience": _text(raw.get("target_audience"), "target_audience"),
         "objective": _text(raw.get("objective"), "objective"),
         "creative_concept": _text(raw.get("creative_concept"), "creative_concept"),
+        "campaign_rules": {
+            "must_include": must_include,
+            "must_avoid": must_avoid,
+            "required_cta": required_cta,
+            "required_hashtags": required_hashtags,
+            "platform": platform,
+            "max_clip_duration_seconds": max_duration,
+        },
     }
     clips = raw.get("clips")
     if not isinstance(clips, list) or not 1 <= len(clips) <= MAX_CLIPS:
