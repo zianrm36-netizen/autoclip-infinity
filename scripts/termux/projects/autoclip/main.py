@@ -22,6 +22,47 @@ REPO = "zianrm36-netizen/autoclip-infinity"
 DRIVE_REF = "cloud-agent-integration-staging"
 ACTIONS_URL = f"https://github.com/{REPO}/actions"
 CHAT_HISTORY_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "ai-producer-chat.json"
+BLUEPRINT_PATH = Path.home() / ".local" / "share" / "autoclip-infinity" / "last-editing-blueprint.json"
+
+
+def save_producer_blueprint(blueprint: object, path: Path = BLUEPRINT_PATH) -> bool:
+    """Persist only a bounded server-validated AI Producer blueprint for explicit later use."""
+    if not isinstance(blueprint, dict) or blueprint.get("schema_version") != 1:
+        return False
+    clips = blueprint.get("clips")
+    if not isinstance(clips, list) or not 1 <= len(clips) <= 5:
+        return False
+    try:
+        encoded = json.dumps(blueprint, ensure_ascii=False, separators=(",", ":"))
+        if len(encoded) > 16000:
+            return False
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.is_symlink():
+            return False
+        temporary = path.with_suffix(path.suffix + ".tmp")
+        temporary.write_text(encoded + "\n", encoding="utf-8")
+        os.chmod(temporary, 0o600)
+        temporary.replace(path)
+        return True
+    except OSError:
+        return False
+
+
+def load_producer_blueprint(path: Path = BLUEPRINT_PATH) -> dict | None:
+    """Load a bounded blueprint without following a symlink or trusting arbitrary local JSON."""
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 16000:
+            return None
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if (
+        not isinstance(payload, dict) or payload.get("schema_version") != 1
+        or not isinstance(payload.get("clips"), list)
+        or not 1 <= len(payload["clips"]) <= 5
+    ):
+        return None
+    return payload
 
 
 def installation_info() -> str:
@@ -372,10 +413,10 @@ def available_input_files(inventory: object = None, now: datetime | None = None)
     return sorted(set(names), key=str.casefold), None
 
 
-def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False) -> str:
+def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False, use_latest_blueprint: bool = False) -> str:
     """Dispatch one exact source with explicit processing consent; upload stays separately opt-in."""
-    if not isinstance(confirm_drive_upload, bool):
-        return "Persetujuan upload harus berupa pilihan eksplisit true/false."
+    if not isinstance(confirm_drive_upload, bool) or not isinstance(use_latest_blueprint, bool):
+        return "Persetujuan upload dan pilihan blueprint harus berupa pilihan eksplisit true/false."
     if not isinstance(video_file, str) or not video_file.strip():
         return "Nama video wajib dipilih secara eksplisit."
     selected = video_file.strip()
@@ -391,13 +432,22 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False) 
         return "Dispatch diblokir oleh audit keamanan RENDER. " + format_render_audit_summary(audit)
     job_id = "AUTOCLIP-" + uuid.uuid4().hex[:16].upper()
     try:
-        result = _gh([
+        args = [
             "workflow", "run", "cloud-full-pipeline.yml", "--repo", REPO,
             "--ref", DRIVE_REF, "-f", f"job_id={job_id}",
             "-f", f"video_file={selected}", "-f", "language=id",
             "-f", "confirm_processing=true",
             "-f", f"confirm_drive_upload={'true' if confirm_drive_upload else 'false'}",
-        ], timeout=30)
+        ]
+        if use_latest_blueprint:
+            blueprint = load_producer_blueprint()
+            if blueprint is None:
+                return "Blueprint AI Producer tidak tersedia atau tidak valid. Buat blueprint baru lewat chat."
+            blueprint_json = json.dumps(blueprint, ensure_ascii=False, separators=(",", ":"))
+            if len(blueprint_json) > 16000:
+                return "Blueprint AI Producer melebihi batas aman 16000 karakter."
+            args.extend(["-f", f"producer_blueprint_json={blueprint_json}"])
+        result = _gh(args, timeout=30)
     except FileNotFoundError:
         return "GitHub CLI (gh) tidak ditemukan di Termux."
     except subprocess.CalledProcessError as exc:
@@ -406,9 +456,10 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False) 
     except subprocess.TimeoutExpired:
         return "Permintaan workflow timeout. Periksa GitHub Actions sebelum mencoba lagi agar tidak membuat proses duplikat."
     confirmation = "dan upload Drive OUTPUT" if confirm_drive_upload else "tanpa upload Drive"
+    blueprint_note = " dengan blueprint AI Producer" if use_latest_blueprint else " dalam mode Auto Detect"
     detail = (result.stdout or "").strip()
     return (f"Workflow produksi dikirim untuk {selected} ({job_id}), dengan persetujuan processing "
-            f"dan {confirmation}. Pantau hasil di GitHub Actions. " + detail[:240])
+            f"dan {confirmation}{blueprint_note}. Pantau hasil di GitHub Actions. " + detail[:240])
 
 
 def show_render_dialog(connection) -> tuple[str, bool] | None:
