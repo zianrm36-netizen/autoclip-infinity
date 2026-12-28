@@ -384,6 +384,13 @@ jobs:
               producer_blueprint = json.loads(blueprint_raw) if blueprint_raw else None
           except json.JSONDecodeError as exc:
               raise SystemExit("AI Producer blueprint is not valid JSON.") from exc
+          campaign_brief_path = output_dir / "campaign_brief.txt"
+          campaign_brief_text = (
+              campaign_brief_path.read_text(encoding="utf-8")
+              if campaign_brief_path.is_file() else None
+          )
+          if os.environ.get("AUTOCLIP_CAMPAIGN_BRIEF_FILE", "").strip() and not campaign_brief_text:
+              raise SystemExit("Campaign brief was selected but extracted text is missing.")
 
           report = run_pipeline(
               video_path=video_path,
@@ -392,6 +399,7 @@ jobs:
               router=router,
               job_id=job_id,
               producer_blueprint=producer_blueprint,
+              campaign_brief_text=campaign_brief_text,
               checkpoint_dir=output_dir / ".stage-cache",
               checkpoint_restore_dir=output_dir / ".stage-cache",
           )
@@ -407,7 +415,9 @@ jobs:
           total_processing_seconds = sum([
               float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
               float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
               float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
               float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
               float(whisper_report.get("inference_runtime_seconds") or 0),
               float(report.get("duration_seconds") or 0),
@@ -420,7 +430,9 @@ jobs:
               "source_audio_duration_seconds": audio_duration,
               "remote_source_preflight_seconds": float(os.environ.get("SOURCE_PREFLIGHT_SECONDS", "0") or 0),
               "source_download_seconds": float(os.environ.get("SOURCE_DOWNLOAD_SECONDS", "0") or 0),
+              "campaign_brief_download_seconds": float(os.environ.get("CAMPAIGN_BRIEF_DOWNLOAD_SECONDS", "0") or 0),
               "local_source_preflight_seconds": float(os.environ.get("LOCAL_SOURCE_PREFLIGHT_SECONDS", "0") or 0),
+              "campaign_brief_extraction_seconds": float(os.environ.get("CAMPAIGN_BRIEF_EXTRACTION_SECONDS", "0") or 0),
               "audio_extraction_seconds": float(os.environ.get("AUDIO_EXTRACTION_SECONDS", "0") or 0),
               "whisper_load_and_inference_seconds": whisper_report.get("inference_runtime_seconds"),
               "pipeline_engine_seconds": report.get("duration_seconds"),
