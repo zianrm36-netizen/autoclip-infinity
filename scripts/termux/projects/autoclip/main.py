@@ -314,7 +314,7 @@ def check_drive_inventory() -> str:
 def refresh_drive_inventory() -> str:
     """Dispatch once, then poll until the inventory artifact is ready."""
     message = start_drive_inventory()
-    if not message.startswith("Permintaan inventaris Drive dikirim."):
+    if not message.startswith("Permintaan inventaris INPUT dikirim."):
         return message
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
