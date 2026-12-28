@@ -652,6 +652,48 @@ jobs:
         self.assertTrue(any("conversation_json=" in value for value in dispatch_call))
         self.assertTrue(any("client_public_key_b64=" in value for value in dispatch_call))
 
+
+    def test_latest_render_result_is_decrypted_and_saved_locally(self):
+        from scripts.termux.projects.autoclip import main as panel
+        import io
+        import subprocess
+        import tarfile
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            now = datetime.now(timezone.utc).replace(microsecond=0)
+            state = {
+                "schema_version": 1,
+                "job_id": "AUTOCLIP-TEST123",
+                "requested_at": now.isoformat(),
+                "downloaded": False,
+            }
+            def fake_gh(args, timeout=30):
+                if args[:2] == ["run", "list"]:
+                    return subprocess.CompletedProcess(args, 0, json.dumps([{
+                        "databaseId": 55, "status": "completed", "conclusion": "success",
+                        "headBranch": panel.DRIVE_REF, "createdAt": now.isoformat(),
+                        "url": "https://github.com/example/run/55",
+                    }]), "")
+                if args[:2] == ["run", "download"]:
+                    folder = Path(args[args.index("--dir") + 1])
+                    (folder / "autoclip-result.tar.gz.gpg").write_bytes(b"encrypted")
+                    return subprocess.CompletedProcess(args, 0, "", "")
+                raise AssertionError(args)
+            def fake_decrypt(encrypted, archive, **kwargs):
+                with tarfile.open(archive, "w:gz") as tar:
+                    payload = b"mp4-data"
+                    info = tarfile.TarInfo("PIPELINE/clips/clip_01.mp4")
+                    info.size = len(payload)
+                    tar.addfile(info, io.BytesIO(payload))
+            with patch.object(panel, "load_render_request_state", return_value=state), patch.object(
+                panel, "_gh", side_effect=fake_gh
+            ), patch.object(panel, "decrypt_transfer_artifact", side_effect=fake_decrypt), patch.object(
+                panel, "OUTPUTS_DIR", root / "outputs"
+            ), patch.object(panel, "save_render_request_state", return_value=True):
+                result = panel.download_latest_pipeline_result()
+            self.assertIn("Berhasil mengambil 1 video MP4", result)
+            self.assertTrue((root / "outputs" / "AUTOCLIP-TEST123" / "PIPELINE" / "clips" / "clip_01.mp4").is_file())
+
     def test_autoclip_gui_uses_six_nonredundant_controls(self):
         panel = (Path(__file__).parent / 'projects' / 'autoclip' / 'main.py').read_text(encoding='utf-8')
         self.assertIn('("PROJECT", "DRIVE ↻", "STATUS")', panel)
