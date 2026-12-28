@@ -61,18 +61,18 @@ def assess_campaign_compliance(
                 item.get("on_screen_text", "") for item in events
                 if isinstance(item, dict) and isinstance(item.get("on_screen_text"), str)
             )
-        transcript = _normalize(" ".join(transcript_parts))
-        overlay = _normalize(" ".join(overlay_parts))
-        combined = " ".join(part for part in (transcript, overlay) if part)
+        transcript_chunks = [_normalize(part) for part in transcript_parts if part.strip()]
+        overlay_chunks = [_normalize(part) for part in overlay_parts if part.strip()]
+        evidence_chunks = transcript_chunks + overlay_chunks
         reasons: list[str] = []
 
         for phrase, normalized in zip(must_include, include_norm):
-            if normalized and normalized not in combined:
+            if normalized and not any(normalized in chunk for chunk in evidence_chunks):
                 reasons.append(f"required_phrase_missing:{phrase[:80]}")
         for phrase, normalized in zip(must_avoid, avoid_norm):
-            if normalized and normalized in combined:
+            if normalized and any(normalized in chunk for chunk in evidence_chunks):
                 reasons.append(f"prohibited_phrase_present:{phrase[:80]}")
-        if cta_norm and cta_norm not in combined:
+        if cta_norm and not any(cta_norm in chunk for chunk in evidence_chunks):
             reasons.append("required_cta_missing")
 
         start, end = candidate.get("start_seconds"), candidate.get("end_seconds")
