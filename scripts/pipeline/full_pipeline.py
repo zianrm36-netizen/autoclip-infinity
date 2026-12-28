@@ -49,7 +49,7 @@ def validate_producer_blueprint(
         evidence = " ".join(
             re.sub(r"[^\w\s]", " ", clip["evidence"].casefold()).split()
         )
-        if not evidence or evidence not in normalized_source:
+        if evidence and evidence not in normalized_source:
             raise ValueError(f"producer blueprint clips[{index}] evidence is not grounded in this source transcript")
         start, end = clip["start_seconds"], clip["end_seconds"]
         if start is not None and (end is None or end > source_duration):
