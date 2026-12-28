@@ -438,6 +438,7 @@ jobs:
             inventory["checked_at"] = now.isoformat()
             self.assertIn("tidak cocok", panel.dispatch_full_pipeline("other.mp4").lower())
             self.assertIn("nama file persis", panel.dispatch_full_pipeline("../source.mp4").lower())
+            self.assertIn("nama file persis", panel.dispatch_full_pipeline("bad\\nname.mp4").lower())
             gh.assert_not_called()
 
     def test_dispatch_blocks_when_static_workflow_audit_does_not_pass(self):
