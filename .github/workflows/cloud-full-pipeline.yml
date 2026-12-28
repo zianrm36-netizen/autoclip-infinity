@@ -37,6 +37,10 @@ on:
         required: false
         default: ""
         type: string
+      client_public_key:
+        description: "GPG public key of the requesting Termux device for encrypted result delivery"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -47,7 +51,7 @@ concurrency:
 
 jobs:
   full-pipeline:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true && github.event.repository.visibility == 'private'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true && inputs.client_public_key != ''
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -133,7 +137,7 @@ jobs:
             echo "Video filename contains unsafe control characters."
             exit 1
           fi
-          python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE"
+          python scripts/source_preflight.py --remote "gdrive:INPUT/$VIDEO_FILE" --quiet
           if [[ -n "$CAMPAIGN_BRIEF_FILE" ]]; then
             if [[ "$(basename "$CAMPAIGN_BRIEF_FILE")" != "$CAMPAIGN_BRIEF_FILE" || "$CAMPAIGN_BRIEF_FILE" == *$'\n'* || "$CAMPAIGN_BRIEF_FILE" == *$'\r'* ]]; then
               echo "Campaign brief must be an exact root-level filename without control characters."
@@ -185,7 +189,7 @@ jobs:
           set -euo pipefail
           mkdir -p out/PIPELINE
           LOCAL_PREFLIGHT_START=$SECONDS
-          python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json
+          python scripts/source_preflight.py --local "$VIDEO_PATH" --report out/PIPELINE/source_provenance.json --quiet
           LOCAL_SOURCE_PREFLIGHT_SECONDS=$((SECONDS - LOCAL_PREFLIGHT_START))
           echo "LOCAL_SOURCE_PREFLIGHT_SECONDS=$LOCAL_SOURCE_PREFLIGHT_SECONDS" >> "$GITHUB_ENV"
 
@@ -329,14 +333,6 @@ jobs:
           print(f"WHISPER_INFERENCE_RUNTIME_SECONDS={report['inference_runtime_seconds']}")
           PY
 
-      - name: Restore and persist resumable pipeline stages
-        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
-        with:
-          path: out/PIPELINE/.stage-cache
-          key: autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-attempt-${{ github.run_attempt }}
-          restore-keys: |
-            autoclip-pipeline-${{ env.AUTOCLIP_JOB_ID }}-${{ hashFiles('out/PIPELINE/transcript.srt') }}-
-
       - name: Run full pipeline
         env:
           JOB_ID: ${{ env.AUTOCLIP_JOB_ID }}
@@ -353,6 +349,7 @@ jobs:
           import json
           import os
           import sys
+          from contextlib import redirect_stderr, redirect_stdout
           from pathlib import Path
 
           sys.path.insert(0, os.getcwd())
@@ -399,17 +396,21 @@ jobs:
           if os.environ.get("AUTOCLIP_CAMPAIGN_BRIEF_FILE", "").strip() and not campaign_brief_text:
               raise SystemExit("Campaign brief was selected but extracted text is missing.")
 
-          report = run_pipeline(
-              video_path=video_path,
-              transcript_srt_path=transcript_path,
-              output_dir=output_dir,
-              router=router,
-              job_id=job_id,
-              producer_blueprint=producer_blueprint,
-              campaign_brief_text=campaign_brief_text,
-              checkpoint_dir=output_dir / ".stage-cache",
-              checkpoint_restore_dir=output_dir / ".stage-cache",
-          )
+          # Engine diagnostics can contain user transcript or creative context.
+          # Keep them only on the ephemeral runner; public Actions logs stay sanitized.
+          with (output_dir / "engine.log").open("w", encoding="utf-8") as engine_log:
+              with redirect_stdout(engine_log), redirect_stderr(engine_log):
+                  report = run_pipeline(
+                      video_path=video_path,
+                      transcript_srt_path=transcript_path,
+                      output_dir=output_dir,
+                      router=router,
+                      job_id=job_id,
+                      producer_blueprint=producer_blueprint,
+                      campaign_brief_text=campaign_brief_text,
+                      checkpoint_dir=output_dir / ".stage-cache",
+                      checkpoint_restore_dir=output_dir / ".stage-cache",
+                  )
           provenance_path = output_dir / "source_provenance.json"
           if provenance_path.is_file():
               report["source_provenance"] = json.loads(provenance_path.read_text(encoding="utf-8"))
@@ -472,7 +473,6 @@ jobs:
           print("Performance report:", json.dumps(performance_report, ensure_ascii=False))
           print("Counts:", report["counts"])
           print("AI verified:", report.get("ai_verified"))
-          print("Fallback reason:", report.get("fallback_reason"))
           print("Adaptive quality control:", report.get("quality_control_status"))
           print("Quality counts:", {
               "passed": report["counts"].get("quality_passed", 0),
@@ -497,14 +497,36 @@ jobs:
           print(f"QC_PASSED_COUNT={passed}")
           PY
 
-      - name: Save cloud artifacts before optional Drive upload
-        if: always() && github.event.repository.visibility == 'private'
+      - name: Encrypt pipeline result for the requesting device
+        if: always()
+        env:
+          CLIENT_PUBLIC_KEY: ${{ inputs.client_public_key }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -d out/PIPELINE ]]; then
+            echo "No pipeline result directory was created."
+            exit 0
+          fi
+          tar -czf "$RUNNER_TEMP/autoclip-result.tar.gz" -C out PIPELINE
+          GNUPGHOME="$RUNNER_TEMP/autoclip-result-gpg"
+          install -d -m 700 "$GNUPGHOME"
+          export GNUPGHOME
+          printf '%s' "$CLIENT_PUBLIC_KEY" | gpg --batch --import >/dev/null 2>&1
+          FINGERPRINT="$(gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test -n "$FINGERPRINT"
+          gpg --batch --yes --trust-model always --output "$RUNNER_TEMP/autoclip-result.tar.gz.gpg" --encrypt --recipient "$FINGERPRINT" "$RUNNER_TEMP/autoclip-result.tar.gz" >/dev/null 2>&1
+          rm -f "$RUNNER_TEMP/autoclip-result.tar.gz"
+          echo "Encrypted pipeline result prepared for the requesting device."
+
+      - name: Publish encrypted pipeline result artifact
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: autoclip-full-pipeline-result
-          path: out/PIPELINE/
-          if-no-files-found: warn
-          retention-days: 7
+          name: autoclip-full-pipeline-result-encrypted
+          path: ${{ runner.temp }}/autoclip-result.tar.gz.gpg
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Upload PIPELINE output to Google Drive
         if: inputs.confirm_drive_upload == true
