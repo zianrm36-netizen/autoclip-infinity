@@ -45,6 +45,18 @@ class CampaignComplianceTests(unittest.TestCase):
         self.assertEqual(report["status"], "rejected")
         self.assertIn("required_phrase_missing", report["items"][0]["reasons"][0])
 
+    def test_compliance_does_not_stitch_separate_story_stages_into_fake_phrase(self):
+        item = candidate(transcript="")
+        item["segmen"] = {
+            "hook": {"teks": "Honda"},
+            "payoff": {"teks": "ADV 150"},
+        }
+        items, report = assess_campaign_compliance(
+            [item], {"must_include": ["Honda ADV 150"]}
+        )
+        self.assertEqual(items, [])
+        self.assertIn("required_phrase_missing", report["items"][0]["reasons"][0])
+
     def test_prohibited_phrase_in_source_transcript_rejects_candidate(self):
         items, report = assess_campaign_compliance(
             [candidate(transcript="Produk ini dijamin paling murah")],
