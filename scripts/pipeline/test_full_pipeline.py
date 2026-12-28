@@ -187,6 +187,16 @@ class TestProducerBlueprintValidation(unittest.TestCase):
                 blueprint, [{"text": "Kali ini kita bandingkan hasil restorasi ini."}], 31.0
             )
 
+    def test_blueprint_prompt_context_is_bounded_and_does_not_expose_model_timestamps(self):
+        blueprint = self.valid_blueprint()
+        blueprint["clips"][0]["start_seconds"] = 1.0
+        blueprint["clips"][0]["end_seconds"] = 2.0
+        blueprint["clips"][0]["visual_direction"] = "V" * 400
+        context = FP.producer_blueprint_prompt_context(blueprint)
+        self.assertNotIn("start_seconds", json.dumps(context))
+        self.assertNotIn("end_seconds", json.dumps(context))
+        self.assertLessEqual(len(context["clips"][0]["visual_direction"]), 180)
+
     def test_blueprint_rejects_timestamp_beyond_source_duration(self):
         blueprint = self.valid_blueprint()
         blueprint["clips"][0]["end_seconds"] = 90.0
