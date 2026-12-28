@@ -313,6 +313,7 @@ def assess_rendered_clips(
     # unreviewed when the pipeline's candidate target grows beyond five.
     if len(render_results) > MAX_REVIEW_CLIPS:
         batch_reports: list[dict[str, Any]] = []
+        clip_reports: list[dict[str, Any]] = []
         for offset in range(0, len(render_results), MAX_REVIEW_CLIPS):
             batch = render_results[offset:offset + MAX_REVIEW_CLIPS]
             batch_report = assess_rendered_clips(
@@ -324,9 +325,11 @@ def assess_rendered_clips(
                 vision_analyzer=vision_analyzer,
                 runner=runner,
             )
-            for clip_report in batch_report.get("clips", []):
+            batch_clips = batch_report.get("clips", [])
+            for clip_report in batch_clips:
                 if isinstance(clip_report, dict) and isinstance(clip_report.get("index"), int):
                     clip_report["index"] += offset
+                    clip_reports.append(clip_report)
             batch_reports.append({
                 "start_index": offset,
                 "end_index": offset + len(batch) - 1,
@@ -336,11 +339,6 @@ def assess_rendered_clips(
                 "ai_review_attempts": batch_report.get("ai_review_attempts", 0),
             })
 
-        clip_reports = [
-            clip_report
-            for batch_report in batch_reports
-            for clip_report in batch_report.get("clips", [])
-        ]
         statuses = [item.get("status") for item in clip_reports]
         overall = (
             "rejected" if any(status == "rejected" for status in statuses)
