@@ -605,7 +605,7 @@ jobs:
             return subprocess.CompletedProcess(args, 0, "workflow dispatch created", "")
         with patch.object(panel, "DRIVE_INVENTORY", inventory), patch.object(
             panel, "repository_is_private", return_value=False
-        ), patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
+        ), patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "save_render_request_state", return_value=True), patch.object(
             panel, "render_readiness_audit", return_value="HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS."
         ), patch.object(panel, "_gh", side_effect=fake_gh):
             dispatch = panel.dispatch_full_pipeline("source.mp4")
@@ -641,7 +641,7 @@ jobs:
             raise AssertionError(f"Unexpected command: {args}")
         def fake_decrypt(encrypted_path, output_path):
             output_path.write_text(json.dumps({"status": "ok", "reply": "Jawaban terbaru"}), encoding="utf-8")
-        with patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(
+        with patch.object(panel, "ensure_transfer_keypair", return_value="-----BEGIN PGP PUBLIC KEY BLOCK-----\\npublic\\n"), patch.object(panel, "save_render_request_state", return_value=True), patch.object(
             panel, "decrypt_transfer_artifact", side_effect=fake_decrypt
         ), patch.object(panel, "_gh", side_effect=fake_gh), patch.object(panel.time, "sleep", return_value=None):
             reply = panel.request_ai_producer_reply([{"role": "user", "content": "Halo"}], wait_seconds=30)
@@ -655,7 +655,7 @@ jobs:
     def test_autoclip_gui_uses_six_nonredundant_controls(self):
         panel = (Path(__file__).parent / 'projects' / 'autoclip' / 'main.py').read_text(encoding='utf-8')
         self.assertIn('("PROJECT", "DRIVE ↻", "STATUS")', panel)
-        self.assertIn('("ACTIONS", "AUDIT RENDER", "RENDER")', panel)
+        self.assertIn('("HASIL", "AUDIT RENDER", "RENDER")', panel)
         self.assertNotIn('(\"KODE\", \"LOGIN\"', panel)
         self.assertNotIn('elif selected == \"INPUT\":', panel)
         self.assertNotIn('elif selected == \"HASIL\":', panel)
