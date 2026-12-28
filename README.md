@@ -2,6 +2,15 @@
 
 Cloud-operated, free-first AI video clipping pipeline. GitHub Actions is the execution engine; Google Drive is the media store. Termux is an optional mobile control surface, not a video-processing runtime. Codespaces is an optional development gateway.
 
+## Latest continuation — 2026-12-28
+
+- **Staging head:** `5570c8b73b1fd30e8108ff759c3c5d9a9120750b` plus subsequent installer/docs commits. Workspace Hub and AI Studio tests passed on the current installer commit in [run #52336638788](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52336638788).
+- **Drive scope fix:** PR [#224](https://github.com/zianrm36-netizen/autoclip-infinity/pull/224) and [#225](https://github.com/zianrm36-netizen/autoclip-infinity/pull/225) merged. Both `main` and staging now inventory only `AUTOCLIP_INFINITY/INPUT`; Drive OUTPUT is not enumerated by the preflight.
+- **Self-dispatch proof:** owner-guarded staging relay [run #52335341549](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52335341549) successfully dispatched Cloud Runner [run #52335372207](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52335372207). Queue claim and video processing were intentionally skipped in that smoke test.
+- **Encrypted full-pipeline relay:** `.github/workflows/staging-full-pipeline-dispatch-relay.yml` is prepared to dispatch the exact previously approved INPUT source with `confirm_processing=true` and `confirm_drive_upload=false`. It refuses to dispatch unless `AUTOCLIP_CLIENT_PUBLIC_KEY_B64` contains a valid Termux public key.
+- **Termux bootstrap:** the updated one-link installer generates the GPG keypair locally and publishes only the public key as the repository variable. The private key remains in Termux. The updated installer does not run a render or write to Drive.
+- **Production readiness:** not yet claimed. No real-source pipeline run has been executed through this new relay; that run remains blocked until the device public key is synchronized. No Drive OUTPUT upload or production deployment has occurred.
+
 ## Current status — 2026-12-28
 
 **Engineering hardening is green; production readiness is not yet claimed.**
