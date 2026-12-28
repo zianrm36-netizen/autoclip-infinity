@@ -10,6 +10,7 @@ import base64
 import json
 import os
 import platform
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -571,11 +572,21 @@ def download_latest_pipeline_result() -> str:
             else:
                 destination_root = OUTPUTS_DIR
             destination = destination_root / job_id
-            if destination.exists():
+            partial_destination = destination_root / f".{job_id}.partial"
+            if destination.exists() or partial_destination.exists():
                 return f"Folder hasil sudah ada dan tidak akan ditimpa: {destination}"
-            extracted = extract_pipeline_archive(
-                archive_path, destination, max_uncompressed_bytes=4 * 1024 * 1024 * 1024
-            )
+            try:
+                partial_files = extract_pipeline_archive(
+                    archive_path, partial_destination,
+                    max_uncompressed_bytes=4 * 1024 * 1024 * 1024,
+                )
+                partial_destination.replace(destination)
+                extracted = [
+                    destination / path.relative_to(partial_destination) for path in partial_files
+                ]
+            except Exception:
+                shutil.rmtree(partial_destination, ignore_errors=True)
+                raise
     except (KeyError, OSError, SecureTransferError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
         return "Artifact render tidak dapat diunduh atau dibuka dengan kunci perangkat ini."
     mp4_files = [path for path in extracted if path.suffix.lower() == ".mp4"]
