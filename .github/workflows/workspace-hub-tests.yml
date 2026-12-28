@@ -7,6 +7,8 @@ on:
       - cloud-agent-integration-staging
     paths:
       - "scripts/termux/**"
+      - "scripts/termux/secure_transfer.py"
+      - "scripts/termux/test_secure_transfer.py"
       - "scripts/ai_producer_chat.py"
       - "scripts/ai_producer_blueprint.py"
       - "scripts/test_ai_producer_blueprint.py"
@@ -55,7 +57,7 @@ jobs:
         run: bash -n scripts/termux/install.sh
 
       - name: Compile Termux and AI Producer modules
-        run: python -m py_compile scripts/termux/workspace_hub.py scripts/termux/projects/autoclip/main.py scripts/ai_producer_chat.py scripts/ai_producer_blueprint.py scripts/zai_connectivity_probe.py
+        run: python -m py_compile scripts/termux/workspace_hub.py scripts/termux/secure_transfer.py scripts/termux/projects/autoclip/main.py scripts/ai_producer_chat.py scripts/ai_producer_blueprint.py scripts/zai_connectivity_probe.py
 
       - name: Run Workspace Hub, Drive, and AI Producer tests
-        run: python -m unittest scripts.termux.test_workspace_hub scripts.test_termux_drive_inventory scripts.test_ai_producer_chat scripts.test_ai_producer_blueprint scripts.test_zai_connectivity_probe -v
+        run: python -m unittest scripts.termux.test_workspace_hub scripts.termux.test_secure_transfer scripts.test_termux_drive_inventory scripts.test_ai_producer_chat scripts.test_ai_producer_blueprint scripts.test_zai_connectivity_probe -v
