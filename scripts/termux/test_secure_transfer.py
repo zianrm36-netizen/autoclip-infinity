@@ -1,6 +1,7 @@
 import io
 import subprocess
 import tarfile
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -64,6 +65,41 @@ class SecureTransferTests(unittest.TestCase):
             self.assertEqual(output.read_text(encoding="utf-8"), '{"schema_version":1}')
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
             self.assertIn(str(home), run.call_args.args[0])
+
+
+    @unittest.skipUnless(shutil.which("gpg"), "GnuPG is not installed")
+    def test_real_gpg_public_key_encrypts_and_device_key_decrypts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            device_home = root / "device-gpg"
+            runner_home = root / "runner-gpg"
+            public_key = secure_transfer.ensure_transfer_keypair(device_home)
+            runner_home.mkdir(mode=0o700)
+            imported = subprocess.run(
+                ["gpg", "--homedir", str(runner_home), "--batch", "--import"],
+                input=public_key, check=True, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(imported.returncode, 0)
+            fingerprint = subprocess.run(
+                ["gpg", "--homedir", str(runner_home), "--batch", "--with-colons", "--list-keys"],
+                check=True, capture_output=True, text=True, timeout=30,
+            ).stdout
+            fingerprint = next(
+                line.split(":")[9] for line in fingerprint.splitlines()
+                if line.startswith("fpr:")
+            )
+            source = root / "private-inventory.json"
+            source.write_text('{"name":"private-source.mp4"}', encoding="utf-8")
+            encrypted = root / "private-inventory.json.gpg"
+            subprocess.run(
+                ["gpg", "--homedir", str(runner_home), "--batch", "--yes",
+                 "--trust-model", "always", "--output", str(encrypted),
+                 "--encrypt", "--recipient", fingerprint, str(source)],
+                check=True, capture_output=True, text=True, timeout=30,
+            )
+            decrypted = root / "decrypted.json"
+            secure_transfer.decrypt_transfer_artifact(encrypted, decrypted, device_home)
+            self.assertEqual(decrypted.read_text(encoding="utf-8"), source.read_text(encoding="utf-8"))
 
     def test_pipeline_archive_extracts_regular_files_safely(self):
         with tempfile.TemporaryDirectory() as temp:
