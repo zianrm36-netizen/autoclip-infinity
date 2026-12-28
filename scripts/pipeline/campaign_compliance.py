@@ -17,14 +17,18 @@ def assess_campaign_compliance(
     must_include = rules.get("must_include", [])
     must_avoid = rules.get("must_avoid", [])
     required_cta = rules.get("required_cta", "")
+    visual_requirements = rules.get("visual_requirements", [])
     hashtags = rules.get("required_hashtags", [])
     max_duration = rules.get("max_clip_duration_seconds")
     if (
         not isinstance(must_include, list) or not isinstance(must_avoid, list)
-        or not isinstance(hashtags, list) or not isinstance(required_cta, str)
+        or not isinstance(visual_requirements, list) or not isinstance(hashtags, list)
+        or not isinstance(required_cta, str)
     ):
         raise ValueError("campaign rules schema is invalid")
-    if not any((must_include, must_avoid, required_cta, hashtags, max_duration)):
+    deterministic_active = any((must_include, must_avoid, required_cta, hashtags, max_duration))
+    advisory_active = bool(visual_requirements)
+    if not deterministic_active and not advisory_active:
         return candidates, {
             "status": "not_required", "checked": 0, "passed": len(candidates),
             "rejected": 0, "items": [], "caption_text": "",
@@ -98,7 +102,8 @@ def assess_campaign_compliance(
     caption_parts = ([required_cta.strip()] if required_cta.strip() else []) + hashtags
     report = {
         "status": (
-            "not_required" if not any((must_include, must_avoid, required_cta, hashtags, max_duration))
+            "not_required" if not deterministic_active and not advisory_active
+            else "advisory" if advisory_active and not deterministic_active
             else "passed" if rejected == 0
             else "partial" if passed else "rejected"
         ),
@@ -107,7 +112,7 @@ def assess_campaign_compliance(
         "rejected": rejected,
         "must_include": must_include,
         "must_avoid": must_avoid,
-        "visual_requirements": rules.get("visual_requirements", []),
+        "visual_requirements": visual_requirements,
         "visual_requirements_enforcement": "AI editorial/QC advisory; not deterministic",
         "required_cta": required_cta,
         "required_hashtags": hashtags,
