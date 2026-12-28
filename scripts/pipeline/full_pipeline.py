@@ -670,8 +670,8 @@ def run_pipeline(
             if candidate.get("index", position) in compliant_indices
         ]
         director_result["directions"] = [
-            item for item in director_result.get("directions", [])
-            if item.get("index") in compliant_indices
+            item for position, item in enumerate(director_result.get("directions", []))
+            if item.get("index", position) in compliant_indices
         ]
     if compliance_result.get("caption_text"):
         caption_path = output_dir / "campaign_caption.txt"
