@@ -34,6 +34,14 @@ class BriefRouter:
                     "max_clip_duration_seconds": 50,
                 },
                 "unresolved_items": [],
+                "rule_evidence": [
+                    {"field": "must_include", "value": "Kali ini", "quote": "Wajib sebut Kali ini"},
+                    {"field": "must_avoid", "value": "paling murah", "quote": "Hindari klaim paling murah"},
+                    {"field": "visual_requirements", "value": "Tampilkan perubahan yang terlihat", "quote": "Tampilkan perubahan yang terlihat"},
+                    {"field": "required_hashtags", "value": "#adv150", "quote": "Hashtag #adv150"},
+                    {"field": "platform", "value": "tiktok", "quote": "Platform TikTok"},
+                    {"field": "max_clip_duration_seconds", "value": 50, "quote": "Durasi maksimal 50 detik"},
+                ],
             }),
         )
 
@@ -198,7 +206,7 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     video, transcript, output, router=BriefRouter(),
                     job_id="REAL-RENDER-INTEGRATION",
                     producer_blueprint=producer_blueprint,
-                    campaign_brief_text="Wajib sebut Kali ini. Hindari klaim paling murah.",
+                    campaign_brief_text="Wajib sebut Kali ini. Hindari klaim paling murah. Tampilkan perubahan yang terlihat. Hashtag #adv150. Platform TikTok. Durasi maksimal 50 detik.",
                 )
 
             self.assertEqual(report["status"], "completed", report["errors"])
