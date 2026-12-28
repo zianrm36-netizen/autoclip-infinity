@@ -222,6 +222,8 @@ DRIVE_REQUESTED_AT: datetime | None = None
 def start_drive_inventory() -> str:
     """Dispatch a fresh read-only inventory without blocking the GUI."""
     global DRIVE_REQUESTED_AT
+    if repository_is_private() is not True:
+        return "Inventaris Drive dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi. Jadikan repo privat."
     try:
         _gh(["workflow", "run", "drive-source-preflight.yml", "--repo", REPO, "--ref", DRIVE_REF], timeout=25)
         DRIVE_REQUESTED_AT = datetime.now(timezone.utc).replace(microsecond=0)
@@ -238,6 +240,9 @@ def start_drive_inventory() -> str:
 def check_drive_inventory() -> str:
     """Check one workflow status and fetch its artifact when complete."""
     global DRIVE_REQUESTED_AT, DRIVE_INVENTORY
+    if repository_is_private() is not True:
+        DRIVE_REQUESTED_AT = None
+        return "Inventaris Drive dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi. Jadikan repo privat."
     if DRIVE_REQUESTED_AT is None:
         return start_drive_inventory()
     try:
@@ -472,6 +477,11 @@ def dispatch_full_pipeline(
         or not isinstance(campaign_brief_file, str)
     ):
         return "Persetujuan upload, pilihan blueprint, dan nama brief harus berupa nilai yang valid."
+    if repository_is_private() is not True:
+        return (
+            "RENDER dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi, "
+            "karena nama sumber dan hasil produksi dapat terekspos. Jadikan repo privat."
+        )
     if use_latest_blueprint and repository_is_private() is not True:
         return (
             "Blueprint AI Producer tidak dikirim melalui workflow pada repo publik atau saat "
