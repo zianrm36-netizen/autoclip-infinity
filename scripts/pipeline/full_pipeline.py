@@ -666,8 +666,8 @@ def run_pipeline(
             if item.get("status") == "passed"
         }
         candidates_for_render = [
-            candidate for candidate in candidates_for_render
-            if candidate.get("index") in compliant_indices
+            candidate for position, candidate in enumerate(candidates_for_render)
+            if candidate.get("index", position) in compliant_indices
         ]
         director_result["directions"] = [
             item for item in director_result.get("directions", [])
