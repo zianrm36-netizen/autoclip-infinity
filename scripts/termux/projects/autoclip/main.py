@@ -231,7 +231,7 @@ def start_drive_inventory() -> str:
         public_key = ensure_transfer_keypair()
         _gh([
             "workflow", "run", "drive-source-preflight.yml", "--repo", REPO, "--ref", DRIVE_REF,
-            "-f", f"client_public_key={public_key}",
+            "-f", f"client_public_key_b64={base64.b64encode(public_key.encode('utf-8')).decode('ascii')}",
         ], timeout=25)
         DRIVE_REQUESTED_AT = datetime.now(timezone.utc).replace(microsecond=0)
         return "Permintaan inventaris Drive dikirim. Tunggu sebentar, lalu tekan DRIVE ↻ lagi untuk melihat INPUT dan OUTPUT."
@@ -530,7 +530,7 @@ def dispatch_full_pipeline(
             "-f", f"video_file={selected}", "-f", "language=id",
             "-f", "confirm_processing=true",
             "-f", f"confirm_drive_upload={'true' if confirm_drive_upload else 'false'}",
-            "-f", f"client_public_key={client_public_key}",
+            "-f", f"client_public_key_b64={base64.b64encode(client_public_key.encode('utf-8')).decode('ascii')}",
         ]
         if selected_brief:
             args.extend(["-f", f"campaign_brief_file={selected_brief}"])
@@ -693,9 +693,9 @@ def render_readiness_audit() -> str:
             "campaign brief exact INPUT lookup": 'rclone lsf "gdrive:INPUT" --files-only | grep -Fx -- "$CAMPAIGN_BRIEF_FILE"',
             "campaign brief size cap": "15728640",
             "campaign brief extraction compatibility": "campaign_brief_ingest.py",
-            "device public-key input": "client_public_key:",
+            "device public-key input": "client_public_key_b64:",
             "encrypted result artifact": "autoclip-full-pipeline-result-encrypted",
-            "public-compatible processing guard": "inputs.client_public_key != ''",
+            "public-compatible processing guard": "inputs.client_public_key_b64 != ''",
             "raw artifact publication disabled": "name: autoclip-full-pipeline-result-encrypted",
         }
         missing = [label for label, token in required.items() if token not in workflow]
