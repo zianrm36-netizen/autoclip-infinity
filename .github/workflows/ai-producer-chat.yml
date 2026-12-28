@@ -7,6 +7,10 @@ on:
         description: Bounded AI Producer conversation context
         required: true
         type: string
+      client_public_key_b64:
+        description: GPG public key of the requesting Termux device for encrypted response delivery
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -17,7 +21,7 @@ concurrency:
 
 jobs:
   ai-producer-chat:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && github.event.repository.visibility == 'private'
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/cloud-agent-integration-staging' || github.ref == 'refs/heads/work/production-readiness-roadmap') && inputs.client_public_key_b64 != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -26,6 +30,7 @@ jobs:
       - name: Checkout staging source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          ref: ${{ github.ref_name }}
           persist-credentials: false
 
       - name: Set up Python
@@ -52,11 +57,32 @@ jobs:
           AI_ROUTER_MAX_RETRIES: "0"
         run: python scripts/ai_producer_chat.py "$RUNNER_TEMP/ai-producer-chat-result.json"
 
-      - name: Publish short-lived response artifact
-        if: always() && github.event.repository.visibility == 'private'
+      - name: Encrypt AI Producer response for the requesting device
+        if: always()
+        env:
+          CLIENT_PUBLIC_KEY_B64: ${{ inputs.client_public_key_b64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$RUNNER_TEMP/ai-producer-chat-result.json" ]]; then
+            echo "No AI Producer response was created."
+            exit 0
+          fi
+          GNUPGHOME="$RUNNER_TEMP/ai-producer-gpg"
+          install -d -m 700 "$GNUPGHOME"
+          export GNUPGHOME
+          printf '%s' "$CLIENT_PUBLIC_KEY_B64" | base64 --decode | gpg --batch --import >/dev/null 2>&1
+          FINGERPRINT="$(gpg --batch --with-colons --list-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test -n "$FINGERPRINT"
+          gpg --batch --yes --trust-model always --output "$RUNNER_TEMP/ai-producer-chat-result.json.gpg" --encrypt --recipient "$FINGERPRINT" "$RUNNER_TEMP/ai-producer-chat-result.json" >/dev/null 2>&1
+          rm -f "$RUNNER_TEMP/ai-producer-chat-result.json"
+          echo "Encrypted AI Producer response prepared for the requesting device."
+
+      - name: Publish encrypted AI Producer response artifact
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ai-producer-chat-result
-          path: ${{ runner.temp }}/ai-producer-chat-result.json
-          if-no-files-found: error
+          name: ai-producer-chat-result-encrypted
+          path: ${{ runner.temp }}/ai-producer-chat-result.json.gpg
+          if-no-files-found: ignore
           retention-days: 1
