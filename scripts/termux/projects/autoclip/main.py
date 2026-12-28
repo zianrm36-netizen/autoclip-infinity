@@ -475,7 +475,9 @@ def available_campaign_brief_files(inventory: object = None, now: datetime | Non
     return sorted(set(names), key=str.casefold), None
 
 
-def save_render_request_state(job_id: str, requested_at: datetime) -> bool:
+def save_render_request_state(
+    job_id: str, requested_at: datetime, downloaded: bool = False, output_path: str | None = None
+) -> bool:
     """Persist the last render request so encrypted results can be retrieved after app restart."""
     try:
         RENDER_STATE_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -483,8 +485,10 @@ def save_render_request_state(job_id: str, requested_at: datetime) -> bool:
             "schema_version": 1,
             "job_id": job_id,
             "requested_at": requested_at.astimezone(timezone.utc).isoformat(),
-            "downloaded": False,
+            "downloaded": downloaded,
         }
+        if output_path:
+            payload["output_path"] = output_path
         temporary = RENDER_STATE_PATH.with_suffix(".json.tmp")
         if temporary.is_symlink() or RENDER_STATE_PATH.is_symlink():
             return False
@@ -566,11 +570,15 @@ def download_latest_pipeline_result() -> str:
             decrypt_transfer_artifact(
                 encrypted_path, archive_path, max_bytes=2 * 1024 * 1024 * 1024
             )
-            shared_outputs = Path.home() / "storage" / "shared" / "Movies" / "AUTOCLIP_INFINITY"
-            try:
-                shared_outputs.mkdir(parents=True, exist_ok=True)
-                destination_root = shared_outputs if os.access(shared_outputs, os.W_OK) else OUTPUTS_DIR
-            except OSError:
+            shared_root = Path.home() / "storage" / "shared"
+            if shared_root.is_dir() and str(shared_root.resolve()).startswith("/storage/emulated/0"):
+                shared_outputs = shared_root / "Movies" / "AUTOCLIP_INFINITY"
+                try:
+                    shared_outputs.mkdir(parents=True, exist_ok=True)
+                    destination_root = shared_outputs if os.access(shared_outputs, os.W_OK) else OUTPUTS_DIR
+                except OSError:
+                    destination_root = OUTPUTS_DIR
+            else:
                 destination_root = OUTPUTS_DIR
             destination = destination_root / job_id
             if destination.exists():
@@ -585,7 +593,7 @@ def download_latest_pipeline_result() -> str:
         return f"Artifact berhasil dibuka, tetapi tidak ada MP4 yang ditemukan. Diagnostik lokal: {destination}"
     state["downloaded"] = True
     state["output_path"] = str(destination)
-    save_render_request_state(job_id, requested_at)
+    save_render_request_state(job_id, requested_at, downloaded=True, output_path=str(destination))
     return (
         f"Berhasil mengambil {len(mp4_files)} video MP4. Hasil tersimpan di:\n{destination}\n"
         "File hanya didekripsi pada perangkat ini; tidak dipublikasikan sebagai artifact terbuka."
