@@ -414,6 +414,7 @@ def available_input_files(inventory: object = None, now: datetime | None = None)
         if (isinstance(path_value, str) and path_value and "/" not in path_value
                 and "\\" not in path_value and isinstance(name, str)
                 and name == path_value and name not in {".", ".."}
+                and not any(ord(char) < 32 or ord(char) == 127 for char in name)
                 and Path(name).suffix.lower() in SUPPORTED_VIDEO_EXTENSIONS):
             names.append(name)
     return sorted(set(names), key=str.casefold), None
@@ -426,7 +427,11 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False, 
     if not isinstance(video_file, str) or not video_file.strip():
         return "Nama video wajib dipilih secara eksplisit."
     selected = video_file.strip()
-    if selected in {".", ".."} or "/" in selected or "\\" in selected or Path(selected).name != selected:
+    if (
+        selected in {".", ".."} or "/" in selected or "\\" in selected
+        or Path(selected).name != selected
+        or any(ord(char) < 32 or ord(char) == 127 for char in selected)
+    ):
         return "Hanya nama file persis di folder INPUT yang diizinkan."
     available, error = available_input_files()
     if error:
