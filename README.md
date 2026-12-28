@@ -2,7 +2,7 @@
 
 Cloud-operated, free-first AI video clipping pipeline. GitHub Actions is the execution engine; Google Drive is the media store. Termux is an optional mobile control surface, not a video-processing runtime. Codespaces is an optional development gateway.
 
-## Current status — 2026-12-27
+## Current status — 2026-12-28
 
 **Engineering hardening is green; production readiness is not yet claimed.**
 
@@ -13,12 +13,16 @@ Cloud-operated, free-first AI video clipping pipeline. GitHub Actions is the exe
 - **Relay smoke:** owner-only GitHub Issues Relay run [#52136541507](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136541507) succeeded. Staging full-pipeline run [#64](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52136558193) was correctly **skipped** because both processing and Drive-upload consents were false.
 - **Latest real-source result:** full-pipeline run [#62](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52121446429) downloaded and transcribed a real source, rendered a vertical MP4, and passed technical media checks. Adaptive AI QC returned `review` after a `ValueError`; Editing Director was unavailable. The clip was not published and no Drive OUTPUT upload occurred. PR #194 adds bounded schema-repair retries and diagnostics, but this fix still needs a fresh real-source verification run.
 
+- **Current readiness PR:** [#222](https://github.com/zianrm36-netizen/autoclip-infinity/pull/222) is an open draft on `work/production-readiness-roadmap`, not merged. It raises editorial discovery to a maximum of 20 candidates and reviews every rendered clip in bounded QC batches of five. AUTOCLIP Pipeline Tests [run #823](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52224914714) passed on code head `399617b06a608168a0054272b990111e40ae6f41` (262 pipeline tests; synthetic FFmpeg and subtitle integration passed).
+- **Validation boundary:** run #823 used synthetic media and deterministic test AI. It does not verify a real source, live provider reliability, the 60-minute-under-10-minute performance target, or Drive OUTPUT publication. AI Producer Chat still returns advisory chat/blueprint content; it does not dispatch rendering.
+
 ## Active architecture
 
 - **Execution:** GitHub Actions cloud runners; no local Android video processing.
 - **Storage:** dedicated Google Drive `AUTOCLIP_INFINITY/INPUT` and `OUTPUT`.
 - **AI:** dynamic, free-first provider routing with bounded fallback and response validation. The real-video workflow can route dynamically across Groq, Gemini, OpenRouter, and Z.AI when their keys are configured. Provider availability, health, and response validity are evaluated per run; no paid service may be activated without separate approval.
 - **Editorial:** AI-first discovery, HARP Hook/Attention/Reveal/Payoff policy, evidence verification, Editing Director, FFmpeg 720×1280 rendering, FFprobe/FFmpeg integrity checks, and post-render Adaptive QC.
+- **Candidate/QC capacity:** the PR #222 draft sets a maximum discovery target of 20 candidates (not a forced quota) and reviews the full rendered inventory in bounded batches of five. This behavior is CI-verified on the PR branch only, pending merge.
 - **Mobile control:** Termux is optional mobile remote-control tooling. Codespaces is optional for development. Cloudflare dashboard/Zero Trust/D1 is not part of the active operating path; production and staging Worker/D1 deploy workflows are archived pending separate explicit approval.
 
 ## Safety and execution rules
