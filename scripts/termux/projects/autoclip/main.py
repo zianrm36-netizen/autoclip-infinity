@@ -95,6 +95,16 @@ def _gh(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:
     )
 
 
+def repository_is_private() -> bool | None:
+    """Return True/False from GitHub metadata; None means privacy could not be verified."""
+    try:
+        result = _gh(["api", f"repos/{REPO}", "--jq", ".private"], timeout=15)
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        return None
+    value = result.stdout.strip().lower()
+    return True if value == "true" else False if value == "false" else None
+
+
 def read_only_status() -> str:
     try:
         result = _gh([
@@ -462,6 +472,11 @@ def dispatch_full_pipeline(
         or not isinstance(campaign_brief_file, str)
     ):
         return "Persetujuan upload, pilihan blueprint, dan nama brief harus berupa nilai yang valid."
+    if use_latest_blueprint and repository_is_private() is not True:
+        return (
+            "Blueprint AI Producer tidak dikirim melalui workflow pada repo publik atau saat "
+            "privasi repo tidak dapat diverifikasi. Jadikan repo privat sebelum mengirim blueprint."
+        )
     if not isinstance(video_file, str) or not video_file.strip():
         return "Nama video wajib dipilih secara eksplisit."
     selected = video_file.strip()
@@ -840,6 +855,11 @@ def format_ai_chat(history: list[dict[str, str]]) -> str:
 
 
 def request_ai_producer_reply(history: list[dict[str, str]], wait_seconds: int = 240) -> str:
+    if repository_is_private() is not True:
+        return (
+            "AI Producer Chat dinonaktifkan pada repo publik atau saat privasi tidak dapat diverifikasi, "
+            "karena percakapan dan blueprint tidak boleh dipublikasikan. Repo harus privat."
+        )
     bounded = history[-12:]
     while bounded and len(json.dumps(bounded, ensure_ascii=False)) > 24000:
         bounded = bounded[1:]
