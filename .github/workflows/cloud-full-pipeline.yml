@@ -47,7 +47,7 @@ concurrency:
 
 jobs:
   full-pipeline:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/cloud-agent-integration-staging' && inputs.confirm_processing == true && (inputs.producer_blueprint_json == '' || github.event.repository.visibility == 'private')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
