@@ -524,7 +524,7 @@ def dispatch_full_pipeline(
             f"dan {confirmation}{blueprint_note}{brief_note}. Pantau hasil di GitHub Actions. " + detail[:240])
 
 
-def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
+def show_render_dialog(connection) -> tuple[str, bool, bool, str] | None:
     """Collect one exact source and the separate optional Drive-upload approval."""
     import termuxgui as tg
 
@@ -553,6 +553,25 @@ def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
         file_buttons[button.id] = name
     if len(names) > 50:
         tg.TextView(activity, f"... {len(names) - 50} file lain tidak ditampilkan di dialog.", root)
+    brief_names, brief_error = available_campaign_brief_files()
+    selected_brief = None
+    brief_buttons = {}
+    if brief_error:
+        tg.TextView(activity, "Campaign brief tidak tersedia: " + brief_error, root)
+    elif brief_names:
+        tg.TextView(activity, "CAMPAIGN BRIEF (OPSIONAL) — pilih satu atau biarkan kosong", root)
+        selected_brief_label = tg.TextView(activity, "Brief: tidak dipilih", root)
+        brief_scroll = tg.NestedScrollView(activity, root)
+        brief_list = tg.LinearLayout(activity, brief_scroll)
+        no_brief = tg.Button(activity, "TANPA BRIEF", brief_list)
+        brief_buttons[no_brief.id] = None
+        for name in brief_names[:30]:
+            button = tg.Button(activity, name, brief_list)
+            brief_buttons[button.id] = name
+        if len(brief_names) > 30:
+            tg.TextView(activity, f"... {len(brief_names) - 30} brief lain tidak ditampilkan.", root)
+    else:
+        selected_brief_label = tg.TextView(activity, "Campaign brief: tidak dipilih (opsional)", root)
     upload_checkbox = tg.Checkbox(
         activity,
         "Saya juga menyetujui upload hasil ke Drive OUTPUT (persetujuan terpisah)",
@@ -579,6 +598,11 @@ def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
         if event.type == tg.Event.click and event.value.get("id") in file_buttons:
             selected_file = file_buttons[event.value.get("id")]
             selected_label.settext(f"Terpilih: {selected_file}")
+        if event.type == tg.Event.click and event.value.get("id") in brief_buttons:
+            selected_brief = brief_buttons[event.value.get("id")]
+            selected_brief_label.settext(
+                f"Brief: {selected_brief or 'tidak dipilih'}"
+            )
         if event.type == tg.Event.click and event.value.get("id") == upload_checkbox.id:
             upload_approved = bool(event.value.get("set"))
         if (
@@ -595,7 +619,7 @@ def show_render_dialog(connection) -> tuple[str, bool, bool] | None:
                 activity.toast("Pilih satu video dari INPUT terlebih dahulu.")
                 continue
             activity.finish()
-            return selected_file, upload_approved, blueprint_approved
+            return selected_file, upload_approved, blueprint_approved, selected_brief or ""
     return None
 
 
