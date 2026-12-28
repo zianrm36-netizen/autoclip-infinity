@@ -300,6 +300,11 @@ def run_pipeline(
             report["files"]["campaign_brief_rules"] = str(brief_rules_path)
             report["campaign_brief_summary"] = campaign_brief_result.get("summary", "")
             report["campaign_brief_unresolved_items"] = campaign_brief_result.get("unresolved_items", [])
+            if report["campaign_brief_unresolved_items"]:
+                report["campaign_brief_status"] = "needs_review"
+                report["status"] = "campaign_brief_needs_review"
+                _write_report(output_dir, report, started_ts)
+                return report
         except Exception as exc:
             report["campaign_brief_status"] = "rejected"
             report["status"] = "campaign_brief_parse_failed"
