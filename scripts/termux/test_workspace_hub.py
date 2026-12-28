@@ -388,6 +388,26 @@ jobs:
             result = panel.show_render_dialog(Connection())
         self.assertEqual(result, ("source.mp4", False, False, "brief.pdf"))
 
+    def test_campaign_brief_inventory_filters_supported_root_level_files(self):
+        from scripts.termux.projects.autoclip import main as panel
+        now = datetime.now(timezone.utc)
+        inventory = {
+            "schema_version": 1, "drive_root": "AUTOCLIP_INFINITY",
+            "connection_status": "connected", "checked_at": now.isoformat(),
+            "folders": {"INPUT": {"files": [
+                {"path": "source.mp4", "name": "source.mp4"},
+                {"path": "brief.pdf", "name": "brief.pdf"},
+                {"path": "brief.txt", "name": "brief.txt"},
+                {"path": "photo.webp", "name": "photo.webp"},
+                {"path": "unsupported.docx", "name": "unsupported.docx"},
+                {"path": "nested/hidden.pdf", "name": "hidden.pdf"},
+            ]}},
+        }
+        self.assertEqual(
+            panel.available_campaign_brief_files(inventory),
+            (["brief.pdf", "brief.txt", "photo.webp"], None),
+        )
+
     def test_dispatch_uses_exact_fresh_input_and_keeps_drive_upload_off_by_default(self):
         from scripts.termux.projects.autoclip import main as panel
         import subprocess
