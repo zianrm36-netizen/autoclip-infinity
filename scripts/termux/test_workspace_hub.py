@@ -613,12 +613,15 @@ jobs:
         self.assertIn("github.ref == 'refs/heads/cloud-agent-integration-staging'", workflow)
         self.assertIn('"rclone", "lsjson"', workflow)
         self.assertIn('for folder in ("INPUT", "OUTPUT")', workflow)
-        self.assertIn("actions/upload-artifact@", workflow)
-        self.assertIn("github.event.repository.visibility == 'private'", workflow)
-        self.assertIn("Skip GitHub artifacts for public repositories", workflow)
         self.assertIn("${{ secrets.RCLONE_REFRESH_TOKEN }}", workflow)
         self.assertNotIn("rclone copy ", workflow)
         self.assertNotIn("rclone delete", workflow)
+    def test_cloud_pipeline_artifacts_are_private_only(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "cloud-full-pipeline.yml").read_text(encoding="utf-8")
+        self.assertIn("actions/upload-artifact@", workflow)
+        self.assertIn("github.event.repository.visibility == 'private'", workflow)
+        self.assertIn("Skip GitHub artifacts for public repositories", workflow)
+
     def test_panel_drive_control_refreshes_read_only_inventory(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
         self.assertIn("def start_drive_inventory()", panel)
