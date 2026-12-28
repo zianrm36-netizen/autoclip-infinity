@@ -143,6 +143,35 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
                     output,
                     router=object(),
                     job_id="REAL-RENDER-INTEGRATION",
+                    producer_blueprint={
+                        "schema_version": 1,
+                        "campaign_type": "restoration_transformation",
+                        "target_audience": "Penonton otomotif",
+                        "objective": "Menunjukkan perubahan yang terlihat",
+                        "creative_concept": "Before and after berbasis bukti",
+                        "campaign_rules": {
+                            "must_include": ["hasil restorasi"],
+                            "must_avoid": ["paling murah"],
+                            "required_cta": "",
+                            "required_hashtags": ["#restorasi", "#honda"],
+                            "platform": "tiktok",
+                            "max_clip_duration_seconds": 40,
+                        },
+                        "clips": [{
+                            "clip_id": "CLIP_01",
+                            "category": "HOOK",
+                            "start_seconds": 1.0,
+                            "end_seconds": 3.0,
+                            "hook": "Kali ini kita bandingkan hasil restorasi ini",
+                            "story_beat": "Tampilkan perubahan kondisi motor",
+                            "on_screen_text": "HASIL RESTORASI",
+                            "text_placement": "upper_third",
+                            "visual_direction": "Fokus pada perubahan yang terlihat",
+                            "subtitle_style": "bold",
+                            "cta": "",
+                            "evidence": "Kali ini kita bandingkan hasil restorasi ini.",
+                        }],
+                    },
                 )
 
             self.assertEqual(report["status"], "completed", report["errors"])
@@ -151,18 +180,25 @@ class TestFullPipelineRealRenderIntegration(unittest.TestCase):
             self.assertEqual(report["counts"]["clips_failed"], 0)
             self.assertEqual(report["quality_control_status"], "passed")
             self.assertEqual(report["counts"]["quality_passed"], 1)
+            self.assertEqual(report["producer_blueprint_status"], "validated")
+            self.assertEqual(report["campaign_compliance_status"], "passed")
+            self.assertEqual(report["counts"]["campaign_compliant"], 1)
 
             report_path = output / "pipeline_report.json"
             story_path = output / "story_candidates.json"
             verified_path = output / "verified_candidates.json"
             quality_path = output / "quality_control.json"
+            compliance_path = output / "campaign_compliance.json"
+            caption_path = output / "campaign_caption.txt"
             clip_path = output / "clips" / report["clips"][0]["filename"]
-            for artifact in (report_path, story_path, verified_path, quality_path, clip_path):
+            for artifact in (report_path, story_path, verified_path, quality_path, compliance_path, caption_path, clip_path):
                 self.assertTrue(artifact.is_file(), f"missing artifact: {artifact}")
 
             persisted = json.loads(report_path.read_text(encoding="utf-8"))
             self.assertEqual(persisted["status"], "completed")
             self.assertEqual(persisted["job_id"], "REAL-RENDER-INTEGRATION")
+            self.assertEqual(persisted["campaign_compliance"]["status"], "passed")
+            self.assertIn("#restorasi", caption_path.read_text(encoding="utf-8"))
 
             # Final release contract: a completed, AI-verified, QC-passed synthetic
             # render is eligible; the same report must fail closed if QC is downgraded.
