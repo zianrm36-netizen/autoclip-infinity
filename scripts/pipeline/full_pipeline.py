@@ -26,8 +26,34 @@ from adaptive_quality_control import assess_rendered_clips  # noqa: E402
 from scene_detection import detect_shot_boundaries  # noqa: E402
 from stage_cache import StageCache  # noqa: E402
 
-ANALYZER_VERSION = "AI_EDITORIAL_1.8"
+ANALYZER_VERSION = "AI_EDITORIAL_1.9"
 DEFAULT_JOB_ID = "PIPELINE-001"
+
+
+def validate_producer_blueprint(
+    raw: Any, segments: list[dict[str, Any]], source_duration: float,
+) -> dict[str, Any]:
+    """Validate an AI Producer plan and ground every clip's evidence in this source transcript."""
+    from scripts.ai_producer_blueprint import validate_blueprint
+
+    blueprint = validate_blueprint(raw)
+    transcript = " ".join(
+        item.get("text", "") for item in segments
+        if isinstance(item, dict) and isinstance(item.get("text"), str)
+    )
+    normalized_source = " ".join(
+        __import__("re").sub(r"[^\w\s]", " ", transcript.casefold()).split()
+    )
+    for index, clip in enumerate(blueprint["clips"]):
+        evidence = " ".join(
+            __import__("re").sub(r"[^\w\s]", " ", clip["evidence"].casefold()).split()
+        )
+        if not evidence or evidence not in normalized_source:
+            raise ValueError(f"producer blueprint clips[{index}] evidence is not grounded in this source transcript")
+        start, end = clip["start_seconds"], clip["end_seconds"]
+        if start is not None and (end is None or end > source_duration):
+            raise ValueError(f"producer blueprint clips[{index}] timestamp exceeds source duration")
+    return blueprint
 
 
 def _source_duration_seconds(video_path: Path, segments: list[dict[str, Any]]) -> float:
@@ -132,6 +158,7 @@ def run_pipeline(
     checkpoint_restore_dir: Path | str | None = None,
     checkpoint_identity: dict[str, str] | None = None,
     enable_visual_analysis: bool | None = None,
+    producer_blueprint: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run visual/campaign intelligence -> AI editorial -> verify -> render -> AI QC.
 
@@ -162,6 +189,8 @@ def run_pipeline(
         "analyzer_version": ANALYZER_VERSION,
         "max_clips": max_clips,
         "min_confidence": min_confidence,
+        "source_duration_seconds": None,
+        "producer_blueprint_status": "not_provided" if producer_blueprint is None else "pending_validation",
         "router_provided": router is not None,
         "editorial_engine": "AI_EDITORIAL_1.0",
         "status": "in_progress",
@@ -195,6 +224,28 @@ def run_pipeline(
         return report
 
     report["counts"]["segments"] = len(segments)
+    source_duration = _source_duration_seconds(video_path, segments)
+    report["source_duration_seconds"] = round(source_duration, 3)
+    validated_blueprint = None
+    if producer_blueprint is not None:
+        try:
+            validated_blueprint = validate_producer_blueprint(
+                producer_blueprint, segments, source_duration
+            )
+        except Exception as exc:
+            report["producer_blueprint_status"] = "rejected"
+            report["status"] = "failed"
+            report["errors"].append(
+                f"producer_blueprint_validation: {type(exc).__name__}: {str(exc)[:240]}"
+            )
+            _write_report(output_dir, report, started_ts)
+            return report
+        report["producer_blueprint_status"] = "validated"
+        blueprint_path = output_dir / "producer_blueprint.json"
+        blueprint_path.write_text(
+            json.dumps(validated_blueprint, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        report["files"]["producer_blueprint"] = str(blueprint_path)
 
     # Resume only when job, source bytes, transcript bytes and stage version match.
     def _file_sha256(path: Path) -> str:
@@ -218,6 +269,12 @@ def run_pipeline(
         ),
         "max_clips": max_clips,
         "min_confidence": min_confidence,
+        "producer_blueprint_sha256": (
+            hashlib.sha256(
+                json.dumps(validated_blueprint, sort_keys=True, ensure_ascii=False).encode("utf-8")
+            ).hexdigest()
+            if validated_blueprint is not None else None
+        ),
     }
     stage_cache = StageCache(
         save_dir=checkpoint_dir,
@@ -293,6 +350,23 @@ def run_pipeline(
         }
 
     campaign_result = _cached_stage("campaign_intelligence", "campaign-v2-grounded-fallback", _analyze_campaign)
+    if validated_blueprint is not None:
+        strategy = campaign_result.get("strategy")
+        if not isinstance(strategy, dict):
+            strategy = {
+                "campaign_type": validated_blueprint["campaign_type"],
+                "confidence": 0,
+                "evidence_basis": "transcript",
+                "evidence": [clip["evidence"] for clip in validated_blueprint["clips"][:3]],
+                "audience_promise": validated_blueprint["objective"][:120],
+                "primary_angle": validated_blueprint["creative_concept"][:120],
+                "hook_strategy": "Gunakan blueprint sebagai arahan kreatif; bukti dan timestamp tetap berasal dari sumber.",
+                "narrative_arc": "Pertahankan urutan Hook, Attention, Reveal, Payoff dari bukti sumber.",
+                "cta_strategy": "Gunakan CTA blueprint hanya jika sesuai bukti dan aturan campaign.",
+            }
+        strategy["producer_blueprint"] = validated_blueprint
+        campaign_result["strategy"] = strategy
+        campaign_result["producer_blueprint_status"] = "validated"
     campaign_path = output_dir / "campaign_strategy.json"
     campaign_path.write_text(json.dumps(campaign_result, indent=2, ensure_ascii=False), encoding="utf-8")
     report["files"]["campaign_strategy"] = str(campaign_path)
@@ -307,7 +381,6 @@ def run_pipeline(
 
     # 5. AI Editorial Intelligence discovers and scores story candidates.
     editorial_started = time.perf_counter()
-    source_duration = _source_duration_seconds(video_path, segments)
     discovery_result = _cached_stage(
         "editorial_discovery",
         ANALYZER_VERSION,
