@@ -725,6 +725,19 @@ jobs:
         self.assertNotIn("name: autoclip-full-pipeline-result\n", workflow)
         self.assertNotIn("github.event.repository.visibility == 'private'", workflow)
 
+    def test_full_pipeline_relay_is_owner_guarded_encrypted_and_input_only(self):
+        workflow = (Path(__file__).resolve().parents[2] / ".github" / "workflows" / "staging-full-pipeline-dispatch-relay.yml").read_text(encoding="utf-8")
+        self.assertIn('github.actor == \'zianrm36-netizen\'', workflow)
+        self.assertIn('vars.AUTOCLIP_CLIENT_PUBLIC_KEY_B64', workflow)
+        self.assertIn('gpg --batch --show-keys', workflow)
+        self.assertIn('cloud-full-pipeline.yml', workflow)
+        self.assertIn('tikmate.app_7713142697971797268.mp4', workflow)
+        self.assertIn('confirm_processing: "true"', workflow)
+        self.assertIn('confirm_drive_upload: "false"', workflow)
+        self.assertNotIn('confirm_drive_upload: "true"', workflow)
+        self.assertNotIn('gdrive:OUTPUT', workflow)
+        self.assertIn('".autoclip/dispatch/pipeline-trigger.txt"', workflow)
+
     def test_panel_drive_control_refreshes_read_only_inventory(self):
         panel = (Path(__file__).parent / "projects" / "autoclip" / "main.py").read_text(encoding="utf-8")
         self.assertIn("def start_drive_inventory()", panel)
