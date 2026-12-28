@@ -340,8 +340,12 @@ def system_status() -> str:
 def available_input_files(inventory: object = None, now: datetime | None = None) -> tuple[list[str], str | None]:
     """Return exact root-level INPUT filenames only from a fresh read-only inventory."""
     data = DRIVE_INVENTORY if inventory is None else inventory
-    if not isinstance(data, dict) or data.get("schema_version") != 1:
-        return [], "Inventaris Drive belum tersedia. Tekan DRIVE ↻ terlebih dahulu."
+    if (
+        not isinstance(data, dict) or data.get("schema_version") != 1
+        or data.get("drive_root") != "AUTOCLIP_INFINITY"
+        or data.get("connection_status") != "connected"
+    ):
+        return [], "Inventaris Drive belum tersedia atau bukan root AUTOCLIP_INFINITY. Tekan DRIVE ↻ terlebih dahulu."
     try:
         checked = datetime.fromisoformat(str(data.get("checked_at")).replace("Z", "+00:00"))
         if checked.tzinfo is None:
@@ -382,6 +386,9 @@ def dispatch_full_pipeline(video_file: str, confirm_drive_upload: bool = False) 
         return error
     if selected not in available:
         return "Nama file tidak cocok dengan inventaris INPUT terbaru. Refresh Drive dan pilih satu file yang terdaftar."
+    audit = render_readiness_audit()
+    if "HASIL: KONTRAK KEAMANAN LOLOS PEMERIKSAAN STATIS." not in audit:
+        return "Dispatch diblokir oleh audit keamanan RENDER. " + format_render_audit_summary(audit)
     job_id = "AUTOCLIP-" + uuid.uuid4().hex[:16].upper()
     try:
         result = _gh([
@@ -825,7 +832,7 @@ def run_gui() -> None:
 
         status = tg.TextView(
             activity,
-            "AI Producer memakai AI Router provider gratis. Chat tidak menjalankan render atau upload.",
+            "AI Producer memakai AI Router gratis. RENDER berjalan terpisah dan selalu meminta persetujuan processing; upload Drive tetap opsional dengan persetujuan kedua.",
             root,
             selectabletext=True,
         )
