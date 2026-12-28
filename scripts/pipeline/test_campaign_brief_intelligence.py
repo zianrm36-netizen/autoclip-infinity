@@ -93,8 +93,12 @@ class CampaignBriefIntelligenceTests(unittest.TestCase):
             merge_campaign_rules({"required_cta": "CTA A"}, {"required_cta": "CTA B"})
         with self.assertRaisesRegex(ValueError, "conflicting platforms"):
             merge_campaign_rules({"platform": "tiktok"}, {"platform": "instagram_reels"})
-        with self.assertRaisesRegex(ValueError, "both require and prohibit"):
-            merge_campaign_rules({"must_include": ["Honda"]}, {"must_avoid": ["Honda"]})
+        with self.assertRaisesRegex(ValueError, "overlapping phrases"):
+            merge_campaign_rules({"must_include": ["Honda ADV"]}, {"must_avoid": ["Honda"]})
+        with self.assertRaisesRegex(ValueError, "required CTA contains"):
+            merge_campaign_rules({"must_avoid": ["diskon"]}, {"required_cta": "Klaim diskon sekarang"})
+        with self.assertRaisesRegex(ValueError, "required hashtag contains"):
+            merge_campaign_rules({"must_avoid": ["honda"]}, {"required_hashtags": ["#honda"]})
 
     def test_prompt_treats_brief_as_untrusted_data_and_does_not_invent_rules(self):
         router = FakeRouter([self.valid_response()])
