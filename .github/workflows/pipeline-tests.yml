@@ -96,7 +96,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ffmpeg poppler-utils tesseract-ocr tesseract-ocr-ind fonts-dejavu-core
           ffmpeg -filters | grep -E ' subtitles '
-          tesseract --list-langs | grep -E '^(eng|ind)      - name: Compile Python packages
+          tesseract --list-langs | grep -E '^(eng|ind)$'
         run: |
           python -m compileall -q router scripts
 
