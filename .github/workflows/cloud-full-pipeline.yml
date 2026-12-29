@@ -531,9 +531,11 @@ jobs:
               )
           passed = int(report.get("counts", {}).get("quality_passed", 0))
           rendered = list((output_dir / "clips").rglob("*.mp4")) if (output_dir / "clips").is_dir() else []
-          if passed < 1 or not rendered:
+          required_clips = 3
+          if passed < required_clips or len(rendered) < required_clips:
               raise SystemExit(
-                  f"Pipeline reported completion without a QC-passed MP4 (passed={passed}, mp4_files={len(rendered)}); "
+                  f"Pipeline did not produce the required three independently QC-passed clips "
+                  f"(required={required_clips}, passed={passed}, mp4_files={len(rendered)}); "
                   "refusing to label this run successful or upload it."
               )
           print(f"PRODUCTION_READY_MP4_COUNT={len(rendered)}")

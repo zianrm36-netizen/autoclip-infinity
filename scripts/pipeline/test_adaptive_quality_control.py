@@ -128,8 +128,13 @@ class AdaptiveQualityControlTests(unittest.TestCase):
         self.assertEqual(result["clips_reviewed"], 6)
         self.assertEqual(result["clips_passed"], 6)
         self.assertEqual([item["index"] for item in result["clips"]], list(range(6)))
-        self.assertEqual(len(router.calls), 2)
+        self.assertEqual(len(router.calls), 7)  # one repair retry, then one request per clip
         self.assertEqual(result["diagnostics"]["batch_count"], 2)
+        for call in router.calls:
+            prompt = call[0]["content"]
+            self.assertEqual(prompt.count('"filename"'), 1)
+        self.assertEqual(router.calls[1][0]["content"].count("HOOK_01_0s.mp4"), 1)
+        self.assertIn('"index":0', router.calls[1][0]["content"])
 
     def test_product_review_qc_distinguishes_spoken_specs_from_live_stress_tests(self):
         prompt = _build_review_prompt(
@@ -278,9 +283,12 @@ class AdaptiveQualityControlTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "review")
         self.assertIn("ai_quality_review_unavailable", result["reason"])
-        self.assertEqual(result["diagnostics"]["stage"], "ai_review")
-        self.assertEqual(result["diagnostics"]["error_type"], "ValueError")
-        self.assertIn("not valid JSON", result["diagnostics"]["error_message"])
+        self.assertEqual(result["diagnostics"]["stage"], "independent_ai_review")
+        self.assertEqual(len(result["diagnostics"]["clips"]), 1)
+        clip_diagnostic = result["diagnostics"]["clips"][0]
+        self.assertEqual(clip_diagnostic["index"], 0)
+        self.assertEqual(clip_diagnostic["error_type"], "ValueError")
+        self.assertIn("not valid JSON", clip_diagnostic["error_message"])
         self.assertEqual(result["clips"][0]["status"], "review")
 
 
