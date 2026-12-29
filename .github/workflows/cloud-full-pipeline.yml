@@ -496,18 +496,6 @@ jobs:
               "fallback_reason": report.get("ai_editorial_fallback_reason"),
               "accepted_count": report["counts"].get("candidates", 0),
               "rejected_count": report["counts"].get("editorial_rejected", 0),
-              "rejection_reasons": editorial_rejections,
-          }, ensure_ascii=False))
-          # Bounded editorial diagnostics: expose validator reasons, never raw transcript or model payload.
-          editorial_rejections = report.get("editorial_rejected_candidates", [])
-          print("EDITORIAL_DIAGNOSTICS:", json.dumps({
-              "status": report.get("ai_editorial_status"),
-              "provider": report.get("ai_editorial_provider_used"),
-              "recovery_attempts": report.get("ai_editorial_recovery_attempts"),
-              "repair_attempted": report.get("ai_editorial_repair_attempted"),
-              "fallback_reason": report.get("ai_editorial_fallback_reason"),
-              "accepted_count": report["counts"].get("candidates", 0),
-              "rejected_count": report["counts"].get("editorial_rejected", 0),
               "rejection_reasons": [
                   {"index": item.get("index"), "reason": str(item.get("reason", ""))[:180]}
                   for item in editorial_rejections[:8] if isinstance(item, dict)
