@@ -739,7 +739,7 @@ class EditorialDiscoveryTests(unittest.TestCase):
             [item["start_seconds"] for item in result["candidates"]],
             [0.0, 40.0],
         )
-        self.assertIn("kandidat valid", router.calls[1][0]["content"])
+        self.assertIn("kandidat valid", router.calls[2][0]["content"])
 
 if __name__=="__main__":
     unittest.main()
