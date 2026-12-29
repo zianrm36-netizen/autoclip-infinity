@@ -771,7 +771,7 @@ def discover_candidates(segments,scenes,campaign_result,router,source_duration,m
             )
             result["candidates"] = accepted_history[:max_candidates]
             result["candidates_after"] = len(result["candidates"])
-            target_count = min(MIN_TARGET_CANDIDATES, max_candidates)
+            target_count = min(MIN_TARGET_CANDIDATES, max_candidates, max(1, int(float(source_duration) // MIN_CLIP_SECONDS)) )
             if len(result["candidates"]) >= target_count or attempt == 2:
                 result["repair_attempted"]=attempt > 0
                 result["recovery_attempts"]=attempt + 1
