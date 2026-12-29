@@ -284,8 +284,11 @@ class AdaptiveQualityControlTests(unittest.TestCase):
         self.assertEqual(result["status"], "review")
         self.assertIn("ai_quality_review_unavailable", result["reason"])
         self.assertEqual(result["diagnostics"]["stage"], "independent_ai_review")
-        self.assertEqual(result["diagnostics"]["error_type"], "ValueError")
-        self.assertIn("not valid JSON", result["diagnostics"]["error_message"])
+        self.assertEqual(len(result["diagnostics"]["clips"]), 1)
+        clip_diagnostic = result["diagnostics"]["clips"][0]
+        self.assertEqual(clip_diagnostic["index"], 0)
+        self.assertEqual(clip_diagnostic["error_type"], "ValueError")
+        self.assertIn("not valid JSON", clip_diagnostic["error_message"])
         self.assertEqual(result["clips"][0]["status"], "review")
 
 
