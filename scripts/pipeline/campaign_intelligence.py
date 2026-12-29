@@ -261,19 +261,22 @@ def analyze_campaign(
                     "dari kutipan verbatim yang benar-benar ada di transcript/visual_scenes. "
                     "Pastikan semua field wajib terisi dan panjang teks sesuai batas."
                 )
-    if "campaign evidence tidak ditemukan" in last_error.casefold():
-        fallback = _grounded_fallback_strategy(segments)
-        return {
-            "status": "degraded",
-            "reason": "ai_evidence_validation_failed; using transcript-grounded fallback",
-            "strategy": fallback,
-            "provider": "deterministic_grounded_fallback",
-            "repair_attempted": True,
-            "execution_authorized": False,
-            "drive_write_authorized": False,
-        }
+    # A transient provider outage must not erase a conservative campaign
+    # classification that can be grounded directly in the transcript. This
+    # strategy is advisory only; editorial discovery, AI verification, and QC
+    # remain independent gates before any clip can be considered production-ready.
+    fallback = _grounded_fallback_strategy(segments)
+    reason = (
+        "ai_evidence_validation_failed"
+        if "campaign evidence tidak ditemukan" in last_error.casefold()
+        else "ai_provider_unavailable"
+    )
     return {
-        "status": "unavailable", "reason": f"strategy_error:{last_error}",
-        "strategy": None, "repair_attempted": True,
-        "execution_authorized": False, "drive_write_authorized": False,
+        "status": "degraded",
+        "reason": f"{reason}; using transcript-grounded fallback ({last_error[:120]})",
+        "strategy": fallback,
+        "provider": "deterministic_grounded_fallback",
+        "repair_attempted": True,
+        "execution_authorized": False,
+        "drive_write_authorized": False,
     }

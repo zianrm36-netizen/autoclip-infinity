@@ -142,14 +142,22 @@ class CampaignIntelligenceTests(unittest.TestCase):
         self.assertFalse(result["execution_authorized"])
         self.assertFalse(result["drive_write_authorized"])
 
-    def test_provider_failure_returns_unavailable(self):
+    def test_provider_failure_uses_transcript_grounded_degraded_strategy(self):
         class Failed:
             ok = False
             content = ""
-        result = analyze_campaign([{"text": "contoh"}], [], [], Router(Failed()))
-        self.assertEqual(result["status"], "unavailable")
-        self.assertIsNone(result["strategy"])
+        segments = [
+            {"text": "Proses restorasi motor ini dimulai dari kondisi awal."},
+            {"text": "Bagian bodi sedang dicat dan diperbaiki."},
+            {"text": "Setelah proses pengecatan, tampilannya berubah."},
+        ]
+        result = analyze_campaign(segments, [], [], Router(Failed()))
+        self.assertEqual(result["status"], "degraded")
+        self.assertEqual(result["strategy"]["campaign_type"], "restoration_transformation")
+        self.assertEqual(result["provider"], "deterministic_grounded_fallback")
+        self.assertTrue(result["strategy"]["evidence"])
         self.assertFalse(result["execution_authorized"])
+        self.assertFalse(result["drive_write_authorized"])
 
     def test_empty_evidence_does_not_call_provider(self):
         router = Router()
