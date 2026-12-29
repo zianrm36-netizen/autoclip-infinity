@@ -504,6 +504,10 @@ def run_pipeline(
     )
     candidates = discovery_result.get("candidates", [])
     rejected_candidates = discovery_result.get("rejected_candidates", [])
+    report["editorial_rejected_candidates"] = [
+        {"index": item.get("index"), "reason": str(item.get("reason", ""))[:180]}
+        for item in rejected_candidates[:8] if isinstance(item, dict)
+    ]
     report["ai_editorial_status"] = discovery_result.get("status", "unavailable")
     report["ai_editorial_provider_used"] = discovery_result.get("ai_provider_used")
     report["ai_editorial_fallback_reason"] = discovery_result.get("fallback_reason")
