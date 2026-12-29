@@ -133,8 +133,8 @@ class AdaptiveQualityControlTests(unittest.TestCase):
         for call in router.calls:
             prompt = call[0]["content"]
             self.assertEqual(prompt.count('"filename"'), 1)
-        self.assertIn("clip-0.mp4", router.calls[0][0]["content"])
-        self.assertNotIn("clip-1.mp4", router.calls[0][0]["content"])
+        self.assertEqual(router.calls[1][0]["content"].count("HOOK_01_0s.mp4"), 1)
+        self.assertIn('"index":0', router.calls[1][0]["content"])
 
     def test_product_review_qc_distinguishes_spoken_specs_from_live_stress_tests(self):
         prompt = _build_review_prompt(
@@ -283,7 +283,7 @@ class AdaptiveQualityControlTests(unittest.TestCase):
             )
         self.assertEqual(result["status"], "review")
         self.assertIn("ai_quality_review_unavailable", result["reason"])
-        self.assertEqual(result["diagnostics"]["stage"], "ai_review")
+        self.assertEqual(result["diagnostics"]["stage"], "independent_ai_review")
         self.assertEqual(result["diagnostics"]["error_type"], "ValueError")
         self.assertIn("not valid JSON", result["diagnostics"]["error_message"])
         self.assertEqual(result["clips"][0]["status"], "review")
