@@ -446,7 +446,7 @@ def run_pipeline(
             "execution_authorized": False, "drive_write_authorized": False,
         }
 
-    campaign_result = _cached_stage("campaign_intelligence", "campaign-v2-grounded-fallback", _analyze_campaign)
+    campaign_result = _cached_stage("campaign_intelligence", "campaign-v3-provider-outage-grounded-fallback", _analyze_campaign)
     if validated_blueprint is not None or campaign_brief_result is not None:
         strategy = campaign_result.get("strategy")
         if not isinstance(strategy, dict):
