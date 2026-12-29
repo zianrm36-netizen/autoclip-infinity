@@ -1,5 +1,5 @@
 Owner-authorized staging full-pipeline QC diagnostic rerun.
-Request nonce: 2026-12-29-qc-diagnostics-02
+Request nonce: 2026-12-29-post-pr229-independent-qc-01.
 Exact source: tikmate.app_7713142697971797268.mp4.
 Language: id.
 Processing approved for QC diagnosis and repair verification.
