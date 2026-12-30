@@ -521,11 +521,15 @@ def prepare_runtime(heartbeat: Heartbeat):
 
 
 def require_successful_pipeline(report: dict) -> str:
-    """Require a deliverable terminal state and at least one rendered clip before upload."""
+    """Require a rendered terminal state and at least one clip for artifact delivery.
+
+    QC warnings remain attached to the report and never become PASS. Drive
+    publication has its own stricter eligibility gate and separate consent.
+    """
     if not isinstance(report, dict):
         raise RuntimeError("Pipeline returned a malformed report")
     status = report.get("status", "failed")
-    if status != "completed":
+    if status not in {"completed", "completed_with_qc_warnings"}:
         raise RuntimeError(f"Pipeline ended with status: {status}")
     counts = report.get("counts")
     if not isinstance(counts, dict):
