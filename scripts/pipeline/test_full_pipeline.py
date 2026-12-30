@@ -603,7 +603,7 @@ class TestRunPipelineFlow(unittest.TestCase):
             verify.assert_not_called()
             render.assert_not_called()
 
-    def test_quality_review_is_reported_and_blocks_completed_state(self):
+    def test_quality_review_is_reported_without_blocking_rendered_production(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
             video, srt, out = make_video(root), make_srt(root), root / "out"
@@ -621,7 +621,9 @@ class TestRunPipelineFlow(unittest.TestCase):
                  patch.object(FP, "render_all", return_value=render_results), \
                  patch.object(FP, "assess_rendered_clips", return_value=_fake_quality_control(render_results, "review")):
                 report = FP.run_pipeline(video, srt, out, router=object())
-            self.assertEqual(report["status"], "completed_qc_review")
+            self.assertEqual(report["status"], "completed_with_qc_warnings")
+            self.assertEqual(report["production_status"], "rendered")
+            self.assertEqual(report["quality_control"]["clips_review"], 1)
             self.assertEqual(report["quality_control_status"], "review")
             self.assertTrue((out / "quality_control.json").is_file())
             self.assertEqual(report["counts"]["quality_review"], 1)
