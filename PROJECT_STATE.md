@@ -1,25 +1,31 @@
 # AUTOCLIP INFINITY — CURRENT PROJECT STATE
 
-**Last updated:** 2026-12-28  
+**Last updated:** 2026-12-30  
 **Repository:** `zianrm36-netizen/autoclip-infinity`  
-**Main code baseline after docs PR #201 (before this status refresh):** `85d9948ac1b731fb99471b9618d42a53d6b0f3fa`  
-**Staging code baseline after PR #205 (before this docs-only PR):** `6bcc498dcac9e3a0263624e3aa6ca75749157f85`  
-**Status:** Engineering hardening and CI are green on main and staging. Cloudflare deployment workflows are archived on both branches. Real-source QC and publication verification remain open; production readiness is not claimed.
+**Staging branch:** `cloud-agent-integration-staging`  
+**Latest staging head:** `662136063016488fa5b89303fe0eb93201ec20d8`  
+**Status:** Engineering CI is green on the latest staging head. Real-source processing remains blocked by live AI Editorial provider failures; no real MP4 has passed the current end-to-end QC gate. Production readiness is **not claimed**.
 
-## Latest readiness work — PR #222 (2026-12-28)
+## Latest readiness work — 2026-12-30
 
-- **PR #222:** [candidate scaling, complete QC coverage, Termux dispatch, AI Producer, and campaign rules](https://github.com/zianrm36-netizen/autoclip-infinity/pull/222) is open as a draft on `work/production-readiness-roadmap`, based on `cloud-agent-integration-staging`. It is not merged.
-- **Latest tested code head:** `93ec5ecebe377eac1af728fb08365ada29e5847e`.
-- **Pipeline CI:** [run #52228816519](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52228816519) SUCCESS on that head. The pipeline/verifier/renderer suite ran 280 tests; AI Router, HARP, Cloud Runner/QC, intake/idempotency, supervisor, preflight, recovery, OAuth bootstrap, and optional CLI suites also passed.
-- **Termux/AI Producer CI:** [run #52228816330](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52228816330) SUCCESS on the same head; 71 tests passed, including native source-selection dialogs, separate processing/upload consent, blueprint persistence, and guarded workflow dispatch.
-- **Workflow security/syntax:** [run #52228816329](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52228816329) SUCCESS; both Zizmor and Actionlint passed.
-- **Renderer integration evidence:** CI generated a synthetic 32-second source, rendered a real 720x1280 MP4 with FFmpeg, decoded the media, and passed subtitle rendering. The same integration exercises campaign rules and confirms a mandatory-rule violation blocks rendering. This is synthetic-media validation, not a real-source benchmark.
-- **QC scaling:** editorial discovery has a maximum target of 20 candidates (not a forced quota). Adaptive QC reviews every rendered clip in batches of at most five, preserves global indices and diagnostics, and fails closed unless the full inventory passes.
-- **Termux RENDER control:** the PR adds a native picker for supported root-level video files from a fresh read-only AUTOCLIP_INFINITY Drive INPUT inventory. It verifies exact filenames and staging workflow safety compatibility before dispatch. Processing approval is explicit; Drive OUTPUT upload remains a separate unchecked-by-default approval.
-- **AI Producer integration:** blueprints are saved locally with restrictive permissions and a seven-day expiry, then optionally attached to RENDER. Supplied evidence is checked against the selected transcript; mismatches and out-of-source timestamps are rejected before AI/rendering. Creative-only blueprints may omit evidence rather than fabricate quotes; suggested timestamps are not passed to AI stages.
-- **Text campaign rules:** pasted brief text can produce `must_include`, `must_avoid`, required CTA, hashtags, platform, and 25–60 second maximum-duration rules. Exact phrase and duration checks run before rendering; non-compliant candidates are removed, and rendering is blocked if none remain. Hashtags/CTA are written to `campaign_caption.txt`. Visual/semantic requirements remain AI-advisory/QC, not a complete deterministic lock.
-- **Performance evidence:** Whisper model caching and `performance_report.json` record source preflight, download, audio extraction, Whisper, and pipeline timings, real-time factor, and a labelled 60-minute estimate. No actual 60-minute source benchmark has been run.
-- **Remaining limits:** live provider reliability, real-source quality, the 60-minute-under-10-minute target, PDF/image campaign-brief ingestion, broader visual/semantic campaign enforcement, and on-device Termux:GUI testing remain open. No real user video or Drive OUTPUT write was performed by these code changes.
+- **PR #230** — merged: bounded AI Editorial diagnostics. The pipeline reports editorial status, provider/fallback reason, attempt count, accepted/rejected candidate counts, and bounded rejection reasons without exposing transcript or raw model payload.
+- **PR #231** — merged: campaign classification now retains a conservative transcript-grounded degraded strategy when AI providers are unavailable. This is advisory only; AI Editorial discovery, AI verification, rendering, and QC remain independent gates.
+- **PR #232** — merged: campaign stage cache version bumped to invalidate stale campaign classification results and ensure the new fallback semantics are used.
+- **PR #222** — merged: candidate ceiling up to 20 (not a forced quota), adaptive QC coverage across all rendered clips in batches of at most five, encrypted Termux result delivery, AI Producer blueprint handling, and separate processing/Drive-upload consent.
+- **Latest staging Pipeline Tests:** [run #52577454094](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52577454094) SUCCESS on `662136063016488fa5b89303fe0eb93201ec20d8`.
+- **Latest staging Cloud Runner validation:** [run #52577453900](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52577453900) SUCCESS on `662136063016488fa5b89303fe0eb93201ec20d8`. Push-triggered validation only; no queue claim or real processing occurred.
+- **Workflow Quality/Security Audit:** last verified SUCCESS [run #52573307746](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52573307746) on earlier staging SHA `d09566331d9ca3aef10e66d303bd4ca37fce437f`. It has not yet been rerun on `662136063016488fa5b89303fe0eb93201ec20d8`; latest PR #231/#232 changed Python pipeline code, not workflow files.
+- **Latest real-source run:** [run #52574270791](https://github.com/zianrm36-netizen/autoclip-infinity/actions/runs/52574270791) FAILED during AI Editorial. Source download, validation, audio extraction, and Whisper transcription succeeded. Editorial diagnostics showed Gemini `server_error` twice and OpenRouter `empty_response` twice; zero candidates were accepted, zero clips were rendered, and QC did not run. Drive upload was skipped.
+- **Performance evidence from run #52574270791:** source duration 216.806 seconds; measured processing 354.092 seconds; real-time factor 1.6332. The scaled estimate for a 60-minute source was 5,879.6 seconds, so the target of processing 60 minutes in under 10 minutes is **not met** by current evidence.
+- **Drive upload remains disabled** for the first real-source verification. No Drive OUTPUT write, production deployment, or paid-service activation was performed.
+
+## Current release gates
+
+1. Dispatch a fresh manual full-pipeline run from staging head `662136063016488fa5b89303fe0eb93201ec20d8` using the exact approved INPUT filename, `confirm_processing=true`, and `confirm_drive_upload=false`. The current GitHub connector has no workflow-dispatch operation, so this action must be initiated from the user's Termux Workspace Hub or GitHub Actions UI.
+2. Inspect per-provider diagnostics and verify AI Editorial returns grounded candidates. Do not reuse prior-run decisions or cache state as current-run approval.
+3. Verify AI verification, Editing Director, FFmpeg output, subtitles, 720x1280 dimensions, media decode, every clip's QC evidence, and final QC status `passed`.
+4. Measure real runtime on a longer source. The under-10-minute/60-minute performance target remains unproven and current scaled estimate is substantially above target.
+5. Only after the output has been inspected, obtain separate explicit approval for any Drive OUTPUT write. No upload consent is implied by processing consent.
 
 ## Current architecture
 
