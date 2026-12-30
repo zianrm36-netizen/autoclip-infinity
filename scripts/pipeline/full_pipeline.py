@@ -781,12 +781,20 @@ def run_pipeline(
         report["errors"].append(f"all {len(failed)} clips failed to render")
     elif failed:
         report["status"] = "completed_partial"
-    elif quality_result["status"] == "rejected":
-        report["status"] = "quality_rejected"
     elif quality_result["status"] != "passed":
-        report["status"] = "completed_qc_review"
+        # Production completion is independent from editorial QC disposition.
+        # Preserve per-clip PASS/REVIEW/REJECT labels and warnings in the report,
+        # but do not discard a technically rendered batch solely because an
+        # editorial reviewer rejected or could not confidently assess a clip.
+        report["status"] = "completed_with_qc_warnings"
+        report["production_status"] = "rendered"
+        report["delivery_note"] = (
+            "Rendered clips are available with per-clip QC labels; "
+            "REVIEW/REJECT items are not represented as quality PASS."
+        )
     else:
         report["status"] = "completed"
+        report["production_status"] = "rendered"
 
     _write_report(output_dir, report, started_ts)
     return report
