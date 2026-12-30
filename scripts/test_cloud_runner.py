@@ -924,6 +924,29 @@ class PipelineUploadGuardTests(unittest.TestCase):
             "completed",
         )
 
+    def test_allows_rendered_artifact_delivery_with_explicit_qc_warnings(self):
+        self.assertEqual(
+            require_successful_pipeline({
+                "status": "completed_with_qc_warnings",
+                "production_status": "rendered",
+                "counts": {"clips_rendered": 1, "clips_failed": 0},
+                "quality_control": {
+                    "status": "rejected",
+                    "clips": [{"status": "rejected", "filename": "clip.mp4"}],
+                },
+            }),
+            "completed_with_qc_warnings",
+        )
+
+    def test_still_blocks_legacy_quality_rejected_and_partial_states(self):
+        for status in ("quality_rejected", "completed_qc_review", "completed_partial"):
+            with self.subTest(status=status):
+                with self.assertRaisesRegex(RuntimeError, "Pipeline ended with status"):
+                    require_successful_pipeline({
+                        "status": status,
+                        "counts": {"clips_rendered": 1, "clips_failed": 0},
+                    })
+
     def test_blocks_partial_render_even_when_some_clips_succeeded(self):
         with self.assertRaisesRegex(RuntimeError, "Pipeline ended with status"):
             require_successful_pipeline({
