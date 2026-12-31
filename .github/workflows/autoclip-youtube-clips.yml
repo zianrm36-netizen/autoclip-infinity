@@ -348,6 +348,59 @@ jobs:
               largest = sorted(found, key=lambda f:f[2]*f[3], reverse=True)[:max(1,len(samples))]
               return largest, f"{len(found)} deteksi wajah pada sampling 0,5 detik"
 
+          def trim_silence_video(video_path, clip_start, clip_end, words, clip_index):
+              """Remove >0.7s silent intervals and remap word timestamps to the compacted timeline."""
+              duration = clip_end - clip_start
+              detect = subprocess.run([
+                  "ffmpeg","-hide_banner","-i",str(video_path),"-ss",f"{clip_start:.3f}",
+                  "-t",f"{duration:.3f}","-af","silencedetect=noise=-35dB:d=0.7","-f","null","-"
+              ],capture_output=True,text=True,timeout=90)
+              log = (detect.stderr or "") + "\n" + (detect.stdout or "")
+              starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)",log)]
+              ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9.]+)",log)]
+              intervals = []
+              cursor = 0.0
+              for si, st in enumerate(starts):
+                  en = ends[si] if si < len(ends) else duration
+                  st = max(cursor,min(duration,st)); en = max(st,min(duration,en))
+                  if st-cursor > 0.02:
+                      intervals.append((cursor,st))
+                  cursor = max(cursor,en)
+              if duration-cursor > 0.02:
+                  intervals.append((cursor,duration))
+              intervals = [(a,b) for a,b in intervals if b-a > 0.04]
+              if not starts or len(intervals) < 2:
+                  return None, words, duration
+              trimmed = output / f"clip-{clip_index}-silence-trimmed.mp4"
+              graph = []
+              labels = []
+              for n,(a,b) in enumerate(intervals):
+                  graph.append(f"[0:v]trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS[v{n}]")
+                  graph.append(f"[0:a]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS[a{n}]")
+                  labels.extend([f"[v{n}]",f"[a{n}]"])
+              graph.append("".join(labels)+f"concat=n={len(intervals)}:v=1:a=1[vout][aout]")
+              try:
+                  subprocess.run(["ffmpeg","-y","-ss",f"{clip_start:.3f}","-i",str(video_path),
+                                  "-t",f"{duration:.3f}","-filter_complex",";".join(graph),
+                                  "-map","[vout]","-map","[aout]","-c:v","libx264","-preset","veryfast",
+                                  "-c:a","aac","-b:a","128k",str(trimmed)],
+                                 check=True,capture_output=True,text=True,timeout=180)
+              except Exception as error:
+                  print(f"POTONG DIAM fallback klip {clip_index}: {type(error).__name__}; timeline asli dipakai")
+                  return None, words, duration
+              mapped = []
+              for word in words:
+                  ws,we=float(word["start"]),float(word["end"])
+                  offset=0.0
+                  for a,b in intervals:
+                      left,right=max(ws,a),min(we,b)
+                      if right>left:
+                          mapped.append({"start":offset+(left-a),"end":offset+(right-a),"text":word["text"]})
+                      offset += b-a
+              new_duration=sum(b-a for a,b in intervals)
+              print(f"POTONG DIAM klip {clip_index}: {duration-new_duration:.2f}s dihapus; karaoke/B-roll dipetakan ulang")
+              return trimmed,mapped,new_duration
+
           def pixabay_search(query):
               key = os.environ.get("PIXABAY_API_KEY", "").strip()
               if not key:
@@ -493,9 +546,16 @@ jobs:
               draw = []
               font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
               if os.environ.get("JUDUL_PEMBUKA","ya") == "ya" and hook:
-                  safe_text_file(output / f"hook-{clip_index}.txt", hook)
+                  hook_words = hook.split()
+                  highlight = hook_words[0] if hook_words else hook
+                  remainder = " ".join(hook_words[1:])
+                  safe_text_file(output / f"hook-{clip_index}.txt", remainder)
+                  safe_text_file(output / f"hook-highlight-{clip_index}.txt", highlight)
                   hookfile = str((output / f"hook-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
-                  draw.append(f"drawtext=fontfile={font}:textfile='{hookfile}':fontcolor=white:fontsize=42:line_spacing=8:box=1:boxcolor=black@0.58:boxborderw=18:x=(w-text_w)/2:y=h*0.18:enable='between(t,0,3)'")
+                  highlightfile = str((output / f"hook-highlight-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
+                  draw.append(f"drawtext=fontfile={font}:textfile='{highlightfile}':fontcolor=yellow:fontsize=42:box=1:boxcolor=black@0.58:boxborderw=18:x=(w-text_w)/2:y=h*0.16:enable='between(t,0,3)'")
+                  if remainder:
+                      draw.append(f"drawtext=fontfile={font}:textfile='{hookfile}':fontcolor=white:fontsize=38:box=1:boxcolor=black@0.58:boxborderw=18:x=(w-text_w)/2:y=h*0.21:enable='between(t,0,3)'")
               watermark = os.environ.get("WATERMARK","").strip()
               if watermark:
                   safe_text_file(output / f"watermark-{clip_index}.txt", watermark)
@@ -505,7 +565,7 @@ jobs:
               if cta:
                   safe_text_file(output / f"cta-{clip_index}.txt", cta)
                   cf = str((output / f"cta-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
-                  draw.append(f"drawtext=fontfile={font}:textfile='{cf}':fontcolor=white:fontsize=32:box=1:boxcolor=black@0.72:boxborderw=18:x=(w-text_w)/2:y=h*0.76:enable='gte(t,{max(0,duration_local-2):.3f})'")
+                  draw.append(f"drawtext=fontfile={font}:textfile='{cf}':fontcolor=white:fontsize=32:box=1:boxcolor=black@0.72:boxborderw=18:x=(w-text_w)/2:y=h*0.68:enable='gte(t,{max(0,duration_local-2):.3f})'")
               for gi,g in enumerate(graphic_items[:2],1):
                   if any(abs(float(g["detik_mulai"])-float(b["detik_mulai"])) < 3 for b,_ in downloaded):
                       continue
@@ -848,6 +908,21 @@ jobs:
               else:
                   reason = "jumlah/format kata tidak sesuai; memakai kata asli" if "corrected_words" in locals() else type(correction_error).__name__
                   print(f"KOREKSI EJAAN: gagal ({reason})")
+              render_source_for_clip = source
+              render_start_for_clip, render_end_for_clip = start, end
+              clip_duration = end - start
+              if os.environ.get("POTONG_DIAM","tidak") == "ya":
+                  try:
+                      trimmed_path, remapped_words, trimmed_duration = trim_silence_video(
+                          source,start,end,clip_words,index
+                      )
+                      if trimmed_path:
+                          render_source_for_clip = trimmed_path
+                          render_start_for_clip, render_end_for_clip = 0.0, trimmed_duration
+                          clip_words = remapped_words
+                          clip_duration = trimmed_duration
+                  except Exception as silence_error:
+                      print(f"POTONG DIAM fallback klip {index}: {type(silence_error).__name__}; timeline asli dipakai")
               for word in clip_words[:10]:
                   print(f"WHISPER_WORD: {word['text']!r} {float(word['start']):.3f}-{float(word['end']):.3f}s")
               clip_ass = output / f"subtitle-karaoke-{index:02d}.ass"
@@ -871,8 +946,8 @@ jobs:
                           chosen_layout = "fokus_wajah" if face_data else "auto"
                           layout_reason = "dua wajah tidak terdeteksi; fallback satu panel"
                       else:
-                          chosen_layout = "fokus_wajah"
-                          layout_reason = "dua wajah terdeteksi; fallback fokus wajah stabil (split filter tidak aman untuk sumber ini)"
+                          chosen_layout = "split"
+                          layout_reason = "dua wajah terdeteksi; dua panel atas-bawah mengikuti wajah terbesar"
                   else:
                       layout_reason = face_reason
               except Exception as layout_error:
@@ -889,7 +964,7 @@ jobs:
                           "Jarak antar momen minimal 8 detik. Durasi sisipan 2.5 detik. "
                           "Balas JSON {\"moments\":[{\"detik_mulai\":angka_detik_relatif_klip,"
                           "\"kata_kunci\":\"2-3 English words\",\"alasan\":\"Bahasa Indonesia\"}]}. "
-                          "Wajib di rentang 3 sampai " + str(round(end-start-2.5,2)) +
+                          "Wajib di rentang 3 sampai " + str(round(clip_duration-2.5,2)) +
                           " detik. Hook: " + hook + ". Bukti transkrip: " +
                           json.dumps([w["text"] for w in clip_words],ensure_ascii=False)
                       )
@@ -930,11 +1005,11 @@ jobs:
                       "Tandai maksimal 2 momen angka penting atau istilah kunci dari transkrip klip. "
                       "Jangan mengarang. Balas JSON {\"items\":[{\"detik_mulai\":angka_detik_relatif,"
                       "\"teks\":\"singkat\",\"alasan\":\"\"}]}. Rentang 3 sampai "
-                      + str(round(end-start,2)) + " detik. Hindari 3 detik pertama."
+                      + str(round(clip_duration,2)) + " detik. Hindari 3 detik pertama."
                   )
                   graw = ai_json(gprompt)
                   graphics = [x for x in graw.get("items",[]) if isinstance(x,dict)
-                              and 3 <= float(x.get("detik_mulai",-1)) <= end-start-2
+                              and 3 <= float(x.get("detik_mulai",-1)) <= clip_duration-2
                               and str(x.get("teks","")).strip()][:2]
               except Exception as gerror:
                   print(f"GRAFIK INFO fallback klip {index}: {type(gerror).__name__}")
@@ -966,7 +1041,7 @@ jobs:
               if os.environ.get("POTONG_DIAM","tidak") == "ya":
                   print(f"POTONG DIAM klip {index}: fallback nonaktif — retiming karaoke/B-roll belum aman; timeline asli dipertahankan")
               ok, error, installed_broll = render_with_extras(
-                  source,start,end,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index
+                  render_source_for_clip,render_start_for_clip,render_end_for_clip,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index
               )
               broll_report = [
                   {"detik":x["detik_mulai"],"kata_kunci":x["kata_kunci"],"pageURL":x["pageURL"]}
