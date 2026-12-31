@@ -104,6 +104,8 @@ jobs:
       - name: Transcribe and render vertical clips with subtitles
         env:
           JUMLAH_KLIP: ${{ inputs.jumlah_klip }}
+          VIDEO_URL: ${{ inputs.video_url }}
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
         run: |
           python - <<'PY'
           import json
@@ -112,8 +114,6 @@ jobs:
           import sys
           import time
           from pathlib import Path
-
-          from faster_whisper import WhisperModel
 
           sys.path.insert(0, str(Path("scripts/pipeline").resolve()))
           sys.path.insert(0, str(Path("scripts/harp_v3").resolve()))
@@ -127,36 +127,70 @@ jobs:
           output.mkdir(parents=True, exist_ok=True)
           wanted = max(1, min(20, int(os.environ.get("JUMLAH_KLIP", "10"))))
 
-          audio = Path("work/source/audio.wav")
-          subprocess.run([
-              "ffmpeg", "-y", "-i", str(source), "-vn", "-ac", "1",
-              "-ar", "16000", str(audio)
-          ], check=True, capture_output=True)
-
-          model = WhisperModel("large-v3-turbo", device="cpu", compute_type="int8")
-          segments, info = model.transcribe(str(audio), language="id", vad_filter=True)
-          segments = list(segments)
-
-          def stamp(seconds):
-              ms = round(seconds * 1000)
-              h, ms = divmod(ms, 3600000)
-              m, ms = divmod(ms, 60000)
-              s, ms = divmod(ms, 1000)
-              return f"{h:02}:{m:02}:{s:02},{ms:03}"
-
-          srt_lines = []
-          for i, seg in enumerate(segments, 1):
-              text = seg.text.strip()
-              if text:
-                  srt_lines += [str(i), f"{stamp(seg.start)} --> {stamp(seg.end)}", text, ""]
           srt = output / "subtitle.srt"
-          srt.write_text("\n".join(srt_lines), encoding="utf-8")
           transcript = output / "transcript.txt"
-          transcript.write_text("\n".join(seg.text.strip() for seg in segments), encoding="utf-8")
+          cookies_file = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "youtube-cookies-subs.txt"
+          cookies_file.write_text(os.environ.get("YT_COOKIES", ""), encoding="utf-8")
+          cookies_file.chmod(0o600)
+          try:
+              subprocess.run([
+                  "yt-dlp", "--js-runtimes", "deno", "--remote-components", "ejs:github",
+                  "--cookies", str(cookies_file), "--skip-download",
+                  "--write-auto-subs", "--write-subs", "--sub-langs", "id.*",
+                  "--sub-format", "srt", "-o", "work/source/youtube-subs.%(ext)s",
+                  os.environ["VIDEO_URL"]
+              ], check=False, capture_output=True, text=True)
+          finally:
+              cookies_file.unlink(missing_ok=True)
+
+          subtitle_files = sorted(
+              p for p in Path("work/source").glob("youtube-subs*.srt")
+              if p.is_file() and p.stat().st_size > 0
+          )
+          whisper_seconds = 0.0
+          segments = []
+          if subtitle_files:
+              subtitle_source = subtitle_files[0]
+              srt.write_text(subtitle_source.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+              parsed_for_text = parse_srt(srt)
+              def get_text(item):
+                  if isinstance(item, dict):
+                      return str(item.get("text", item.get("content", ""))).strip()
+                  return str(getattr(item, "text", "")).strip()
+              transcript.write_text("\n".join(filter(None, (get_text(x) for x in parsed_for_text))), encoding="utf-8")
+              print("SUBTITLE: dari YouTube")
+          else:
+              print("Subtitle YouTube tidak tersedia/kosong; fallback ke Whisper small.")
+              audio = Path("work/source/audio.wav")
+              subprocess.run([
+                  "ffmpeg", "-y", "-i", str(source), "-vn", "-ac", "1",
+                  "-ar", "16000", str(audio)
+              ], check=True, capture_output=True)
+              from faster_whisper import WhisperModel
+              whisper_started = time.monotonic()
+              model = WhisperModel("small", device="cpu", compute_type="int8")
+              segments, info = model.transcribe(str(audio), language="id", vad_filter=True)
+              segments = list(segments)
+              whisper_seconds = round(time.monotonic() - whisper_started, 2)
+              print("SUBTITLE: dari Whisper small")
+              print(f"WHISPER_TRANSCRIBE_SECONDS: {whisper_seconds}")
+              def stamp(seconds):
+                  ms = round(seconds * 1000)
+                  h, ms = divmod(ms, 3600000)
+                  m, ms = divmod(ms, 60000)
+                  sec, ms = divmod(ms, 1000)
+                  return f"{h:02}:{m:02}:{sec:02},{ms:03}"
+              srt_lines = []
+              for i, seg in enumerate(segments, 1):
+                  text = seg.text.strip()
+                  if text:
+                      srt_lines += [str(i), f"{stamp(seg.start)} --> {stamp(seg.end)}", text, ""]
+              srt.write_text("\n".join(srt_lines), encoding="utf-8")
+              transcript.write_text("\n".join(seg.text.strip() for seg in segments), encoding="utf-8")
 
           parsed = parse_srt(srt)
           harp_candidates = analyze_segments(parsed)
-          duration = float(info.duration or 0)
+          duration = 0.0
           if duration <= 0:
               probe = subprocess.check_output([
                   "ffprobe", "-v", "error", "-show_entries", "format=duration",
@@ -239,7 +273,7 @@ jobs:
               "source": str(source), "requested_clips": wanted,
               "rendered_files": sum(1 for x in results if x["rendered"]),
               "source_duration_seconds": round(duration, 2),
-              "transcript_segments": len(segments),
+              "transcript_segments": len(parsed),
               "harp_candidate_count": len(harp_candidates),
               "elapsed_seconds": round(time.monotonic() - started, 2),
               "clips": results, "qc_report_only": qc
