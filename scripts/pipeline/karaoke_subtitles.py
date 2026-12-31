@@ -119,6 +119,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         key=lambda w: (float(w["start"]), float(w["end"])),
     )
     events: list[str] = []
+    previous_event_end = 0.0
     for offset in range(0, len(clean_words), MAX_GROUP_WORDS):
         group = clean_words[offset:offset + MAX_GROUP_WORDS]
         if not group:
@@ -128,7 +129,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         size = _font_size(" ".join(tokens))
         group_start = max(0.0, float(group[0]["start"]))
         group_end = max(group_start + 0.04, float(group[-1]["end"]))
-        cursor = group_start
+        cursor = max(group_start, previous_event_end)
         for active_index, word in enumerate(group):
             start = max(cursor, group_start, float(word["start"]))
             end = max(start + 0.04, float(word["end"]))
@@ -138,6 +139,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             if end <= start:
                 continue
             cursor = end
+            previous_event_end = end
             rendered = []
             for index, token in enumerate(tokens):
                 color = "&H0076E600&" if index == active_index else "&H00FFFFFF&"
