@@ -79,11 +79,8 @@ def build_ffmpeg_command(
     if subtitle_path is not None:
         subtitle_file = _escape_filter_path(subtitle_path)
         if subtitle_path.suffix.lower() == ".ass":
-            subtitle_filter = (
-                f"setpts=PTS+{start:.3f}/TB,"
-                f"ass=filename='{subtitle_file}',"
-                f"setpts=PTS-{start:.3f}/TB"
-            )
+            # Karaoke ASS timestamps are clip-local (transcribed from extracted clip audio).
+            subtitle_filter = f"ass=filename='{subtitle_file}'"
         else:
             subtitle_filter = (
                 f"setpts=PTS+{start:.3f}/TB,"
