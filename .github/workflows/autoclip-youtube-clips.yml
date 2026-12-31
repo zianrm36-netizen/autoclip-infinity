@@ -120,6 +120,7 @@ jobs:
           from srt_parser import parse_srt
           from story_analyzer import analyze_segments
           from renderer import render_clip
+          from karaoke_subtitles import words_from_json3, words_from_whisper, write_ass, write_srt
 
           started = time.monotonic()
           source = Path(os.environ["SOURCE_VIDEO"])
@@ -128,6 +129,7 @@ jobs:
           wanted = max(1, min(20, int(os.environ.get("JUMLAH_KLIP", "10"))))
 
           srt = output / "subtitle.srt"
+          ass = output / "subtitle-karaoke.ass"
           transcript = output / "transcript.txt"
           cookies_file = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "youtube-cookies-subs.txt"
           cookies_file.write_text(os.environ.get("YT_COOKIES", ""), encoding="utf-8")
@@ -137,29 +139,27 @@ jobs:
                   "yt-dlp", "--js-runtimes", "deno", "--remote-components", "ejs:github",
                   "--cookies", str(cookies_file), "--skip-download",
                   "--write-auto-subs", "--write-subs", "--sub-langs", "id.*",
-                  "--sub-format", "srt", "-o", "work/source/youtube-subs.%(ext)s",
+                  "--sub-format", "json3", "-o", "work/source/youtube-subs.%(ext)s",
                   os.environ["VIDEO_URL"]
               ], check=False, capture_output=True, text=True)
           finally:
               cookies_file.unlink(missing_ok=True)
 
-          subtitle_files = sorted(
-              p for p in Path("work/source").glob("youtube-subs*.srt")
+          json3_files = sorted(
+              p for p in Path("work/source").glob("youtube-subs*.json3")
               if p.is_file() and p.stat().st_size > 0
           )
           whisper_seconds = 0.0
           segments = []
-          if subtitle_files:
-              subtitle_source = subtitle_files[0]
-              srt.write_text(subtitle_source.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
-              parsed_for_text = parse_srt(srt)
-              def get_text(item):
-                  if isinstance(item, dict):
-                      return str(item.get("text", item.get("content", ""))).strip()
-                  return str(getattr(item, "text", "")).strip()
-              transcript.write_text("\n".join(filter(None, (get_text(x) for x in parsed_for_text))), encoding="utf-8")
-              print("SUBTITLE: dari YouTube")
-          else:
+          if json3_files:
+              cues, word_timings = words_from_json3(json3_files[0])
+              if not word_timings:
+                  json3_files = []
+              else:
+                  write_srt(cues, srt)
+                  transcript.write_text("\n".join(c["text"] for c in cues), encoding="utf-8")
+                  print("SUBTITLE: dari YouTube")
+          if not json3_files:
               print("Subtitle YouTube tidak tersedia/kosong; fallback ke Whisper small.")
               audio = Path("work/source/audio.wav")
               subprocess.run([
@@ -169,25 +169,19 @@ jobs:
               from faster_whisper import WhisperModel
               whisper_started = time.monotonic()
               model = WhisperModel("small", device="cpu", compute_type="int8")
-              segments, info = model.transcribe(str(audio), language="id", vad_filter=True)
+              segments, info = model.transcribe(
+                  str(audio), language="id", vad_filter=True, word_timestamps=True
+              )
               segments = list(segments)
               whisper_seconds = round(time.monotonic() - whisper_started, 2)
               print("SUBTITLE: dari Whisper small")
               print(f"WHISPER_TRANSCRIBE_SECONDS: {whisper_seconds}")
-              def stamp(seconds):
-                  ms = round(seconds * 1000)
-                  h, ms = divmod(ms, 3600000)
-                  m, ms = divmod(ms, 60000)
-                  sec, ms = divmod(ms, 1000)
-                  return f"{h:02}:{m:02}:{sec:02},{ms:03}"
-              srt_lines = []
-              for i, seg in enumerate(segments, 1):
-                  text = seg.text.strip()
-                  if text:
-                      srt_lines += [str(i), f"{stamp(seg.start)} --> {stamp(seg.end)}", text, ""]
-              srt.write_text("\n".join(srt_lines), encoding="utf-8")
-              transcript.write_text("\n".join(seg.text.strip() for seg in segments), encoding="utf-8")
+              cues, word_timings = words_from_whisper(segments)
+              write_srt(cues, srt)
+              transcript.write_text("\n".join(c["text"] for c in cues), encoding="utf-8")
 
+          write_ass(word_timings, ass)
+          print(f"KARAOKE_WORD_EVENTS: {len(word_timings)}")
           parsed = parse_srt(srt)
           harp_candidates = analyze_segments(parsed)
           duration = 0.0
@@ -233,7 +227,7 @@ jobs:
           for index, (start, end, category, evidence) in enumerate(selected, 1):
               filename = f"KLIP_{index:02d}.mp4"
               target = output / filename
-              ok, error = render_clip(source, start, end, target, subtitle_path=srt)
+              ok, error = render_clip(source, start, end, target, subtitle_path=ass)
               results.append({
                   "file": filename, "start_seconds": round(start, 2),
                   "end_seconds": round(end, 2), "category": category,
