@@ -52,7 +52,7 @@ jobs:
       - name: Install latest yt-dlp and video dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade yt-dlp faster-whisper av
+          python -m pip install --upgrade yt-dlp faster-whisper av pillow
           deno --version
           yt-dlp --version
 
@@ -120,7 +120,7 @@ jobs:
           from srt_parser import parse_srt
           from story_analyzer import analyze_segments
           from renderer import render_clip
-          from karaoke_subtitles import words_from_json3, words_from_whisper, write_ass, write_srt
+          from karaoke_subtitles import words_from_whisper, write_ass, write_srt
 
           started = time.monotonic()
           source = Path(os.environ["SOURCE_VIDEO"])
@@ -128,9 +128,8 @@ jobs:
           output.mkdir(parents=True, exist_ok=True)
           wanted = max(1, min(20, int(os.environ.get("JUMLAH_KLIP", "10"))))
 
-          srt = output / "subtitle.srt"
-          ass = output / "subtitle-karaoke.ass"
-          transcript = output / "transcript.txt"
+          srt = output / "subtitle-selection.srt"
+          transcript = output / "transcript-selection.txt"
           cookies_file = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "youtube-cookies-subs.txt"
           cookies_file.write_text(os.environ.get("YT_COOKIES", ""), encoding="utf-8")
           cookies_file.chmod(0o600)
@@ -145,43 +144,22 @@ jobs:
           finally:
               cookies_file.unlink(missing_ok=True)
 
+          # YouTube captions are selection-only. Karaoke is always transcribed
+          # from each final clip's extracted audio using Whisper word timestamps.
           json3_files = sorted(
               p for p in Path("work/source").glob("youtube-subs*.json3")
               if p.is_file() and p.stat().st_size > 0
           )
-          whisper_seconds = 0.0
-          segments = []
           if json3_files:
-              cues, word_timings = words_from_json3(json3_files[0])
-              if not word_timings:
-                  json3_files = []
-              else:
-                  write_srt(cues, srt)
-                  transcript.write_text("\n".join(c["text"] for c in cues), encoding="utf-8")
-                  print("SUBTITLE: dari YouTube")
-          if not json3_files:
-              print("Subtitle YouTube tidak tersedia/kosong; fallback ke Whisper small.")
-              audio = Path("work/source/audio.wav")
-              subprocess.run([
-                  "ffmpeg", "-y", "-i", str(source), "-vn", "-ac", "1",
-                  "-ar", "16000", str(audio)
-              ], check=True, capture_output=True)
-              from faster_whisper import WhisperModel
-              whisper_started = time.monotonic()
-              model = WhisperModel("small", device="cpu", compute_type="int8")
-              segments, info = model.transcribe(
-                  str(audio), language="id", vad_filter=True, word_timestamps=True
-              )
-              segments = list(segments)
-              whisper_seconds = round(time.monotonic() - whisper_started, 2)
-              print("SUBTITLE: dari Whisper small")
-              print(f"WHISPER_TRANSCRIBE_SECONDS: {whisper_seconds}")
-              cues, word_timings = words_from_whisper(segments)
-              write_srt(cues, srt)
-              transcript.write_text("\n".join(c["text"] for c in cues), encoding="utf-8")
-
-          write_ass(word_timings, ass)
-          print(f"KARAOKE_WORD_EVENTS: {len(word_timings)}")
+              from karaoke_subtitles import words_from_json3
+              selection_cues, _selection_words = words_from_json3(json3_files[0])
+              write_srt(selection_cues, srt)
+              transcript.write_text("\\n".join(c["text"] for c in selection_cues), encoding="utf-8")
+              print("MOMENT_SELECTION_TRANSCRIPT: YouTube captions")
+          else:
+              srt.write_text("", encoding="utf-8")
+              transcript.write_text("", encoding="utf-8")
+              print("MOMENT_SELECTION_TRANSCRIPT: unavailable; fallback windows")
           parsed = parse_srt(srt)
           harp_candidates = analyze_segments(parsed)
           duration = 0.0
@@ -227,7 +205,30 @@ jobs:
           for index, (start, end, category, evidence) in enumerate(selected, 1):
               filename = f"KLIP_{index:02d}.mp4"
               target = output / filename
-              ok, error = render_clip(source, start, end, target, subtitle_path=ass)
+              # Transcribe only this clip's audio; Whisper timestamps start at zero.
+              clip_audio = output / f"clip_{index:02d}_audio.wav"
+              subprocess.run([
+                  "ffmpeg", "-y", "-ss", f"{start:.3f}", "-i", str(source),
+                  "-t", f"{max(0.1, end - start):.3f}", "-vn", "-ac", "1",
+                  "-ar", "16000", str(clip_audio)
+              ], check=True, capture_output=True)
+              from faster_whisper import WhisperModel
+              whisper_started = time.monotonic()
+              model = WhisperModel("small", device="cpu", compute_type="int8")
+              clip_segments, _info = model.transcribe(
+                  str(clip_audio), language="id", word_timestamps=True, vad_filter=True
+              )
+              clip_segments = list(clip_segments)
+              whisper_seconds = round(time.monotonic() - whisper_started, 2)
+              _clip_cues, clip_words = words_from_whisper(clip_segments)
+              print("KARAOKE: Whisper word_timestamps")
+              print(f"WHISPER_TRANSCRIBE_SECONDS clip_{index:02d}: {whisper_seconds}")
+              for word in clip_words[:10]:
+                  print(f"WHISPER_WORD: {word['text']!r} {float(word['start']):.3f}-{float(word['end']):.3f}s")
+              clip_ass = output / f"subtitle-karaoke-{index:02d}.ass"
+              write_ass(clip_words, clip_ass)
+              print(f"KARAOKE_WORD_EVENTS clip_{index:02d}: {len(clip_words)}")
+              ok, error = render_clip(source, start, end, target, subtitle_path=clip_ass)
               results.append({
                   "file": filename, "start_seconds": round(start, 2),
                   "end_seconds": round(end, 2), "category": category,
