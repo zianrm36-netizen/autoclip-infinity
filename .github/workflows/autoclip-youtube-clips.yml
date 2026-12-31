@@ -582,8 +582,9 @@ jobs:
                   fps_data = json.loads(fps_probe.stdout).get("streams",[{}])[0]
                   fps_text = fps_data.get("avg_frame_rate") or fps_data.get("r_frame_rate") or "30/1"
                   try:
-                      fps_value = eval(fps_text, {"__builtins__":{}}, {})
-                      if not isinstance(fps_value,(int,float)) or fps_value <= 0 or fps_value > 120:
+                      numerator,denominator = (int(part) for part in fps_text.split("/",1))
+                      fps_value = numerator / denominator if denominator else 30.0
+                      if fps_value <= 0 or fps_value > 120:
                           fps_value = 30.0
                   except Exception:
                       fps_value = 30.0
@@ -1028,10 +1029,14 @@ jobs:
                   next_start = (max(0.0,float(clip_words[wi+1].get("start",original_end)))
                                 if wi+1 < len(clip_words) else original_end)
                   word_start = max(original_start,previous_end+0.01)
-                  word_end = min(original_end,next_start-0.01) if next_start > word_start+0.02 else original_end
-                  word_end = max(word_start+0.03,word_end)
-                  word_end = min(word_end,next_start-0.005) if next_start > word_start+0.02 else word_end
-                  if word_end <= word_start:
+                  # If an earlier overlapping ASR token already occupies this slot, drop this token
+                  # rather than allowing two subtitle groups to be visible simultaneously.
+                  if next_start <= word_start+0.02:
+                      print(f"SUBTITLE overlap dibuang klip {index}: {word.get('text','')!r}")
+                      continue
+                  word_end = min(original_end,next_start-0.01)
+                  if word_end <= word_start+0.02:
+                      print(f"SUBTITLE durasi terlalu pendek klip {index}: {word.get('text','')!r}")
                       continue
                   subtitle_words.append({**word,"start":word_start,"end":word_end})
                   previous_end = word_end
