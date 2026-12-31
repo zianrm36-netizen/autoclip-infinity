@@ -130,6 +130,7 @@ jobs:
           from ai_services import groq_word_timestamps
           import urllib.request
           import urllib.error
+          import urllib.parse
 
           started = time.monotonic()
           source = Path(os.environ["SOURCE_VIDEO"])
@@ -246,15 +247,15 @@ jobs:
               try:
                   with urllib.request.urlopen(request, timeout=120) as response:
                       return response.status, response.read().decode("utf-8", errors="replace")
-              except urllib.error.HTTPError as error:
-                  body = error.read().decode("utf-8", errors="replace")
-                  print(f"SKORING GAGAL: provider HTTP {error.code}; body={body[:500]}")
+              except urllib.error.HTTPError:
                   raise
 
           def provider_response(provider, model, url, payload, headers=None, gemini=False):
               try:
                   status, body = post_json(url, payload, headers)
-              except urllib.error.HTTPError:
+              except urllib.error.HTTPError as error:
+                  error_body = error.read().decode("utf-8", errors="replace")
+                  print(f"SKORING GAGAL: {provider} model={model}; HTTP status={error.code}; body={error_body[:500]}")
                   raise
               except Exception as error:
                   print(f"SKORING GAGAL: {provider} model={model}; HTTP status=tidak tersedia; error={type(error).__name__}: {str(error)[:500]}")
