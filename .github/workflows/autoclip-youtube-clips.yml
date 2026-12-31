@@ -644,8 +644,20 @@ jobs:
                   try:
                       subprocess.run(fallback,check=True,capture_output=True,text=True,timeout=300)
                   except Exception as final_error:
-                      return False, f"fallback render gagal: {type(final_error).__name__}", []
-                  downloaded = []
+                      print(f"LOUDNORM/SUBTITLE fallback klip {clip_index}: {type(final_error).__name__}; coba tanpa normalisasi")
+                      try:
+                          no_loudnorm = ["ffmpeg","-y","-i",str(temp_base),
+                                         "-vf","ass=filename='"+str(ass_final.resolve())+"'",
+                                         "-c:v","libx264","-preset","veryfast","-c:a","aac","-b:a","128k",
+                                         str(output_file)]
+                          subprocess.run(no_loudnorm,check=True,capture_output=True,text=True,timeout=300)
+                      except Exception as subtitle_error:
+                          print(f"RENDER DARURAT klip {clip_index}: subtitle/normalisasi gagal ({type(subtitle_error).__name__}); serahkan video dasar")
+                          try:
+                              shutil.copy2(temp_base,output_file)
+                          except Exception as copy_error:
+                              return False, f"fallback dasar gagal: {type(copy_error).__name__}", []
+                      downloaded = []
               temp_base.unlink(missing_ok=True)
               if split_temp:
                   split_temp.unlink(missing_ok=True)
