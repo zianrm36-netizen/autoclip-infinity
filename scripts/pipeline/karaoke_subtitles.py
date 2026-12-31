@@ -49,13 +49,22 @@ def words_from_json3(path: Path) -> tuple[list[dict], list[dict]]:
             seg_start = start + max(0.0, float(seg.get("tOffsetMs", 0)) / 1000.0)
             timed_tokens.append((seg_start, parts))
         flattened = []
-        for i, (seg_start, parts) in enumerate(timed_tokens):
-            next_start = timed_tokens[i + 1][0] if i + 1 < len(timed_tokens) else end
-            span = max(0.08, next_start - seg_start)
-            step = span / len(parts)
-            for j, token in enumerate(parts):
-                flattened.append({"start": seg_start + j * step,
-                                  "end": seg_start + (j + 1) * step, "text": token})
+        has_offsets = len({round(item[0], 3) for item in timed_tokens}) > 1
+        if has_offsets:
+            for i, (seg_start, parts) in enumerate(timed_tokens):
+                next_start = timed_tokens[i + 1][0] if i + 1 < len(timed_tokens) else end
+                span = max(0.08, next_start - seg_start)
+                step = span / len(parts)
+                for j, token in enumerate(parts):
+                    flattened.append({"start": seg_start + j * step,
+                                      "end": seg_start + (j + 1) * step, "text": token})
+        else:
+            span = max(0.08, end - start)
+            step = span / len(tokens)
+            flattened = [
+                {"start": start + i * step, "end": start + (i + 1) * step, "text": token}
+                for i, token in enumerate(tokens)
+            ]
         if overlap:
             flattened = flattened[overlap:]
         words.extend(flattened)
