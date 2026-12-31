@@ -534,7 +534,7 @@ jobs:
                           try:
                               hh, mm, ss = fields[1].split(":")
                               start_t = int(hh)*3600 + int(mm)*60 + float(ss)
-                              if start_t < 3.0:
+                              if os.environ.get("JUDUL_PEMBUKA","ya") == "ya" and start_t < 3.0:
                                   try:
                                       eh, em, es = fields[2].split(":")
                                       end_t = int(eh)*3600 + int(em)*60 + float(es)
