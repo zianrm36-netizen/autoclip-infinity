@@ -340,8 +340,8 @@ jobs:
                   secret_value = os.environ.get(secret_name, "").strip()
                   if secret_value:
                       message = message.replace(secret_value, "[REDACTED]")
-              message = re.sub(r"(?i)([?&]key=)[^&\\s]+", r"\1[REDACTED]", message)
-              message = re.sub(r"(?i)(Bearer\\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", message)
+              message = re.sub(r"(?i)([?&]key=)[^&\s]+", r"\1[REDACTED]", message)
+              message = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", message)
               return message[:500]
 
           def detect_faces(video, clip_start, clip_duration):
