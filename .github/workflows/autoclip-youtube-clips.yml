@@ -36,6 +36,23 @@ jobs:
             exit 1
           fi
 
+      - name: Diagnosa ketersediaan secret AI
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        shell: bash
+        run: |
+          for secret_name in GEMINI_API_KEY ZAI_API_KEY OPENROUTER_API_KEY OPENAI_API_KEY GROQ_API_KEY; do
+            if [ -n "${!secret_name}" ]; then
+              echo "$secret_name: ada"
+            else
+              echo "$secret_name: kosong"
+            fi
+          done
+
       - name: Install Deno JavaScript runtime
         uses: denoland/setup-deno@v2
 
