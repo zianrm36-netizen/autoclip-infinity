@@ -74,13 +74,13 @@ jobs:
             rm -f work/source/source.*
             if [ "$attempt" -eq 1 ]; then
               echo "Percobaan download $attempt/3: client default"
-              if yt-dlp --js-runtimes deno --cookies "$COOKIES_FILE" --no-playlist --merge-output-format mp4 -f "bv*+ba/b" -o "work/source/source.%(ext)s" "$VIDEO_URL"; then
+              if yt-dlp --js-runtimes deno --remote-components ejs:github --cookies "$COOKIES_FILE" --no-playlist --merge-output-format mp4 -f "bv*[height<=1080]+ba/b[height<=1080]/b" -o "work/source/source.%(ext)s" "$VIDEO_URL"; then
                 download_ok=1
                 break
               fi
             else
               echo "Percobaan download $attempt/3: fallback player_client mweb,tv,web"
-              if yt-dlp --js-runtimes deno --cookies "$COOKIES_FILE" --extractor-args "youtube:player_client=mweb,tv,web" --no-playlist --merge-output-format mp4 -f "bv*+ba/b" -o "work/source/source.%(ext)s" "$VIDEO_URL"; then
+              if yt-dlp --js-runtimes deno --remote-components ejs:github --cookies "$COOKIES_FILE" --extractor-args "youtube:player_client=mweb,tv,web" --no-playlist --merge-output-format mp4 -f "bv*[height<=1080]+ba/b[height<=1080]/b" -o "work/source/source.%(ext)s" "$VIDEO_URL"; then
                 download_ok=1
                 break
               fi
