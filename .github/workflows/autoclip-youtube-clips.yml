@@ -158,7 +158,7 @@ jobs:
               from karaoke_subtitles import words_from_json3
               selection_cues, _selection_words = words_from_json3(json3_files[0])
               write_srt(selection_cues, srt)
-              transcript.write_text("\\n".join(c["text"] for c in selection_cues), encoding="utf-8")
+              transcript.write_text("\n".join(c["text"] for c in selection_cues), encoding="utf-8")
               print("MOMENT_SELECTION_TRANSCRIPT: YouTube captions")
           else:
               srt.write_text("", encoding="utf-8")
