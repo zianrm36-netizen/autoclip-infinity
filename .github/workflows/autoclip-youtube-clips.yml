@@ -122,9 +122,14 @@ jobs:
       - name: Install latest yt-dlp and video dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade yt-dlp faster-whisper av pillow opencv-python-headless numpy
+          python -m pip install --upgrade yt-dlp faster-whisper av pillow
           deno --version
           yt-dlp --version
+
+      - name: Install optional face detection dependency
+        continue-on-error: true
+        run: |
+          python -m pip install --upgrade opencv-python-headless || echo "OpenCV unavailable; face layouts will use fallback"
 
       - name: Download YouTube video
         env:
@@ -294,8 +299,11 @@ jobs:
           # Optional-feature helpers: all failures are isolated and never expose API keys.
           import re
           import shutil
-          import cv2
-          import numpy as np
+          try:
+              import cv2
+          except Exception:
+              cv2 = None
+          import statistics
 
           def ai_json(prompt, temperature=0.2):
               if not scoring_provider:
@@ -337,11 +345,14 @@ jobs:
               return message[:500]
 
           def detect_faces(video, clip_start, clip_duration):
+              if cv2 is None:
+                  return [], "OpenCV tidak tersedia; fallback crop tengah"
               cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
               detector = cv2.CascadeClassifier(cascade_path)
               cap = cv2.VideoCapture(str(video))
               samples = []
-              for t in np.arange(0.0, clip_duration, 0.5):
+              for sample_index in range(max(1,int(clip_duration*2))):
+                  t = sample_index * 0.5
                   cap.set(cv2.CAP_PROP_POS_MSEC, (clip_start + float(t)) * 1000)
                   ok, frame = cap.read()
                   if not ok:
@@ -473,10 +484,10 @@ jobs:
                       sw, sh = int(stream["width"]), int(stream["height"])
                       crop_w = min(sw, int(sh * 9 / 16 / 1.08))
                       face_centers = [f[0] + f[2]/2 for f in face_data]
-                      center_x = int(np.median(face_centers))
+                      center_x = int(statistics.median(face_centers))
                       crop_x = max(0,min(sw-crop_w,center_x-crop_w//2))
                       video_filter = f"crop={crop_w}:{sh}:{crop_x}:0,scale=720:1280"
-                      print(f"ZOOM PUNCH-IN klip {clip_index}: 1.08x crop stabil; zoom progresif dimatikan agar tracking tidak loncat agar tracking tidak loncat")
+                      print(f"ZOOM PUNCH-IN klip {clip_index}: 1.08x crop stabil; zoom progresif dimatikan agar tracking wajah tidak loncat")
                   except Exception as face_crop_error:
                       print(f"FACE TRACKING fallback klip {clip_index}: {type(face_crop_error).__name__}; crop tengah")
               elif layout_name == "split" and len(face_data) >= 2:
@@ -516,7 +527,15 @@ jobs:
                               hh, mm, ss = fields[1].split(":")
                               start_t = int(hh)*3600 + int(mm)*60 + float(ss)
                               if start_t < 3.0:
-                                  continue
+                                  try:
+                                      eh, em, es = fields[2].split(":")
+                                      end_t = int(eh)*3600 + int(em)*60 + float(es)
+                                      if end_t <= 3.0:
+                                          continue
+                                      fields[1] = "0:00:03.00"
+                                      line = ",".join(fields)
+                                  except Exception:
+                                      continue
                           except Exception:
                               pass
                   kept.append(line)
@@ -1007,7 +1026,7 @@ jobs:
                               break
                           try:
                               t = float(moment["detik_mulai"]); q = str(moment["kata_kunci"]).strip()
-                              if not (3.0 <= t <= end-start-2.5 and 2 <= len(q.split()) <= 3):
+                              if not (3.0 <= t <= clip_duration-2.5 and 2 <= len(q.split()) <= 3):
                                   continue
                               if t-last_broll < 8.0:
                                   continue
@@ -1067,9 +1086,6 @@ jobs:
                   "\n\nSumber: " + video_title + " " + os.environ.get("VIDEO_URL","")
               )
               (output / f"caption-klip-{index}.txt").write_text(caption_text,encoding="utf-8")
-              # Silence trimming is opt-in. If silence detection/retiming is unsafe, retain the original timeline.
-              if os.environ.get("POTONG_DIAM","tidak") == "ya":
-                  print(f"POTONG DIAM klip {index}: fallback nonaktif — retiming karaoke/B-roll belum aman; timeline asli dipertahankan")
               ok, error, installed_broll = render_with_extras(
                   render_source_for_clip,render_start_for_clip,render_end_for_clip,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index
               )
