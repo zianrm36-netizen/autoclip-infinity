@@ -74,7 +74,7 @@ def write_srt(cues: list[dict], path: Path) -> None:
     lines: list[str] = []
     for i, cue in enumerate(cues, 1):
         lines.extend([str(i), f"{stamp(cue['start'])} --> {stamp(cue['end'])}", cue["text"], ""])
-    path.write_text("\\n".join(lines), encoding="utf-8")
+    path.write_text("\n".join(lines), encoding="utf-8")
 
 
 def _font_size(text: str) -> int:
@@ -146,4 +146,4 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 rendered.append(f"{{\\c{color}}}{token}{{\\c&H00FFFFFF&}}")
             text = f"{{\\fs{size}\\an2\\pos(360,820)}}{' '.join(rendered)}"
             events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Karaoke,,0,0,0,,{text}")
-    path.write_text(header + "\\n".join(events) + "\\n", encoding="utf-8")
+    path.write_text(header + "\n".join(events) + "\\n", encoding="utf-8")
