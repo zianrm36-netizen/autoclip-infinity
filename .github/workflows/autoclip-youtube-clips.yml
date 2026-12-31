@@ -697,8 +697,9 @@ jobs:
               "dengan bentuk {\"candidates\":[{\"start\":angka_detik,\"end\":angka_detik,"
               "\"skor\":0-100,\"alasan\":\"satu kalimat Bahasa Indonesia\","
               "\"judul_hook\":\"maksimal 8 kata\"}]}. Berikan hingga " + str(wanted * 3) +
-              " kandidat. Setiap kandidat wajib berdurasi 30-60 detik, berada dalam durasi video "
-              "0-" + str(round(duration, 2)) + " detik. Kalibrasi skor wajib tersebar di rentang 40-95; "
+              " kandidat. Setiap kandidat wajib berdurasi 30-60 detik, berada hanya dalam rentang detik "
+              + str(round(range_start, 2)) + "-" + str(round(range_end, 2))
+              + " dari video. Kalibrasi skor wajib tersebar di rentang 40-95; "
               "maksimal satu kandidat boleh mendapat skor di atas 90. Skor di atas 85 hanya untuk momen "
               "yang memiliki hook sangat kuat dalam 3 detik pertama DAN cerita utuh dengan payoff jelas. "
               "Momen penjelasan biasa maksimal 80. Beri skor proporsional, jangan menumpuk semua skor pada "
@@ -706,9 +707,8 @@ jobs:
               "membangkitkan rasa ingin tahu, bukan judul bab. Contoh buruk: 'Definisi Stroke Menurut Dokter'; "
               "contoh bagus: 'Stroke Itu Bukan Penyakit Jantung'. Dilarang clickbait bohong; judul harus "
               "akurat sesuai isi klip. Hindari intro, outro, sponsor, dan sapaan. Alasan satu kalimat Bahasa Indonesia. "
-              "Transkrip bertimestamp: "
-              + (" INSTRUKSI UTAMA PEMILIHAN MOMEN DARI PENGGUNA: " + user_instruction + ". Instruksi ini menjadi prioritas utama selama tetap berada dalam rentang waktu dan format wajib." if user_instruction else "")
-              + " Transkrip bertimestamp: "
+              + (" INSTRUKSI UTAMA PEMILIHAN MOMEN DARI PENGGUNA: " + user_instruction + ". Instruksi ini menjadi prioritas utama selama tetap berada dalam rentang waktu dan format wajib. " if user_instruction else "")
+              + "Transkrip bertimestamp: "
               + json.dumps(transcript_segments, ensure_ascii=False)
           )
 
@@ -728,7 +728,7 @@ jobs:
                   status, body = post_json(url, payload, headers)
               except urllib.error.HTTPError as error:
                   error_body = error.read().decode("utf-8", errors="replace")
-                  print(f"SKORING GAGAL: {provider} model={model}; HTTP status={error.code}; body={error_redact_secrets(body)}")
+                  print(f"SKORING GAGAL: {provider} model={model}; HTTP status={error.code}; body={redact_secrets(error_body)}")
                   raise
               except Exception as error:
                   print(f"SKORING GAGAL: {provider} model={model}; HTTP status=tidak tersedia; error={type(error).__name__}: {redact_secrets(error)}")
@@ -744,7 +744,7 @@ jobs:
                   if not isinstance(candidates, list):
                       raise ValueError("JSON tidak berisi daftar candidates")
               except Exception as error:
-                  print(f"SKORING JSON GAGAL: {provider} model={model}; HTTP status={status}; respons mentah={body[:500]}")
+                  print(f"SKORING JSON GAGAL: {provider} model={model}; HTTP status={status}; respons mentah={redact_secrets(body)}")
                   raise ValueError(f"{provider} {model}: JSON response invalid ({type(error).__name__})")
               valid = []
               for candidate in candidates:
