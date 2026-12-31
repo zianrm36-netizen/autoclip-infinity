@@ -193,6 +193,20 @@ jobs:
               "-of", "default=noprint_wrappers=1:nokey=1", str(source)
           ], text=True).strip())
 
+          # Retrieve the video title for Whisper vocabulary/context.
+          title_cookies = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "youtube-title-cookies.txt"
+          title_cookies.write_text(os.environ.get("YT_COOKIES", ""), encoding="utf-8")
+          title_cookies.chmod(0o600)
+          try:
+              title_result = subprocess.run(
+                  ["yt-dlp", "--cookies", str(title_cookies), "--get-title", "--no-warnings", os.environ["VIDEO_URL"]],
+                  capture_output=True, text=True, timeout=90, check=False
+              )
+              video_title = title_result.stdout.strip().splitlines()[0] if title_result.returncode == 0 and title_result.stdout.strip() else source.stem
+          finally:
+              title_cookies.unlink(missing_ok=True)
+          print(f"VIDEO_TITLE: {video_title}")
+
           # Timestamped full-source transcript: YouTube captions first, Whisper if unavailable.
           transcript_segments = [
               {"start": float(c.get("start", 0)), "end": float(c.get("end", 0)), "text": str(c.get("text", "")).strip()}
@@ -249,9 +263,15 @@ jobs:
               "\"skor\":0-100,\"alasan\":\"satu kalimat Bahasa Indonesia\","
               "\"judul_hook\":\"maksimal 8 kata\"}]}. Berikan hingga " + str(wanted * 3) +
               " kandidat. Setiap kandidat wajib berdurasi 30-60 detik, berada dalam durasi video "
-              "0-" + str(round(duration, 2)) + " detik. Prioritaskan hook kuat dalam 3 detik pertama, "
-              "konflik/emosi/insight, dan cerita utuh. Hindari intro, outro, sponsor, dan sapaan. "
-              "Alasan satu kalimat Bahasa Indonesia; judul_hook maksimal 8 kata. Transkrip bertimestamp: "
+              "0-" + str(round(duration, 2)) + " detik. Kalibrasi skor wajib tersebar di rentang 40-95; "
+              "maksimal satu kandidat boleh mendapat skor di atas 90. Skor di atas 85 hanya untuk momen "
+              "yang memiliki hook sangat kuat dalam 3 detik pertama DAN cerita utuh dengan payoff jelas. "
+              "Momen penjelasan biasa maksimal 80. Beri skor proporsional, jangan menumpuk semua skor pada "
+              "rentang sempit. Judul_hook maksimal 8 kata, harus berupa pernyataan atau pertanyaan yang "
+              "membangkitkan rasa ingin tahu, bukan judul bab. Contoh buruk: 'Definisi Stroke Menurut Dokter'; "
+              "contoh bagus: 'Stroke Itu Bukan Penyakit Jantung'. Dilarang clickbait bohong; judul harus "
+              "akurat sesuai isi klip. Hindari intro, outro, sponsor, dan sapaan. Alasan satu kalimat Bahasa Indonesia. "
+              "Transkrip bertimestamp: "
               + json.dumps(transcript_segments, ensure_ascii=False)
           )
 
@@ -299,7 +319,7 @@ jobs:
                       hook_words = str(candidate["judul_hook"]).split()
                       hook = " ".join(hook_words[:8])
                       if (0 <= start < end <= duration and 30 <= end-start <= 60
-                              and 0 <= score <= 100 and reason and hook
+                              and 40 <= score <= 95 and reason and hook
                               and len(hook_words) <= 8):
                           valid.append({"start":start,"end":end,"skor":score,
                                         "alasan":reason,"judul_hook":hook})
@@ -319,6 +339,7 @@ jobs:
               print(f"SKORING BERHASIL: {provider} model={model}; HTTP status={status}")
               return selected_candidates
 
+          scoring_provider = None
           provider_specs = []
           gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
           if gemini_key:
@@ -365,6 +386,7 @@ jobs:
                       selected = provider_response(provider, model, "https://api.openai.com/v1/chat/completions",
                           payload, {"Authorization":"Bearer "+openai_key})
                   scoring_source = f"{provider} {model}"
+                  scoring_provider = {"provider": provider, "model": model, "kind": kind}
                   break
               except Exception as error:
                   print(f"SKORING GAGAL: {provider} model={model}; {type(error).__name__}: {str(error)[:500]}")
@@ -387,7 +409,49 @@ jobs:
                   "-ar", "16000", str(clip_audio)
               ], check=True, capture_output=True)
               try:
-                  clip_words = groq_word_timestamps(clip_audio, os.environ.get("GROQ_API_KEY", ""))
+                  groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+                  if not groq_key:
+                      raise RuntimeError("GROQ_API_KEY missing")
+                  # Pass the video title as transcription context so Whisper recognizes names/technical terms.
+                  groq_prompt = (
+                      "Judul video: " + video_title + ". "
+                      "Gunakan ejaan yang tepat untuk nama diri dan istilah penting yang muncul pada judul. "
+                      "Pertahankan bahasa Indonesia dan jangan menambahkan kata."
+                  )[:900]
+                  import uuid
+                  boundary = "----Autoclip" + uuid.uuid4().hex
+                  body = bytearray()
+                  def add_groq_field(name, value):
+                      body.extend(("--" + boundary + "\\r\\n").encode())
+                      body.extend(('Content-Disposition: form-data; name="' + name + '"\\r\\n\\r\\n' + value + "\\r\\n").encode())
+                  for field_name, field_value in [
+                      ("model", "whisper-large-v3-turbo"),
+                      ("response_format", "verbose_json"),
+                      ("timestamp_granularities[]", "word"),
+                      ("language", "id"),
+                      ("prompt", groq_prompt)
+                  ]:
+                      add_groq_field(field_name, field_value)
+                  body.extend(("--" + boundary + "\\r\\n").encode())
+                  body.extend(('Content-Disposition: form-data; name="file"; filename="' + clip_audio.name + '"\\r\\nContent-Type: audio/wav\\r\\n\\r\\n').encode())
+                  body.extend(clip_audio.read_bytes())
+                  body.extend(("\\r\\n--" + boundary + "--\\r\\n").encode())
+                  groq_request = urllib.request.Request(
+                      "https://api.groq.com/openai/v1/audio/transcriptions",
+                      data=bytes(body),
+                      headers={"Authorization": "Bearer " + groq_key,
+                               "Content-Type": "multipart/form-data; boundary=" + boundary},
+                      method="POST"
+                  )
+                  with urllib.request.urlopen(groq_request, timeout=150) as groq_response:
+                      groq_data = json.loads(groq_response.read().decode("utf-8"))
+                  clip_words = [
+                      {"start": float(word["start"]), "end": float(word["end"]), "text": str(word["word"]).strip()}
+                      for word in groq_data.get("words", [])
+                      if word.get("word") and word.get("start") is not None and word.get("end") is not None
+                  ]
+                  if not clip_words:
+                      raise ValueError("Groq word timestamps empty")
                   print("KARAOKE: Groq whisper-large-v3-turbo")
               except Exception as groq_error:
                   print(f"Groq gagal, fallback Whisper small: {type(groq_error).__name__}: {groq_error}")
@@ -399,6 +463,70 @@ jobs:
                   clip_segments = list(clip_segments)
                   _clip_cues, clip_words = words_from_whisper(clip_segments)
                   print("KARAOKE: Whisper small fallback word_timestamps")
+              # Correct spelling only with the exact provider/model that scored this run.
+              correction_ok = False
+              if scoring_provider and clip_words:
+                  original_words = [str(word["text"]) for word in clip_words]
+                  correction_prompt = (
+                      "Tugas: koreksi ejaan kata-kata transkrip Bahasa Indonesia saja. "
+                      "Kembalikan JSON murni: {\\"words\\":[\\"kata1\\", ...]}. "
+                      "Jumlah elemen HARUS tepat " + str(len(original_words)) + "; urutan wajib sama. "
+                      "Jangan menambah, menghapus, menggabungkan, memecah, menerjemahkan, atau mengubah kata "
+                      "yang sudah benar. Jangan mengubah timestamp (timestamp tidak dikirim dan tidak boleh dibuat). "
+                      "Hanya perbaiki salah eja berdasarkan konteks. Contoh: syaraf→saraf, nirologi→neurologi, "
+                      "beda saraf→bedah saraf (jika konteks menunjukkan istilah medis). "
+                      "Jika ragu, pertahankan kata asli. Daftar kata: "
+                      + json.dumps(original_words, ensure_ascii=False)
+                  )
+                  try:
+                      kind = scoring_provider["kind"]
+                      model_name = scoring_provider["model"]
+                      if kind == "gemini":
+                          correction_url = "https://generativelanguage.googleapis.com/v1beta/models/" + model_name + ":generateContent?key=" + urllib.parse.quote(gemini_key)
+                          correction_payload = {
+                              "contents": [{"parts": [{"text": correction_prompt}]}],
+                              "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}
+                          }
+                          _, correction_body = post_json(correction_url, correction_payload)
+                          correction_text = json.loads(correction_body)["candidates"][0]["content"]["parts"][0]["text"]
+                      else:
+                          if kind == "zai":
+                              correction_key = zai_key
+                              correction_url = "https://api.z.ai/api/paas/v4/chat/completions"
+                              correction_headers = {"Authorization": "Bearer " + correction_key}
+                          elif kind == "openrouter":
+                              correction_key = openrouter_key
+                              correction_url = "https://openrouter.ai/api/v1/chat/completions"
+                              correction_headers = {"Authorization": "Bearer " + correction_key,
+                                                    "HTTP-Referer": "https://github.com/zianrm36-netizen/autoclip-infinity"}
+                          else:
+                              correction_key = openai_key
+                              correction_url = "https://api.openai.com/v1/chat/completions"
+                              correction_headers = {"Authorization": "Bearer " + correction_key}
+                          correction_payload = {
+                              "model": model_name,
+                              "messages": [{"role": "user", "content": correction_prompt}],
+                              "temperature": 0,
+                              "response_format": {"type": "json_object"}
+                          }
+                          if kind == "zai":
+                              correction_payload["thinking"] = {"type": "disabled"}
+                          _, correction_body = post_json(correction_url, correction_payload, correction_headers)
+                          correction_text = json.loads(correction_body)["choices"][0]["message"]["content"]
+                      corrected = json.loads(correction_text)
+                      corrected_words = corrected.get("words") if isinstance(corrected, dict) else None
+                      if isinstance(corrected_words, list) and len(corrected_words) == len(clip_words) and all(isinstance(w, str) and w.strip() for w in corrected_words):
+                          for word, corrected_text in zip(clip_words, corrected_words):
+                              word["text"] = corrected_text.strip()
+                          correction_ok = True
+                  except Exception as correction_error:
+                      print(f"KOREKSI EJAAN: gagal ({type(correction_error).__name__})")
+              else:
+                  print("KOREKSI EJAAN: gagal (provider skoring tidak tersedia)")
+              if correction_ok:
+                  print("KOREKSI EJAAN: berhasil")
+              elif scoring_provider and clip_words:
+                  print("KOREKSI EJAAN: gagal (jumlah/format kata tidak sesuai; memakai kata asli)")
               for word in clip_words[:10]:
                   print(f"WHISPER_WORD: {word['text']!r} {float(word['start']):.3f}-{float(word['end']):.3f}s")
               clip_ass = output / f"subtitle-karaoke-{index:02d}.ass"
