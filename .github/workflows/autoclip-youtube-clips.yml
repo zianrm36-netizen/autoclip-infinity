@@ -28,11 +28,11 @@ jobs:
 
       - name: Validasi secret YouTube cookies
         env:
-          YT_COOKIES_B64: ${{ secrets.YT_COOKIES_B64 }}
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
         shell: bash
         run: |
-          if [ -z "$YT_COOKIES_B64" ]; then
-            echo "::error::Secret YT_COOKIES_B64 belum diisi"
+          if [ -z "$YT_COOKIES" ]; then
+            echo "::error::Secret YT_COOKIES belum diisi"
             exit 1
           fi
 
@@ -59,15 +59,15 @@ jobs:
       - name: Download YouTube video
         env:
           VIDEO_URL: ${{ inputs.video_url }}
-          YT_COOKIES_B64: ${{ secrets.YT_COOKIES_B64 }}
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p work/source work/output
           COOKIES_FILE="$RUNNER_TEMP/youtube-cookies.txt"
-          printf '%s' "$YT_COOKIES_B64" | base64 --decode > "$COOKIES_FILE"
+          printf '%s\n' "$YT_COOKIES" > "$COOKIES_FILE"
           chmod 600 "$COOKIES_FILE"
-          unset YT_COOKIES_B64
+          unset YT_COOKIES
 
           download_ok=0
           for attempt in 1 2 3; do
