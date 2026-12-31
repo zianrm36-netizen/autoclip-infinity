@@ -482,12 +482,15 @@ jobs:
                           "stream=width,height","-of","json",str(source_video)],text=True))
                       stream = probe["streams"][0]
                       sw, sh = int(stream["width"]), int(stream["height"])
-                      crop_w = min(sw, int(sh * 9 / 16 / 1.08))
+                      crop_w = min(sw, int(sh * 9 / 16))
                       face_centers = [f[0] + f[2]/2 for f in face_data]
                       center_x = int(statistics.median(face_centers))
                       crop_x = max(0,min(sw-crop_w,center_x-crop_w//2))
-                      video_filter = f"crop={crop_w}:{sh}:{crop_x}:0,scale=720:1280"
-                      print(f"ZOOM PUNCH-IN klip {clip_index}: 1.08x crop stabil; zoom progresif dimatikan agar tracking wajah tidak loncat")
+                      video_filter = (
+                          f"crop={crop_w}:{sh}:{crop_x}:0,scale=720:1280,"
+                          f"zoompan=z='min(1.08,1+0.08*on/(25*{max(1.0,duration_local):.3f}))':d=1:s=720x1280:fps=25"
+                      )
+                      print(f"ZOOM PUNCH-IN klip {clip_index}: progresif 1.00x→1.08x; titik wajah dismoothing dengan median sampling")
                   except Exception as face_crop_error:
                       print(f"FACE TRACKING fallback klip {clip_index}: {type(face_crop_error).__name__}; crop tengah")
               elif layout_name == "split" and len(face_data) >= 2:
@@ -513,6 +516,11 @@ jobs:
                       print(f"LAYOUT split fallback klip {clip_index}: {type(split_error).__name__}; gunakan crop satu wajah")
               ok, err = render_clip(render_source, render_start, render_end, temp_base,
                                     video_filter=video_filter, subtitle_path=None)
+              if not ok and layout_name == "fokus_wajah":
+                  print(f"ZOOM fallback klip {clip_index}: {type(err).__name__ if err else 'filter gagal'}; render ulang tanpa zoom")
+                  fallback_filter = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
+                  ok, err = render_clip(render_source, render_start, render_end, temp_base,
+                                        video_filter=fallback_filter, subtitle_path=None)
               if not ok:
                   return False, err, []
               # Drop karaoke events during the 3-second hook card.
