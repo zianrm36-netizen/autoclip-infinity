@@ -434,14 +434,15 @@ jobs:
                   payload = json.loads(response.read().decode("utf-8"))
               for hit in payload.get("hits", []):
                   videos = hit.get("videos", {})
-                  for chosen in (videos.get("medium"), videos.get("large")):
-                      if not chosen:
-                          continue
-                      if float(chosen.get("duration", hit.get("duration", 0)) or 0) < 3:
-                          continue
-                      if int(chosen.get("width", 0) or 0) < 720:
-                          continue
-                      return chosen.get("url"), hit.get("pageURL", "")
+                  # Prefer the higher-resolution large rendition; use medium only if large is absent.
+                  chosen = videos.get("large") or videos.get("medium")
+                  if not chosen:
+                      continue
+                  if float(chosen.get("duration", hit.get("duration", 0)) or 0) < 3:
+                      continue
+                  if int(chosen.get("width", 0) or 0) < 720:
+                      continue
+                  return chosen.get("url"), hit.get("pageURL", ""), float(hit.get("duration", chosen.get("duration", 3)) or 3)
               return None, None
 
           def ff_time(seconds):
@@ -567,25 +568,47 @@ jobs:
                       vstream = next((v for v in meta.get("streams",[]) if "width" in v),{})
                       if float(meta.get("format",{}).get("duration",0)) < 3 or int(vstream.get("width",0)) < 720:
                           raise RuntimeError("footage tidak memenuhi durasi/resolusi minimum")
-                      downloaded.append((item,bpath))
+                      downloaded.append((item,bpath,float(meta.get("format",{}).get("duration",3) or 3)))
                   except Exception as error:
                       print(f"B-ROLL fallback klip {clip_index}: {type(error).__name__}")
               # Compose B-roll over the clean base, then burn karaoke above it.
               composed = temp_base
               if downloaded:
                   composed = output_file.with_name(output_file.stem + "-broll.mp4")
+                  # Match the main clip frame rate and take a centered 3-second excerpt from each stock video.
+                  fps_probe = subprocess.run(["ffprobe","-v","error","-select_streams","v:0",
+                                              "-show_entries","stream=avg_frame_rate,r_frame_rate",
+                                              "-of","json",str(temp_base)],capture_output=True,text=True,timeout=20)
+                  fps_data = json.loads(fps_probe.stdout).get("streams",[{}])[0]
+                  fps_text = fps_data.get("avg_frame_rate") or fps_data.get("r_frame_rate") or "30/1"
+                  try:
+                      fps_value = eval(fps_text, {"__builtins__":{}}, {})
+                      if not isinstance(fps_value,(int,float)) or fps_value <= 0 or fps_value > 120:
+                          fps_value = 30.0
+                  except Exception:
+                      fps_value = 30.0
+                  fps_value = round(float(fps_value),3)
+                  fps_filter = f"{fps_value:.3f}"
                   cmd = ["ffmpeg","-y","-i",str(temp_base)]
-                  for _, bp in downloaded:
-                      cmd += ["-stream_loop","-1","-i",str(bp)]
+                  for item,bp,footage_duration in downloaded:
+                      seek = max(0.0,(footage_duration-3.0)/2.0)
+                      cmd += ["-ss",f"{seek:.3f}","-t","3","-i",str(bp)]
                   graph = ["[0:v]setpts=PTS-STARTPTS[v0]"]
                   last = "v0"
-                  for j,(item,bp) in enumerate(downloaded,1):
+                  for j,(item,bp,footage_duration) in enumerate(downloaded,1):
                       label = f"b{j}"
                       st = max(3.0,float(item["detik_mulai"]))
-                      en = min(duration_local,st+2.5)
-                      graph.append(f"[{j}:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,trim=duration=2.5,setpts=PTS-STARTPTS[{label}]")
+                      en = min(duration_local,st+3.0)
+                      graph.append(
+                          f"[{j}:v]trim=duration=3,setpts=PTS-STARTPTS,fps={fps_filter},"
+                          "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,"
+                          f"zoompan=z='min(1.05,1+0.05*on/({fps_filter}*3))':d=1:s=720x1280:fps={fps_filter},"
+                          "format=rgba,fade=t=in:st=0:d=0.25:alpha=1,"
+                          "fade=t=out:st=2.75:d=0.25:alpha=1,"
+                          f"setpts=PTS-STARTPTS+{st:.3f}/TB[{label}]"
+                      )
                       nxt = f"v{j}"
-                      graph.append(f"[{last}][{label}]overlay=0:0:enable='between(t,{st:.3f},{en:.3f})'[{nxt}]")
+                      graph.append(f"[{last}][{label}]overlay=0:0:eof_action=pass:shortest=0[{nxt}]")
                       last = nxt
                   graph.append(f"[{last}]null[vout]")
                   cmd += ["-filter_complex",";".join(graph),"-map","[vout]","-map","0:a?","-t",f"{duration_local:.3f}",
@@ -1031,7 +1054,7 @@ jobs:
                           "Pilih maksimal 3 momen konkret yang bisa divisualkan dengan stock footage. "
                           "Jangan pilih 3 detik pertama, momen abstrak, metafora, atau keyword samar. "
                           "Jarak antar momen minimal 8 detik. Durasi sisipan 2.5 detik. "
-                          "Balas JSON {\"moments\":[{\"detik_mulai\":angka_detik_relatif_klip,"
+                          "Balas JSON {\"moments\":[{\"kata_pemicu\":\"kata persis dari transkrip\","
                           "\"kata_kunci\":\"2-3 English words\",\"alasan\":\"Bahasa Indonesia\"}]}. "
                           "Wajib di rentang 3 sampai " + str(round(clip_duration-2.5,2)) +
                           " detik. Hook: " + hook + ". Bukti transkrip: " +
@@ -1041,18 +1064,28 @@ jobs:
                       proposed = raw_plan.get("moments",[]) if isinstance(raw_plan,dict) else []
                       last_broll = -100.0
                       used_footage = set()
-                      for moment in sorted(proposed,key=lambda m:float(m.get("detik_mulai",0)) if isinstance(m,dict) else 0):
+                      for moment in proposed:
                           if len(broll_plan) >= 3:
                               break
                           try:
-                              t = float(moment["detik_mulai"]); q = str(moment["kata_kunci"]).strip()
-                              if not (3.0 <= t <= clip_duration-2.5 and 2 <= len(q.split()) <= 3):
+                              trigger = str(moment["kata_pemicu"]).strip()
+                              q = str(moment["kata_kunci"]).strip()
+                              if not (2 <= len(q.split()) <= 3):
+                                  continue
+                              trigger_norm = re.sub(r"[^\w]+","",trigger.casefold())
+                              matches = [w for w in clip_words
+                                         if re.sub(r"[^\w]+","",str(w.get("text","")).casefold()) == trigger_norm]
+                              if not trigger_norm or not matches:
+                                  print(f"B-ROLL fallback klip {index} {q}: kata pemicu '{trigger}' tidak ditemukan di transkrip")
+                                  continue
+                              t = float(matches[0]["start"])
+                              if not (3.0 <= t <= clip_duration-3.0):
                                   continue
                               if t-last_broll < 8.0:
                                   continue
                               if any(x["kata_kunci"].lower()==q.lower() for x in broll_plan):
                                   continue
-                              url, page = pixabay_search(q)
+                              url, page, footage_duration = pixabay_search(q)
                               if not url:
                                   print(f"B-ROLL fallback klip {index} {q}: footage tidak tersedia")
                                   continue
@@ -1061,7 +1094,8 @@ jobs:
                                   continue
                               used_footage.add(url)
                               entry = {"detik_mulai":round(t,2),"kata_kunci":q,
-                                       "alasan":str(moment.get("alasan","")),"url":url,"pageURL":page}
+                                       "kata_pemicu":trigger,"alasan":str(moment.get("alasan","")),
+                                       "url":url,"pageURL":page,"footage_duration":footage_duration}
                               broll_plan.append(entry); last_broll=t
                           except Exception as berror:
                               print(f"B-ROLL fallback klip {index}: {type(berror).__name__}")
