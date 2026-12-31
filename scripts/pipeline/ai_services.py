@@ -32,8 +32,8 @@ def score_moments(transcript,wanted,duration,gemini_key,openrouter_key):
             for x in valid:
                 if all(max(0,min(x["end"],y["end"])-max(x["start"],y["start"]))<=10 for y in selected): selected.append(x)
                 if len(selected)>=wanted: break
-            if selected:return selected
-            raise ValueError("no valid candidates")
+            if len(selected)>=wanted:return selected
+            raise ValueError("kandidat valid kurang dari jumlah yang diminta")
         except Exception as e: errors.append(name+" "+type(e).__name__+": "+str(e))
     raise RuntimeError("; ".join(errors or ["AI keys unavailable"]))
 
