@@ -271,6 +271,9 @@ jobs:
                   capture_output=True, text=True, timeout=90, check=False
               )
               video_title = title_result.stdout.strip().splitlines()[0] if title_result.returncode == 0 and title_result.stdout.strip() else source.stem
+          except Exception as title_error:
+              video_title = source.stem
+              print(f"JUDUL VIDEO fallback: {type(title_error).__name__}; gunakan nama file sumber")
           finally:
               title_cookies.unlink(missing_ok=True)
           print(f"VIDEO_TITLE: {video_title}")
@@ -816,7 +819,7 @@ jobs:
           provider_specs = []
           gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
           if gemini_key:
-              provider_specs.append(("Gemini", "gemini-2.5-flash", "gemini"))
+              provider_specs.append(("Gemini", "gemini-3.5-flash-lite", "gemini"))
           zai_key = os.environ.get("ZAI_API_KEY", "").strip()
           if zai_key:
               provider_specs.append(("Z.ai", "glm-4.7-flash", "zai"))
@@ -831,10 +834,21 @@ jobs:
           for provider, model, kind in provider_specs:
               try:
                   if kind == "gemini":
-                      url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + urllib.parse.quote(gemini_key)
-                      payload = {"contents":[{"parts":[{"text":scoring_prompt}]}],
-                                 "generationConfig":{"temperature":0.2,"responseMimeType":"application/json"}}
-                      selected = provider_response(provider, model, url, payload, gemini=True)
+                      gemini_models = [model, "gemini-3.5-flash"]
+                      gemini_error = None
+                      for gemini_model in gemini_models:
+                          try:
+                              url = "https://generativelanguage.googleapis.com/v1beta/models/" + gemini_model + ":generateContent?key=" + urllib.parse.quote(gemini_key)
+                              payload = {"contents":[{"parts":[{"text":scoring_prompt}]}],
+                                         "generationConfig":{"temperature":0.2,"responseMimeType":"application/json"}}
+                              selected = provider_response(provider, gemini_model, url, payload, gemini=True)
+                              model = gemini_model
+                              print(f"MODEL AI BERHASIL: {provider} {model}")
+                              break
+                          except Exception as error:
+                              gemini_error = error
+                      if not selected:
+                          raise gemini_error or RuntimeError("semua model Gemini gagal")
                   elif kind == "zai":
                       payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
                                  "thinking":{"type":"disabled"},"temperature":0.2,
@@ -913,11 +927,18 @@ jobs:
                       "https://api.groq.com/openai/v1/audio/transcriptions",
                       data=bytes(body),
                       headers={"Authorization": "Bearer " + groq_key,
-                               "Content-Type": "multipart/form-data; boundary=" + boundary},
+                               "Content-Type": "multipart/form-data; boundary=" + boundary,
+                               "User-Agent": "autoclip-infinity/1.0",
+                               "Accept": "application/json"},
                       method="POST"
                   )
-                  with urllib.request.urlopen(groq_request, timeout=150) as groq_response:
-                      groq_data = json.loads(groq_response.read().decode("utf-8"))
+                  try:
+                      with urllib.request.urlopen(groq_request, timeout=150) as groq_response:
+                          groq_data = json.loads(groq_response.read().decode("utf-8"))
+                  except urllib.error.HTTPError as groq_http_error:
+                      groq_error_body = groq_http_error.read().decode("utf-8", errors="replace")
+                      print(f"Groq HTTP {groq_http_error.code} body: {redact_secrets(groq_error_body)[:500]}")
+                      raise
                   clip_words = [
                       {"start": float(word["start"]), "end": float(word["end"]), "text": str(word["word"]).strip()}
                       for word in groq_data.get("words", [])
@@ -928,16 +949,22 @@ jobs:
                   print("KARAOKE: Groq whisper-large-v3-turbo")
               except Exception as groq_error:
                   print(f"Groq gagal, fallback Whisper small: {type(groq_error).__name__}: {redact_secrets(groq_error)}")
-                  from faster_whisper import WhisperModel
-                  model = WhisperModel("small", device="cpu", compute_type="int8")
-                  clip_segments, _info = model.transcribe(
-                      str(clip_audio), language="id", word_timestamps=True, vad_filter=True
-                  )
-                  clip_segments = list(clip_segments)
-                  _clip_cues, clip_words = words_from_whisper(clip_segments)
-                  print("KARAOKE: Whisper small fallback word_timestamps")
+                  try:
+                      from faster_whisper import WhisperModel
+                      model = WhisperModel("small", device="cpu", compute_type="int8")
+                      clip_segments, _info = model.transcribe(
+                          str(clip_audio), language="id", word_timestamps=True, vad_filter=True
+                      )
+                      clip_segments = list(clip_segments)
+                      _clip_cues, clip_words = words_from_whisper(clip_segments)
+                      print("KARAOKE: Whisper small fallback word_timestamps")
+                  except Exception as whisper_error:
+                      clip_words = []
+                      print(f"Whisper small fallback gagal klip {index}: {type(whisper_error).__name__}; lanjut tanpa koreksi kata")
               # Correct spelling only with the exact provider/model that scored this run.
+              correction_error = None
               correction_ok = False
+              corrected_words = None
               if scoring_provider and clip_words:
                   original_words = [str(word["text"]) for word in clip_words]
                   correction_prompt = (
@@ -992,15 +1019,19 @@ jobs:
                           for word, corrected_text in zip(clip_words, corrected_words):
                               word["text"] = corrected_text.strip()
                           correction_ok = True
-                  except Exception as correction_error:
+                  except Exception as error:
+                      correction_error = error
                       correction_ok = False
               else:
                   correction_error = RuntimeError("provider skoring tidak tersedia")
               if correction_ok:
                   print("KOREKSI EJAAN: berhasil")
               else:
-                  reason = "jumlah/format kata tidak sesuai; memakai kata asli" if "corrected_words" in locals() else type(correction_error).__name__
-                  print(f"KOREKSI EJAAN: gagal ({reason})")
+                  if correction_error is not None:
+                      reason = f"{type(correction_error).__name__}: {redact_secrets(correction_error)}"
+                  else:
+                      reason = "jumlah/format kata tidak sesuai; memakai kata asli"
+                  print(f"KOREKSI EJAAN: gagal: {reason}; memakai kata asli")
               render_source_for_clip = source
               render_start_for_clip, render_end_for_clip = start, end
               clip_duration = end - start
@@ -1183,9 +1214,21 @@ jobs:
                   "\n\nSumber: " + video_title + " " + os.environ.get("VIDEO_URL","")
               )
               (output / f"caption-klip-{index}.txt").write_text(caption_text,encoding="utf-8")
-              ok, error, installed_broll = render_with_extras(
-                  render_source_for_clip,render_start_for_clip,render_end_for_clip,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index
-              )
+              try:
+                  ok, error, installed_broll = render_with_extras(
+                      render_source_for_clip,render_start_for_clip,render_end_for_clip,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index
+                  )
+              except Exception as extras_error:
+                  print(f"FITUR TAMBAHAN fallback klip {index}: {type(extras_error).__name__}; render dasar tanpa B-roll/grafik/layout tambahan")
+                  try:
+                      ok, error = render_clip(
+                          render_source_for_clip,render_start_for_clip,render_end_for_clip,target,
+                          video_filter="scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
+                          subtitle_path=clip_ass
+                      )
+                  except Exception as render_error:
+                      ok, error = False, f"{type(render_error).__name__}: {redact_secrets(render_error)}"
+                  installed_broll = []
               broll_report = [
                   {"detik":x["detik_mulai"],"kata_kunci":x["kata_kunci"],"pageURL":x["pageURL"]}
                   for x,_,_ in installed_broll
