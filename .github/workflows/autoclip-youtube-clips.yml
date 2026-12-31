@@ -891,7 +891,7 @@ jobs:
                       raise ValueError("Groq word timestamps empty")
                   print("KARAOKE: Groq whisper-large-v3-turbo")
               except Exception as groq_error:
-                  print(f"Groq gagal, fallback Whisper small: {type(groq_error).__name__}: {groq_error}")
+                  print(f"Groq gagal, fallback Whisper small: {type(groq_error).__name__}: {redact_secrets(groq_error)}")
                   from faster_whisper import WhisperModel
                   model = WhisperModel("small", device="cpu", compute_type="int8")
                   clip_segments, _info = model.transcribe(
