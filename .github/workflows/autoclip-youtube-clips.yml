@@ -107,6 +107,9 @@ jobs:
           VIDEO_URL: ${{ inputs.video_url }}
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ZAI_API_KEY: ${{ secrets.ZAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: |
@@ -124,7 +127,9 @@ jobs:
           from story_analyzer import analyze_segments
           from renderer import render_clip
           from karaoke_subtitles import words_from_whisper, write_ass, write_srt
-          from ai_services import score_moments, groq_word_timestamps
+          from ai_services import groq_word_timestamps
+          import urllib.request
+          import urllib.error
 
           started = time.monotonic()
           source = Path(os.environ["SOURCE_VIDEO"])
@@ -186,44 +191,171 @@ jobs:
                   for seg in full_segments if seg.text.strip()
               ]
 
+          # Diagnose secret availability without ever exposing secret values.
+          secret_names = ["GEMINI_API_KEY", "ZAI_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"]
+          for secret_name in secret_names:
+              print(f"{secret_name}: {'ada' if os.environ.get(secret_name, '').strip() else 'kosong'}")
+
           def legacy_selection():
               legacy = []
-              for item in sorted(harp_candidates, key=lambda x: x.get("rule_score", 0), reverse=True):
-                  st = max(0.0, float(item["start_seconds"]) - 4.0)
-                  en = min(duration, max(float(item["end_seconds"]) + 8.0, st + 20.0))
-                  if 20 <= en - st <= 75:
-                      legacy.append((st, en, 0, "HARP: " + str(item.get("evidence", "")), "Pilihan momen otomatis"))
-              if len(legacy) < wanted:
-                  window = min(35.0, max(20.0, duration / max(wanted, 1)))
-                  for i in range(wanted * 3):
-                      st = max(0.0, min(max(0.0, duration-window), (i+0.5)*duration/(wanted*3)-window/2))
-                      en = min(duration, st+window)
-                      if en-st >= 20:
-                          legacy.append((st,en,0,"Fallback window dari video","Momen pilihan otomatis"))
+              # Legacy HARP windows are fixed at 35 seconds and never start
+              # within the first minute of the source video.
+              window = 35.0
+              if duration >= 95.0:
+                  for item in sorted(harp_candidates, key=lambda x: x.get("rule_score", 0), reverse=True):
+                      st = max(60.0, float(item["start_seconds"]) - 4.0)
+                      en = min(duration, st + window)
+                      if en - st == window:
+                          legacy.append((st, en, 0, "HARP: " + str(item.get("evidence", "")), "Pilihan momen otomatis"))
+                  for i in range(wanted * 5):
+                      st = 60.0 + i * max(1.0, (duration - 95.0) / max(1, wanted * 5 - 1))
+                      en = st + window
+                      if en <= duration:
+                          legacy.append((st, en, 0, "Fallback window dari video", "Pilihan momen otomatis"))
               chosen = []
-              for c in legacy:
-                  if all(max(0.0,min(c[1],x[1])-max(c[0],x[0])) <= 10 for x in chosen):
-                      chosen.append(c)
+              seen = set()
+              for candidate in legacy:
+                  key = (candidate[0], candidate[1])
+                  if key in seen:
+                      continue
+                  seen.add(key)
+                  if all(max(0.0, min(candidate[1], x[1]) - max(candidate[0], x[0])) <= 10 for x in chosen):
+                      chosen.append(candidate)
                   if len(chosen) >= wanted:
                       break
               return chosen
 
+          scoring_source = "fallback (semua AI gagal)"
+          scoring_prompt = (
+              "Pilih kandidat momen terbaik dari transkrip video. Balas JSON murni tanpa markdown "
+              "dengan bentuk {\"candidates\":[{\"start\":angka_detik,\"end\":angka_detik,"
+              "\"skor\":0-100,\"alasan\":\"satu kalimat Bahasa Indonesia\","
+              "\"judul_hook\":\"maksimal 8 kata\"}]}. Berikan hingga " + str(wanted * 3) +
+              " kandidat. Setiap kandidat wajib berdurasi 30-60 detik, berada dalam durasi video "
+              "0-" + str(round(duration, 2)) + " detik. Prioritaskan hook kuat dalam 3 detik pertama, "
+              "konflik/emosi/insight, dan cerita utuh. Hindari intro, outro, sponsor, dan sapaan. "
+              "Alasan satu kalimat Bahasa Indonesia; judul_hook maksimal 8 kata. Transkrip bertimestamp: "
+              + json.dumps(transcript_segments, ensure_ascii=False)
+          )
+
+          def post_json(url, payload, headers=None):
+              request = urllib.request.Request(
+                  url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                  headers={"Content-Type": "application/json", **(headers or {})}, method="POST"
+              )
+              try:
+                  with urllib.request.urlopen(request, timeout=120) as response:
+                      return response.status, response.read().decode("utf-8", errors="replace")
+              except urllib.error.HTTPError as error:
+                  body = error.read().decode("utf-8", errors="replace")
+                  print(f"SKORING GAGAL: provider HTTP {error.code}; body={body[:500]}")
+                  raise
+
+          def provider_response(provider, model, url, payload, headers=None, gemini=False):
+              try:
+                  status, body = post_json(url, payload, headers)
+              except urllib.error.HTTPError:
+                  raise
+              except Exception as error:
+                  print(f"SKORING GAGAL: {provider} model={model}; HTTP status=tidak tersedia; error={type(error).__name__}: {str(error)[:500]}")
+                  raise
+              try:
+                  envelope = json.loads(body)
+                  if gemini:
+                      raw_text = envelope["candidates"][0]["content"]["parts"][0]["text"]
+                  else:
+                      raw_text = envelope["choices"][0]["message"]["content"]
+                  parsed = json.loads(raw_text)
+                  candidates = parsed.get("candidates") if isinstance(parsed, dict) else parsed
+                  if not isinstance(candidates, list):
+                      raise ValueError("JSON tidak berisi daftar candidates")
+              except Exception as error:
+                  print(f"SKORING JSON GAGAL: {provider} model={model}; HTTP status={status}; respons mentah={body[:500]}")
+                  raise ValueError(f"{provider} {model}: JSON response invalid ({type(error).__name__})")
+              valid = []
+              for candidate in candidates:
+                  try:
+                      start = float(candidate["start"])
+                      end = float(candidate["end"])
+                      score = int(candidate["skor"])
+                      reason = str(candidate["alasan"]).strip()
+                      hook_words = str(candidate["judul_hook"]).split()
+                      hook = " ".join(hook_words[:8])
+                      if (0 <= start < end <= duration and 30 <= end-start <= 60
+                              and 0 <= score <= 100 and reason and hook
+                              and len(hook_words) <= 8):
+                          valid.append({"start":start,"end":end,"skor":score,
+                                        "alasan":reason,"judul_hook":hook})
+                  except (KeyError, TypeError, ValueError):
+                      continue
+              valid.sort(key=lambda item: item["skor"], reverse=True)
+              selected_candidates = []
+              for candidate in valid:
+                  if all(max(0.0, min(candidate["end"], old["end"]) -
+                             max(candidate["start"], old["start"])) <= 10
+                         for old in selected_candidates):
+                      selected_candidates.append(candidate)
+                  if len(selected_candidates) >= wanted:
+                      break
+              if len(selected_candidates) < wanted:
+                  raise ValueError(f"kandidat valid hanya {len(selected_candidates)}/{wanted}")
+              print(f"SKORING BERHASIL: {provider} model={model}; HTTP status={status}")
+              return selected_candidates
+
+          provider_specs = []
+          gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+          if gemini_key:
+              provider_specs.append(("Gemini", "gemini-2.5-flash", "gemini"))
+          zai_key = os.environ.get("ZAI_API_KEY", "").strip()
+          if zai_key:
+              provider_specs.append(("Z.ai", "glm-4.7-flash", "zai"))
+          openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+          if openrouter_key:
+              provider_specs.append(("OpenRouter", "meta-llama/llama-3.3-70b-instruct:free", "openrouter"))
+          openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+          if openai_key:
+              provider_specs.append(("OpenAI", "gpt-4o-mini", "openai"))
+
           selected = []
-          try:
-              raw = score_moments(transcript_segments, wanted, duration,
-                                  os.environ.get("GEMINI_API_KEY", ""),
-                                  os.environ.get("OPENROUTER_API_KEY", ""))
-              selected = [
-                  (x["start"], x["end"], x["skor"], x["alasan"], x["judul_hook"])
-                  for x in raw
-              ]
-              print("SKORING: Gemini" if raw and raw[0].get("_provider") == "Gemini" else "SKORING: OpenRouter (fallback Gemini)")
-          except Exception as exc:
-              print(f"AI moment scoring gagal: {type(exc).__name__}: {exc}")
-              print("SKORING: HARP/fallback windows")
-              selected = legacy_selection()
-          if not selected:
-              print("SKORING: HARP/fallback windows")
+          for provider, model, kind in provider_specs:
+              try:
+                  if kind == "gemini":
+                      url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + urllib.parse.quote(gemini_key)
+                      payload = {"contents":[{"parts":[{"text":scoring_prompt}]}],
+                                 "generationConfig":{"temperature":0.2,"responseMimeType":"application/json"}}
+                      selected = provider_response(provider, model, url, payload, gemini=True)
+                  elif kind == "zai":
+                      payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
+                                 "thinking":{"type":"disabled"},"temperature":0.2,
+                                 "response_format":{"type":"json_object"}}
+                      try:
+                          selected = provider_response(provider, model, "https://api.z.ai/api/paas/v4/chat/completions",
+                              payload, {"Authorization":"Bearer "+zai_key})
+                      except Exception:
+                          model = "glm-4.5-flash"
+                          payload["model"] = model
+                          selected = provider_response(provider, model, "https://api.z.ai/api/paas/v4/chat/completions",
+                              payload, {"Authorization":"Bearer "+zai_key})
+                  elif kind == "openrouter":
+                      payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
+                                 "temperature":0.2,"response_format":{"type":"json_object"}}
+                      selected = provider_response(provider, model, "https://openrouter.ai/api/v1/chat/completions",
+                          payload, {"Authorization":"Bearer "+openrouter_key,
+                                    "HTTP-Referer":"https://github.com/zianrm36-netizen/autoclip-infinity"})
+                  else:
+                      payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
+                                 "temperature":0.2,"response_format":{"type":"json_object"}}
+                      selected = provider_response(provider, model, "https://api.openai.com/v1/chat/completions",
+                          payload, {"Authorization":"Bearer "+openai_key})
+                  scoring_source = f"{provider} {model}"
+                  break
+              except Exception as error:
+                  print(f"SKORING GAGAL: {provider} model={model}; {type(error).__name__}: {str(error)[:500]}")
+          if selected:
+              print(f"SUMBER SKORING: {scoring_source}")
+              selected = [(x["start"], x["end"], x["skor"], x["alasan"], x["judul_hook"]) for x in selected]
+          else:
+              print("SUMBER SKORING: fallback (semua AI gagal)")
               selected = legacy_selection()
           selected = sorted(selected, key=lambda x: x[2], reverse=True)[:wanted]
           results = []
@@ -291,7 +423,7 @@ jobs:
                   "findings": findings, "status": "REPORT_ONLY"
               })
 
-          score_lines = ["LAPORAN SKOR MOMEN", "==================", ""]
+          score_lines = ["SUMBER SKORING: " + scoring_source, "LAPORAN SKOR MOMEN", "==================", ""]
           for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), reverse=True), 1):
               score_lines.extend([
                   f"Peringkat: {rank}", f"File: {item['file']}", f"Skor: {item.get('score', 0)}",
