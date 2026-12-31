@@ -360,14 +360,14 @@ jobs:
                   payload = json.loads(response.read().decode("utf-8"))
               for hit in payload.get("hits", []):
                   videos = hit.get("videos", {})
-                  chosen = videos.get("medium") or videos.get("large")
-                  if not chosen:
-                      continue
-                  if float(chosen.get("duration", hit.get("duration", 0)) or 0) < 3:
-                      continue
-                  if int(chosen.get("width", 0) or 0) < 720:
-                      continue
-                  return chosen.get("url"), hit.get("pageURL", "")
+                  for chosen in (videos.get("medium"), videos.get("large")):
+                      if not chosen:
+                          continue
+                      if float(chosen.get("duration", hit.get("duration", 0)) or 0) < 3:
+                          continue
+                      if int(chosen.get("width", 0) or 0) < 720:
+                          continue
+                      return chosen.get("url"), hit.get("pageURL", "")
               return None, None
 
           def ff_time(seconds):
@@ -381,14 +381,48 @@ jobs:
               duration_local = clip_end - clip_start
               temp_base = output_file.with_name(output_file.stem + "-base.mp4")
               video_filter = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
+              render_source = source_video
+              render_start, render_end = clip_start, clip_end
+              split_temp = None
               if layout_name == "fit_penuh":
-                  video_filter = (
-                      "split[bg][fg];[bg]scale=720:1280:force_original_aspect_ratio=increase,"
-                      "crop=720:1280,boxblur=20:10[blur];"
-                      "[fg]scale=720:405:force_original_aspect_ratio=decrease[front];"
-                      "[blur][front]overlay=(W-w)/2:(H-h)/2"
-                  )
-              ok, err = render_clip(source_video, clip_start, clip_end, temp_base,
+                  video_filter = "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black"
+                  print(f"LAYOUT fit_penuh: fallback latar blur ke letterbox hitam pada klip {clip_index}")
+              elif layout_name == "fokus_wajah" and face_data:
+                  try:
+                      probe = json.loads(subprocess.check_output([
+                          "ffprobe","-v","error","-select_streams","v:0","-show_entries",
+                          "stream=width,height","-of","json",str(source_video)],text=True))
+                      stream = probe["streams"][0]
+                      sw, sh = int(stream["width"]), int(stream["height"])
+                      crop_w = min(sw, int(sh * 9 / 16 / 1.04))
+                      face_centers = [f[0] + f[2]/2 for f in face_data]
+                      center_x = int(np.median(face_centers))
+                      crop_x = max(0,min(sw-crop_w,center_x-crop_w//2))
+                      video_filter = f"crop={crop_w}:{sh}:{crop_x}:0,scale=720:1280"
+                      print(f"ZOOM PUNCH-IN klip {clip_index}: 1.04x crop stabil; zoom progresif dimatikan agar tracking tidak loncat")
+                  except Exception as face_crop_error:
+                      print(f"FACE TRACKING fallback klip {clip_index}: {type(face_crop_error).__name__}; crop tengah")
+              elif layout_name == "split" and len(face_data) >= 2:
+                  try:
+                      probe = json.loads(subprocess.check_output([
+                          "ffprobe","-v","error","-select_streams","v:0","-show_entries",
+                          "stream=width,height","-of","json",str(source_video)],text=True))
+                      sw, sh = int(probe["streams"][0]["width"]), int(probe["streams"][0]["height"])
+                      cw, ch = min(sw,int(sh*9/16)), sh
+                      ranked = sorted(face_data,key=lambda f:f[2]*f[3],reverse=True)[:2]
+                      centers = [max(0,min(sw-cw,int(f[0]+f[2]/2-cw/2))) for f in ranked]
+                      split_temp = output_file.with_name(output_file.stem+"-split.mp4")
+                      graph = (f"[0:v]split=2[a][b];[a]crop={cw}:{ch}:{centers[0]}:0,scale=720:640[top];"
+                               f"[b]crop={cw}:{ch}:{centers[1]}:0,scale=720:640[bottom];[top][bottom]vstack=inputs=2[out]")
+                      subprocess.run(["ffmpeg","-y","-ss",f"{clip_start:.3f}","-i",str(source_video),
+                                      "-t",f"{duration_local:.3f}","-filter_complex",graph,"-map","[out]",
+                                      "-map","0:a?","-c:v","libx264","-preset","veryfast","-c:a","aac",
+                                      "-b:a","128k",str(split_temp)],check=True,capture_output=True,text=True,timeout=180)
+                      render_source, render_start, render_end = split_temp, 0.0, duration_local
+                      video_filter = "scale=720:1280"
+                  except Exception as split_error:
+                      print(f"LAYOUT split fallback klip {clip_index}: {type(split_error).__name__}; gunakan crop satu wajah")
+              ok, err = render_clip(render_source, render_start, render_end, temp_base,
                                     video_filter=video_filter, subtitle_path=None)
               if not ok:
                   return False, err, []
@@ -498,6 +532,8 @@ jobs:
                       return False, f"fallback render gagal: {type(final_error).__name__}", []
                   downloaded = []
               temp_base.unlink(missing_ok=True)
+              if split_temp:
+                  split_temp.unlink(missing_ok=True)
               if composed != temp_base:
                   composed.unlink(missing_ok=True)
               return True, "", downloaded
@@ -602,7 +638,7 @@ jobs:
                       reason = str(candidate["alasan"]).strip()
                       hook_words = str(candidate["judul_hook"]).split()
                       hook = " ".join(hook_words[:8])
-                      if (0 <= start < end <= duration and 30 <= end-start <= 60
+                      if (range_start <= start < end <= range_end and 30 <= end-start <= 60
                               and 40 <= score <= 95 and reason and hook
                               and len(hook_words) <= 8):
                           valid.append({"start":start,"end":end,"skor":score,
@@ -860,7 +896,8 @@ jobs:
                       raw_plan = ai_json(bprompt)
                       proposed = raw_plan.get("moments",[]) if isinstance(raw_plan,dict) else []
                       last_broll = -100.0
-                      for moment in proposed:
+                      used_footage = set()
+                      for moment in sorted(proposed,key=lambda m:float(m.get("detik_mulai",0)) if isinstance(m,dict) else 0):
                           if len(broll_plan) >= 3:
                               break
                           try:
@@ -875,6 +912,10 @@ jobs:
                               if not url:
                                   print(f"B-ROLL fallback klip {index} {q}: footage tidak tersedia")
                                   continue
+                              if url in used_footage:
+                                  print(f"B-ROLL fallback klip {index} {q}: footage duplikat dilewati")
+                                  continue
+                              used_footage.add(url)
                               entry = {"detik_mulai":round(t,2),"kata_kunci":q,
                                        "alasan":str(moment.get("alasan","")),"url":url,"pageURL":page}
                               broll_plan.append(entry); last_broll=t
