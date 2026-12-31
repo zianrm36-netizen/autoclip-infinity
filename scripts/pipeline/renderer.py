@@ -78,12 +78,19 @@ def build_ffmpeg_command(
     filters = video_filter
     if subtitle_path is not None:
         subtitle_file = _escape_filter_path(subtitle_path)
-        subtitle_filter = (
-            f"setpts=PTS+{start:.3f}/TB,"
-            f"subtitles=filename='{subtitle_file}':"
-            f"force_style='{DEFAULT_SUBTITLE_STYLE}',"
-            f"setpts=PTS-{start:.3f}/TB"
-        )
+        if subtitle_path.suffix.lower() == ".ass":
+            subtitle_filter = (
+                f"setpts=PTS+{start:.3f}/TB,"
+                f"ass=filename='{subtitle_file}',"
+                f"setpts=PTS-{start:.3f}/TB"
+            )
+        else:
+            subtitle_filter = (
+                f"setpts=PTS+{start:.3f}/TB,"
+                f"subtitles=filename='{subtitle_file}':"
+                f"force_style='{DEFAULT_SUBTITLE_STYLE}',"
+                f"setpts=PTS-{start:.3f}/TB"
+            )
         filters = f"{filters},{subtitle_filter}"
     return [
         "ffmpeg", "-y",
