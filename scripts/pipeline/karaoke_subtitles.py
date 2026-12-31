@@ -153,18 +153,32 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         s, cs = divmod(cs, 100)
         return f"{h}:{m:02}:{s:02}.{cs:02}"
     events = []
-    clean_words = [w for w in words if _clean(str(w.get("text", "")))]
+    clean_words = sorted(
+        (dict(w) for w in words if _clean(str(w.get("text", "")))),
+        key=lambda w: (float(w["start"]), float(w["end"]))
+    )
+    previous_event_end = 0.0
     for offset in range(0, len(clean_words), 4):
         group = clean_words[offset:offset + 4]
         if not group:
             continue
         start = min(float(w["start"]) for w in group)
         end = max(float(w["end"]) for w in group)
+        # Clamp overlapping source cues so ASS events never stack as two caption layers.
+        if start < previous_event_end:
+            shift = previous_event_end - start + 0.01
+            for word in group:
+                word["start"] = float(word["start"]) + shift
+                word["end"] = float(word["end"]) + shift
+            start += shift
+            end += shift
         parts = []
         for word in group:
             token = _clean(str(word["text"])).upper()
             token = token.replace("{", "(").replace("}", ")")
             duration_cs = max(1, round(max(0.08, float(word["end"]) - float(word["start"])) * 100))
             parts.append(f"{{\\k{duration_cs}}}{token}")
-        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(max(start + 0.08, end))},Karaoke,,0,0,0,,{' '.join(parts)}")
+        event_end = max(start + 0.08, end)
+        events.append(f"Dialogue: 0,{ass_time(start)},{ass_time(event_end)},Karaoke,,0,0,0,,{' '.join(parts)}")
+        previous_event_end = event_end
     path.write_text(header + "\n".join(events) + "\n", encoding="utf-8")
