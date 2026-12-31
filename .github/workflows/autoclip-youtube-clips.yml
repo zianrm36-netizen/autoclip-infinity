@@ -462,7 +462,7 @@ jobs:
                   fit_temp = output_file.with_name(output_file.stem+"-fit.mp4")
                   fit_graph = ("[0:v]split[bg][fg];[bg]scale=720:1280:force_original_aspect_ratio=increase,"
                                "crop=720:1280,boxblur=24:12[blur];"
-                               "[fg]scale=720:405:force_original_aspect_ratio=decrease[front];"
+                               "[fg]scale=720:1280:force_original_aspect_ratio=decrease[front];"
                                "[blur][front]overlay=(W-w)/2:(H-h)/2[vout]")
                   try:
                       subprocess.run(["ffmpeg","-y","-ss",f"{clip_start:.3f}","-i",str(source_video),
