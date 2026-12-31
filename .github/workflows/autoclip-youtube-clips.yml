@@ -443,7 +443,7 @@ jobs:
                   if int(chosen.get("width", 0) or 0) < 720:
                       continue
                   return chosen.get("url"), hit.get("pageURL", ""), float(hit.get("duration", chosen.get("duration", 3)) or 3)
-              return None, None
+              return None, None, 0.0
 
           def ff_time(seconds):
               seconds = max(0.0, float(seconds))
@@ -1018,6 +1018,24 @@ jobs:
               for word in clip_words[:10]:
                   print(f"WHISPER_WORD: {word['text']!r} {float(word['start']):.3f}-{float(word['end']):.3f}s")
               clip_ass = output / f"subtitle-karaoke-{index:02d}.ass"
+              # Make word events strictly monotonic so old karaoke groups disappear before the next group.
+              clip_words = sorted(clip_words,key=lambda w:(float(w.get("start",0)),float(w.get("end",0))))
+              subtitle_words = []
+              previous_end = 0.0
+              for wi,word in enumerate(clip_words):
+                  original_start = max(0.0,float(word.get("start",0)))
+                  original_end = max(original_start+0.04,float(word.get("end",original_start+0.04)))
+                  next_start = (max(0.0,float(clip_words[wi+1].get("start",original_end)))
+                                if wi+1 < len(clip_words) else original_end)
+                  word_start = max(original_start,previous_end+0.01)
+                  word_end = min(original_end,next_start-0.01) if next_start > word_start+0.02 else original_end
+                  word_end = max(word_start+0.03,word_end)
+                  word_end = min(word_end,next_start-0.005) if next_start > word_start+0.02 else word_end
+                  if word_end <= word_start:
+                      continue
+                  subtitle_words.append({**word,"start":word_start,"end":word_end})
+                  previous_end = word_end
+              clip_words = subtitle_words
               write_ass(clip_words, clip_ass)
               print(f"KARAOKE_WORD_EVENTS clip_{index:02d}: {len(clip_words)}")
               # Select a layout from face evidence; every detection failure falls back to center crop.
@@ -1053,35 +1071,39 @@ jobs:
                       bprompt = (
                           "Pilih maksimal 3 momen konkret yang bisa divisualkan dengan stock footage. "
                           "Jangan pilih 3 detik pertama, momen abstrak, metafora, atau keyword samar. "
-                          "Jarak antar momen minimal 8 detik. Durasi sisipan 2.5 detik. "
+                          "Target 2-3 sisipan pada klip 30 detik, maksimal 3. Jarak antar momen minimal 8 detik. "
+                          "Durasi sisipan tepat 3 detik. Jangan mengarang timestamp; sebutkan kata pemicu persis dari transkrip. "
                           "Balas JSON {\"moments\":[{\"kata_pemicu\":\"kata persis dari transkrip\","
                           "\"kata_kunci\":\"2-3 English words\",\"alasan\":\"Bahasa Indonesia\"}]}. "
-                          "Wajib di rentang 3 sampai " + str(round(clip_duration-2.5,2)) +
-                          " detik. Hook: " + hook + ". Bukti transkrip: " +
+                          "Kata pemicu wajib muncul persis di transkrip dan kode akan menentukan timestamp-nya. "
+                          "Hook: " + hook + ". Bukti transkrip: " +
                           json.dumps([w["text"] for w in clip_words],ensure_ascii=False)
                       )
                       raw_plan = ai_json(bprompt)
                       proposed = raw_plan.get("moments",[]) if isinstance(raw_plan,dict) else []
-                      last_broll = -100.0
-                      used_footage = set()
+                      aligned = []
                       for moment in proposed:
-                          if len(broll_plan) >= 3:
-                              break
                           try:
                               trigger = str(moment["kata_pemicu"]).strip()
                               q = str(moment["kata_kunci"]).strip()
-                              if not (2 <= len(q.split()) <= 3):
-                                  continue
                               trigger_norm = re.sub(r"[^\w]+","",trigger.casefold())
                               matches = [w for w in clip_words
                                          if re.sub(r"[^\w]+","",str(w.get("text","")).casefold()) == trigger_norm]
                               if not trigger_norm or not matches:
                                   print(f"B-ROLL fallback klip {index} {q}: kata pemicu '{trigger}' tidak ditemukan di transkrip")
                                   continue
-                              t = float(matches[0]["start"])
-                              if not (3.0 <= t <= clip_duration-3.0):
+                              if not (2 <= len(q.split()) <= 3):
                                   continue
-                              if t-last_broll < 8.0:
+                              aligned.append((float(matches[0]["start"]),moment,trigger,q))
+                          except Exception:
+                              continue
+                      last_broll = -100.0
+                      used_footage = set()
+                      for t,moment,trigger,q in sorted(aligned,key=lambda item:item[0]):
+                          if len(broll_plan) >= 3:
+                              break
+                          try:
+                              if not (3.0 <= t <= clip_duration-3.0) or t-last_broll < 8.0:
                                   continue
                               if any(x["kata_kunci"].lower()==q.lower() for x in broll_plan):
                                   continue
@@ -1111,9 +1133,25 @@ jobs:
                       + str(round(clip_duration,2)) + " detik. Hindari 3 detik pertama."
                   )
                   graw = ai_json(gprompt)
-                  graphics = [x for x in graw.get("items",[]) if isinstance(x,dict)
-                              and 3 <= float(x.get("detik_mulai",-1)) <= clip_duration-2
-                              and str(x.get("teks","")).strip()][:2]
+                  spoken_text = " ".join(str(w.get("text","")) for w in clip_words).casefold()
+                  generic_graphics = {"momen kunci","kata kunci","poin penting","hal penting",
+                                      "informasi penting","highlight","key moment","key point",
+                                      "momen penting","inti pembahasan"}
+                  graphics = []
+                  for item in graw.get("items",[]):
+                      if not isinstance(item,dict):
+                          continue
+                      graphic_text = re.sub(r"\s+"," ",str(item.get("teks",""))).strip()
+                      normalized_graphic = graphic_text.casefold()
+                      if (not graphic_text or normalized_graphic in generic_graphics
+                              or not re.search(r"\d",graphic_text)
+                                 and normalized_graphic not in spoken_text):
+                          print(f"GRAFIK INFO dilewati klip {index}: teks tidak spesifik/ tidak muncul dalam ucapan")
+                          continue
+                      if 3 <= float(item.get("detik_mulai",-1)) <= clip_duration-2:
+                          graphics.append(item)
+                      if len(graphics) >= 2:
+                          break
               except Exception as gerror:
                   print(f"GRAFIK INFO fallback klip {index}: {type(gerror).__name__}")
                   graphics = []
@@ -1145,7 +1183,7 @@ jobs:
               )
               broll_report = [
                   {"detik":x["detik_mulai"],"kata_kunci":x["kata_kunci"],"pageURL":x["pageURL"]}
-                  for x,_ in installed_broll
+                  for x,_,_ in installed_broll
               ]
               print(f"B-ROLL klip {index}: {len(installed_broll)} sisipan")
               results.append({
