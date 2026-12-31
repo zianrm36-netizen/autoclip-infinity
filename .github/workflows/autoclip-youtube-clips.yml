@@ -26,6 +26,19 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validasi secret YouTube cookies
+        env:
+          YT_COOKIES_B64: ${{ secrets.YT_COOKIES_B64 }}
+        shell: bash
+        run: |
+          if [ -z "$YT_COOKIES_B64" ]; then
+            echo "::error::Secret YT_COOKIES_B64 belum diisi"
+            exit 1
+          fi
+
+      - name: Install Deno JavaScript runtime
+        uses: denoland/setup-deno@v2
+
       - name: Install FFmpeg
         run: |
           sudo apt-get update
@@ -36,17 +49,53 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install video and transcription dependencies
+      - name: Install latest yt-dlp and video dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install yt-dlp faster-whisper av
+          python -m pip install --upgrade yt-dlp faster-whisper av
+          deno --version
+          yt-dlp --version
 
       - name: Download YouTube video
         env:
           VIDEO_URL: ${{ inputs.video_url }}
+          YT_COOKIES_B64: ${{ secrets.YT_COOKIES_B64 }}
+        shell: bash
         run: |
+          set -euo pipefail
           mkdir -p work/source work/output
-          yt-dlp --no-playlist --merge-output-format mp4 -f "bv*+ba/b" -o "work/source/source.%(ext)s" "$VIDEO_URL"
+          COOKIES_FILE="$RUNNER_TEMP/youtube-cookies.txt"
+          printf '%s' "$YT_COOKIES_B64" | base64 --decode > "$COOKIES_FILE"
+          chmod 600 "$COOKIES_FILE"
+          unset YT_COOKIES_B64
+
+          download_ok=0
+          for attempt in 1 2 3; do
+            rm -f work/source/source.*
+            if [ "$attempt" -eq 1 ]; then
+              echo "Percobaan download $attempt/3: client default"
+              if yt-dlp --js-runtimes deno --cookies "$COOKIES_FILE" --no-playlist --merge-output-format mp4 -f "bv*+ba/b" -o "work/source/source.%(ext)s" "$VIDEO_URL"; then
+                download_ok=1
+                break
+              fi
+            else
+              echo "Percobaan download $attempt/3: fallback player_client mweb,tv,web"
+              if yt-dlp --js-runtimes deno --cookies "$COOKIES_FILE" --extractor-args "youtube:player_client=mweb,tv,web" --no-playlist --merge-output-format mp4 -f "bv*+ba/b" -o "work/source/source.%(ext)s" "$VIDEO_URL"; then
+                download_ok=1
+                break
+              fi
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep 5
+            fi
+          done
+          rm -f "$COOKIES_FILE"
+
+          if [ "$download_ok" -ne 1 ]; then
+            echo "::error::Download YouTube gagal setelah maksimal 3 percobaan."
+            exit 1
+          fi
+
           SOURCE="$(find work/source -maxdepth 1 -type f | head -n 1)"
           test -n "$SOURCE"
           ffmpeg -hide_banner -loglevel error -i "$SOURCE" -f null -
