@@ -37,10 +37,28 @@ def words_from_json3(path: Path) -> tuple[list[dict], list[dict]]:
         start = max(0.0, float(event.get("tStartMs", 0)) / 1000.0)
         end = start + max(0.08, float(event.get("dDurationMs", 0)) / 1000.0)
         cues.append({"start": start, "end": end, "text": " ".join(tokens)})
-        span = max(0.08, end - start)
-        step = span / len(tokens)
-        for i, token in enumerate(tokens):
-            words.append({"start": start + i * step, "end": start + (i + 1) * step, "text": token})
+
+        # json3 supplies per-segment offsets; use them rather than timing the
+        # whole caption as one block. Split multi-word segments evenly.
+        timed_tokens = []
+        for seg in segs:
+            text = _clean(str(seg.get("utf8", "")))
+            parts = text.split()
+            if not parts:
+                continue
+            seg_start = start + max(0.0, float(seg.get("tOffsetMs", 0)) / 1000.0)
+            timed_tokens.append((seg_start, parts))
+        flattened = []
+        for i, (seg_start, parts) in enumerate(timed_tokens):
+            next_start = timed_tokens[i + 1][0] if i + 1 < len(timed_tokens) else end
+            span = max(0.08, next_start - seg_start)
+            step = span / len(parts)
+            for j, token in enumerate(parts):
+                flattened.append({"start": seg_start + j * step,
+                                  "end": seg_start + (j + 1) * step, "text": token})
+        if overlap:
+            flattened = flattened[overlap:]
+        words.extend(flattened)
         previous_tokens = raw.split()
     return cues, words
 
