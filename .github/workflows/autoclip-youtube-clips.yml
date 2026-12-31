@@ -1208,12 +1208,15 @@ jobs:
                   caption = "Simak pembahasan lengkap dalam klip ini."
                   hashtags = ["#edukasi","#informasi","#fakta","#shortvideo","#indonesia"]
                   print(f"CAPTION fallback klip {index}: {type(cap_error).__name__}")
-              caption_text = (
-                  "Judul hook: " + hook + "\n\nCaption:\n" + caption +
-                  "\n\nHashtag:\n" + " ".join(str(x) for x in hashtags) +
-                  "\n\nSumber: " + video_title + " " + os.environ.get("VIDEO_URL","")
-              )
-              (output / f"caption-klip-{index}.txt").write_text(caption_text,encoding="utf-8")
+              try:
+                  caption_text = (
+                      "Judul hook: " + hook + "\n\nCaption:\n" + caption +
+                      "\n\nHashtag:\n" + " ".join(str(x) for x in hashtags) +
+                      "\n\nSumber: " + video_title + " " + os.environ.get("VIDEO_URL","")
+                  )
+                  (output / f"caption-klip-{index}.txt").write_text(caption_text,encoding="utf-8")
+              except Exception as caption_file_error:
+                  print(f"CAPTION file fallback klip {index}: {type(caption_file_error).__name__}; proses klip tetap dilanjutkan")
               try:
                   ok, error, installed_broll = render_with_extras(
                       render_source_for_clip,render_start_for_clip,render_end_for_clip,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index
