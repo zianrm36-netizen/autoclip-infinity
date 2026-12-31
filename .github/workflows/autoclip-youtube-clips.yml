@@ -422,8 +422,8 @@ jobs:
                   boundary = "----Autoclip" + uuid.uuid4().hex
                   body = bytearray()
                   def add_groq_field(name, value):
-                      body.extend(("--" + boundary + "\\r\\n").encode())
-                      body.extend(('Content-Disposition: form-data; name="' + name + '"\\r\\n\\r\\n' + value + "\\r\\n").encode())
+                      body.extend(("--" + boundary + "\r\n").encode())
+                      body.extend(('Content-Disposition: form-data; name="' + name + '"\r\n\r\n' + value + "\r\n").encode())
                   for field_name, field_value in [
                       ("model", "whisper-large-v3-turbo"),
                       ("response_format", "verbose_json"),
@@ -432,10 +432,10 @@ jobs:
                       ("prompt", groq_prompt)
                   ]:
                       add_groq_field(field_name, field_value)
-                  body.extend(("--" + boundary + "\\r\\n").encode())
-                  body.extend(('Content-Disposition: form-data; name="file"; filename="' + clip_audio.name + '"\\r\\nContent-Type: audio/wav\\r\\n\\r\\n').encode())
+                  body.extend(("--" + boundary + "\r\n").encode())
+                  body.extend(('Content-Disposition: form-data; name="file"; filename="' + clip_audio.name + '"\r\nContent-Type: audio/wav\r\n\r\n').encode())
                   body.extend(clip_audio.read_bytes())
-                  body.extend(("\\r\\n--" + boundary + "--\\r\\n").encode())
+                  body.extend(("\r\n--" + boundary + "--\r\n").encode())
                   groq_request = urllib.request.Request(
                       "https://api.groq.com/openai/v1/audio/transcriptions",
                       data=bytes(body),
@@ -469,7 +469,7 @@ jobs:
                   original_words = [str(word["text"]) for word in clip_words]
                   correction_prompt = (
                       "Tugas: koreksi ejaan kata-kata transkrip Bahasa Indonesia saja. "
-                      "Kembalikan JSON murni: {\\"words\\":[\\"kata1\\", ...]}. "
+                      'Kembalikan JSON murni: {"words":["kata1", ...]}. '
                       "Jumlah elemen HARUS tepat " + str(len(original_words)) + "; urutan wajib sama. "
                       "Jangan menambah, menghapus, menggabungkan, memecah, menerjemahkan, atau mengubah kata "
                       "yang sudah benar. Jangan mengubah timestamp (timestamp tidak dikirim dan tidak boleh dibuat). "
@@ -520,13 +520,14 @@ jobs:
                               word["text"] = corrected_text.strip()
                           correction_ok = True
                   except Exception as correction_error:
-                      print(f"KOREKSI EJAAN: gagal ({type(correction_error).__name__})")
+                      correction_ok = False
               else:
-                  print("KOREKSI EJAAN: gagal (provider skoring tidak tersedia)")
+                  correction_error = RuntimeError("provider skoring tidak tersedia")
               if correction_ok:
                   print("KOREKSI EJAAN: berhasil")
-              elif scoring_provider and clip_words:
-                  print("KOREKSI EJAAN: gagal (jumlah/format kata tidak sesuai; memakai kata asli)")
+              else:
+                  reason = "jumlah/format kata tidak sesuai; memakai kata asli" if "corrected_words" in locals() else type(correction_error).__name__
+                  print(f"KOREKSI EJAAN: gagal ({reason})")
               for word in clip_words[:10]:
                   print(f"WHISPER_WORD: {word['text']!r} {float(word['start']):.3f}-{float(word['end']):.3f}s")
               clip_ass = output / f"subtitle-karaoke-{index:02d}.ass"
