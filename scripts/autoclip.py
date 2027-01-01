@@ -85,10 +85,41 @@ transcript_segments = [
     for c in parsed if str(c.get("text", "")).strip()
 ]
 if not transcript_segments:
-    print("TRANSKRIP: Whisper small full video")
+    print("TRANSKRIP: ekstrak audio sumber ke WAV 16kHz mono sebelum Whisper")
+    full_audio = Path("work/source/audio.wav")
+    full_audio.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([
+        "ffmpeg", "-y", "-i", str(source), "-vn", "-ac", "1", "-ar", "16000",
+        str(full_audio)
+    ], check=True, capture_output=True, text=True)
+
+    print("TRANSKRIP: Whisper small full audio.wav")
     from faster_whisper import WhisperModel
     full_model = WhisperModel("small", device="cpu", compute_type="int8")
-    full_segments, _ = full_model.transcribe(str(source), language="id", vad_filter=True)
+    try:
+        full_segments, _ = full_model.transcribe(
+            str(full_audio), language="id", vad_filter=True
+        )
+        # faster-whisper yields segments lazily; consume them inside the try block
+        # so decode/runtime errors are caught and retried as well.
+        full_segments = list(full_segments)
+    except Exception:
+        print("TRANSKRIPSI FULL GAGAL dengan vad_filter=True; traceback lengkap:")
+        print(traceback.format_exc())
+        print("TRANSKRIPSI FULL: retry sekali dengan model yang sama dan vad_filter=False")
+        try:
+            full_segments, _ = full_model.transcribe(
+                str(full_audio), language="id", vad_filter=False
+            )
+            full_segments = list(full_segments)
+        except Exception as retry_error:
+            print("TRANSKRIPSI FULL GAGAL pada retry vad_filter=False; traceback lengkap:")
+            print(traceback.format_exc())
+            raise RuntimeError(
+                "Transkripsi Whisper full gagal setelah 2 percobaan "
+                "(vad_filter=True lalu vad_filter=False)."
+            ) from retry_error
+
     transcript_segments = [
         {"start": float(seg.start), "end": float(seg.end), "text": seg.text.strip()}
         for seg in full_segments if seg.text.strip()
