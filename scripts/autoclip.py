@@ -394,6 +394,9 @@ def ff_time(seconds):
 
 
 def _face_crop_filter(profile, words, duration_local, sw, sh):
+    # Implementation choice: one time-dependent FFmpeg crop expression per frame,
+    # interpolated within each detected shot. This avoids per-sentence encode/concat
+    # boundaries that can desynchronize audio and karaoke subtitles.
     samples=profile.get("samples",[]) if isinstance(profile,dict) else []
     if not samples:
         events=[]
@@ -405,7 +408,7 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
         punch="1.0"
         for i,t in enumerate(events): punch=f"if(gte(t\\,{t:.3f})\\,{1.18 if i%2==0 else 1.0:.2f}\\,{punch})"
         slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
-        zoom=f"if(lt(t\\,3)\\,{slow}\\,{punch})"
+        zoom=f"min(1.25\\,if(lt(t\\,3)\\,{slow}\\,{punch}))"
         cw=f"max(2,2*trunc(({min(sw,int(sh*9/16))})/({zoom})/2))"
         ch=f"max(2,2*trunc(({sh})/({zoom})/2))"
         vf=f"crop=w='{cw}':h='{ch}':x='(iw-ow)/2':y='(ih-oh)/2',scale=720:1280"
@@ -433,7 +436,7 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
     punch="1.0"
     for i,t in enumerate(events): punch=f"if(gte(t\\,{t:.3f})\\,{1.18 if i%2==0 else 1.0:.2f}\\,{punch})"
     slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
-    zoom=f"if(lt(t\\,3)\\,{slow}\\,{punch})"
+    zoom=f"min(1.25\\,if(lt(t\\,3)\\,{slow}\\,{punch}))"
     cw=f"max(2,2*trunc(({min(sw,int(sh*9/16))})/({zoom})/2))"; ch=f"max(2,2*trunc(({sh})/({zoom})/2))"
     x=f"max(0,min(iw-({cw}),({cx})-({cw})/2))"; y=f"max(0,min(ih-({ch}),({cy})-({ch})*0.58))"
     return f"crop=w='{cw}':h='{ch}':x='{x}':y='{y}',scale=720:1280",{"active":True,"punches":len(events),"max_scale":1.18 if events else 1.12}
