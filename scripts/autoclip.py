@@ -369,7 +369,7 @@ def pixabay_search(query):
                                  headers={"User-Agent":"AUTOCLIP-INFINITY/1.0"})
     with urllib.request.urlopen(req, timeout=25) as response:
         payload = json.loads(response.read().decode("utf-8"))
-    banned = {"moving", "running", "speeding", "walking"}
+    banned = {"moving", "running", "speeding", "walking", "alone"}
     nouns = [w.casefold() for w in re.findall(r"[A-Za-z0-9]+", query) if w.casefold() not in banned and len(w)>2]
     if not nouns:
         print(f"PIXABAY keyword ditolak: tidak konkret: {query!r}")
