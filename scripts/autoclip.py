@@ -421,8 +421,8 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
             xe=f"if(lte(t\\,{b['t']:.3f})\\,{a['cx']:.2f}+({b['cx']-a['cx']:.2f})*(t-{a['t']:.3f})/{span:.3f}\\,{xe})"
             ye=f"if(lte(t\\,{b['t']:.3f})\\,{a['cy']:.2f}+({b['cy']-a['cy']:.2f})*(t-{a['t']:.3f})/{span:.3f}\\,{ye})"
         groups.append((st,xe,ye))
-    cx,cy=groups[-1][1],groups[-1][2]
-    for st,xe,ye in reversed(groups[:-1]):
+    cx,cy=groups[0][1],groups[0][2]
+    for st,xe,ye in groups[1:]:
         cx=f"if(gte(t\\,{st:.3f})\\,{xe}\\,{cx})"; cy=f"if(gte(t\\,{st:.3f})\\,{ye}\\,{cy})"
     events=[]
     ordered=sorted(words or [],key=lambda x:float(x.get("start",0)))
