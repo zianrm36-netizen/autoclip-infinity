@@ -348,8 +348,42 @@ def ff_time(seconds):
     sec = seconds % 60
     return f"{h}:{m:02d}:{sec:05.2f}"
 
+
+def _face_crop_filter(profile, words, duration_local, sw, sh):
+    samples=profile.get("samples",[]) if isinstance(profile,dict) else []
+    if not samples:
+        return "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",{"active":False,"punches":0,"max_scale":1.0}
+    starts=profile.get("shots",[0.0]) or [0.0]
+    groups=[]
+    for si,st in enumerate(starts):
+        group=[p for p in samples if p["shot"]==si]
+        if not group: group=[min(samples,key=lambda p:abs(p["t"]-st))]
+        xe,ye=f"{group[-1]['cx']:.2f}",f"{group[-1]['cy']:.2f}"
+        for a,b in reversed(list(zip(group,group[1:]))):
+            span=max(.001,b["t"]-a["t"])
+            xe=f"if(lte(t\\,{b['t']:.3f})\\,{a['cx']:.2f}+({b['cx']-a['cx']:.2f})*(t-{a['t']:.3f})/{span:.3f}\\,{xe})"
+            ye=f"if(lte(t\\,{b['t']:.3f})\\,{a['cy']:.2f}+({b['cy']-a['cy']:.2f})*(t-{a['t']:.3f})/{span:.3f}\\,{ye})"
+        groups.append((st,xe,ye))
+    cx,cy=groups[-1][1],groups[-1][2]
+    for st,xe,ye in reversed(groups[:-1]):
+        cx=f"if(gte(t\\,{st:.3f})\\,{xe}\\,{cx})"; cy=f"if(gte(t\\,{st:.3f})\\,{ye}\\,{cy})"
+    events=[]
+    ordered=sorted(words or [],key=lambda x:float(x.get("start",0)))
+    for a,b in zip(ordered,ordered[1:]):
+        if str(a.get("text","")).strip().endswith((".", "!", "?")) or float(b.get("start",0))-float(a.get("end",0))>.6:
+            t=float(b.get("start",0))
+            if .15<t<duration_local-.1: events.append(t)
+    punch="1.0"
+    for i,t in enumerate(events): punch=f"if(gte(t\\,{t:.3f})\\,{1.18 if i%2==0 else 1.0:.2f}\\,{punch})"
+    slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
+    zoom=f"min(1.25,({slow})*({punch}))"
+    cw=f"max(2,2*trunc(({min(sw,int(sh*9/16))})/({zoom})/2))"; ch=f"max(2,2*trunc(({sh})/({zoom})/2))"
+    x=f"max(0,min(iw-({cw}),({cx})-({cw})/2))"; y=f"max(0,min(ih-({ch}),({cy})-({ch})*0.58))"
+    return f"crop=w='{cw}':h='{ch}':x='{x}':y='{y}',scale=720:1280",{"active":True,"punches":len(events),"max_scale":1.25 if events else 1.12}
+
+
 def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file,
-                       hook, layout_name, face_data, broll_items, graphic_items, clip_index):
+                       hook, layout_name, face_data, broll_items, graphic_items, clip_index, clip_words=None):
     duration_local = clip_end - clip_start
     temp_base = output_file.with_name(output_file.stem + "-base.mp4")
     video_filter = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
@@ -373,32 +407,25 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
         except Exception as fit_error:
             print(f"LAYOUT fit_penuh fallback klip {clip_index}: {type(fit_error).__name__}; letterbox")
             video_filter="scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black"
-    elif layout_name == "fokus_wajah" and face_data:
+    elif layout_name == "fokus_wajah":
         try:
-            probe = json.loads(subprocess.check_output([
-                "ffprobe","-v","error","-select_streams","v:0","-show_entries",
-                "stream=width,height","-of","json",str(source_video)],text=True))
-            stream = probe["streams"][0]
-            sw, sh = int(stream["width"]), int(stream["height"])
-            crop_w = min(sw, int(sh * 9 / 16))
-            face_centers = [f[0] + f[2]/2 for f in face_data]
-            center_x = int(statistics.median(face_centers))
-            crop_x = max(0,min(sw-crop_w,center_x-crop_w//2))
-            video_filter = (
-                f"crop={crop_w}:{sh}:{crop_x}:0,scale=720:1280,"
-                f"zoompan=z='min(1.08,1+0.08*on/(25*{max(1.0,duration_local):.3f}))':d=1:s=720x1280:fps=25"
-            )
-            print(f"ZOOM PUNCH-IN klip {clip_index}: progresif 1.00x→1.08x; titik wajah dismoothing dengan median sampling")
+            probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",str(source_video)],text=True))
+            sw,sh=int(probe["streams"][0]["width"]),int(probe["streams"][0]["height"])
+            video_filter,zoom_report=_face_crop_filter(face_data,clip_words or [],duration_local,sw,sh)
+            print(f"ZOOM TRACK klip {clip_index}: aktif={zoom_report['active']}; punch-in={zoom_report['punches']}; skala maksimal={zoom_report['max_scale']:.2f}x")
         except Exception as face_crop_error:
-            print(f"FACE TRACKING fallback klip {clip_index}: {type(face_crop_error).__name__}; crop tengah")
-    elif layout_name == "split" and len(face_data) >= 2:
+            zoom_report={"active":False,"punches":0,"max_scale":1.0}
+            print(f"FACE TRACKING fallback klip {clip_index}: {type(face_crop_error).__name__}: {redact_secrets(face_crop_error)}")
+            print("FACE TRACKING TRACEBACK LENGKAP:\\n"+traceback.format_exc())
+    elif layout_name == "split" and len(face_data.get("faces",[]) if isinstance(face_data,dict) else face_data) >= 2:
         try:
             probe = json.loads(subprocess.check_output([
                 "ffprobe","-v","error","-select_streams","v:0","-show_entries",
                 "stream=width,height","-of","json",str(source_video)],text=True))
             sw, sh = int(probe["streams"][0]["width"]), int(probe["streams"][0]["height"])
             cw, ch = min(sw,int(sh*9/8)), min(sh,int(sw*8/9))
-            ranked = sorted(face_data,key=lambda f:f[2]*f[3],reverse=True)[:2]
+            split_faces=face_data.get("faces",[]) if isinstance(face_data,dict) else face_data
+            ranked=sorted(split_faces,key=lambda f:f[2]*f[3],reverse=True)[:2]
             origins = [(max(0,min(sw-cw,int(f[0]+f[2]/2-cw/2))),
                         max(0,min(sh-ch,int(f[1]+f[3]/2-ch/2)))) for f in ranked]
             split_temp = output_file.with_name(output_file.stem+"-split.mp4")
@@ -462,7 +489,7 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
             fields = ass_line.split(",", 3)
             try:
                 begin, finish = _ass_seconds(fields[1]), _ass_seconds(fields[2])
-                begin = max(begin, previous_dialogue_end)
+                begin = max(begin, previous_dialogue_end + 0.04)
                 if finish <= begin:
                     continue
                 fields[1], fields[2] = _ass_stamp(begin), _ass_stamp(finish)
@@ -612,8 +639,8 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
                     subtitle_end = max(subtitle_end, int(hh)*3600 + int(mm)*60 + float(ss))
                 except Exception:
                     pass
-        cta_start = min(duration_local, max(duration_local-2.0, subtitle_end))
-        draw.append(f"drawtext=fontfile={font}:textfile='{cf}':fontcolor=white:fontsize=30:box=1:boxcolor=black@0.72:boxborderw=16:x=(w-text_w)/2:y=h*0.84:enable='gte(t,{cta_start:.3f})'")
+        cta_start = max(0.0,duration_local-2.0)
+        draw.append(f"drawtext=fontfile={font}:textfile='{cf}':fontcolor=white:fontsize=30:box=1:boxcolor=black@0.78:boxborderw=16:x=(w-text_w)/2:y=h*0.91-text_h/2:enable='between(t,{cta_start:.3f},{duration_local:.3f})'")
     for gi,g in enumerate(graphic_items[:2],1):
         if any(abs(float(g["detik_mulai"])-float(b["detik_mulai"])) < 3 for b,_ in downloaded):
             continue
