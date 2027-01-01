@@ -390,6 +390,30 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
     ass_text = "\n".join(kept) + "\n"
     ass_text = re.sub(r"\\fad\(\d+\s*,\s*\d+\)", "", ass_text)
     ass_text = re.sub(r"\\fade\([^)]*\)", "", ass_text)
+    # Enforce exclusive karaoke dialogue intervals; old groups cannot overlap new groups.
+    normalized_lines = []
+    previous_dialogue_end = 0.0
+    def _ass_seconds(stamp):
+        hh, mm, ss = stamp.split(":")
+        return int(hh) * 3600 + int(mm) * 60 + float(ss)
+    def _ass_stamp(value):
+        hh = int(value // 3600); mm = int((value % 3600) // 60); ss = value % 60
+        return f"{hh}:{mm:02d}:{ss:05.2f}"
+    for ass_line in ass_text.splitlines():
+        if ass_line.startswith("Dialogue:"):
+            fields = ass_line.split(",", 3)
+            try:
+                begin, finish = _ass_seconds(fields[1]), _ass_seconds(fields[2])
+                begin = max(begin, previous_dialogue_end)
+                if finish <= begin:
+                    continue
+                fields[1], fields[2] = _ass_stamp(begin), _ass_stamp(finish)
+                ass_line = ",".join(fields)
+                previous_dialogue_end = finish
+            except Exception:
+                print(f"SUBTITLE TIMING fallback: event tidak terbaca {ass_line[:100]}")
+        normalized_lines.append(ass_line)
+    ass_text = "\\n".join(normalized_lines) + "\\n"
     if layout_name == "split":
         ass_text = ass_text.replace(r"\pos(360,820)",r"\pos(360,640)")
     ass_final.write_text(ass_text, encoding="utf-8")
@@ -916,8 +940,8 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         correction_context = " ".join(str(segment.get("text", "")) for segment in transcript_segments)
         correction_prompt = (
             "Koreksi transkrip Whisper Bahasa Indonesia berdasarkan konteks judul dan isi. "
-            'Kembalikan JSON murni {"words":["kata1", ...]} dengan jumlah elemen tepat '
-            + str(len(original_words)) + " dan urutan token tetap sama. Jangan mengubah timestamp. "
+            'Kembalikan JSON murni {"words":["kata1", ...]} sesuai urutan kata sumber; jumlah boleh berbeda. '
+            "Kata yang kurang/lebih diselaraskan otomatis per indeks. Jangan mengubah timestamp. "
             "Betulkan salah dengar dan ejaan baku; contoh wajib: dipon menjadi di PON, "
             "syaraf menjadi saraf, haraf menjadi saraf. Jika ragu pertahankan kata asli. "
             "Judul: " + video_title + ". Konteks sumber: " + correction_context[:5000] +
