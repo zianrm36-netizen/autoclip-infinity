@@ -1256,8 +1256,8 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         face_data,face_reason=detect_faces(source,start,end-start,clip_words)
         face_list=face_data.get("faces",[]) if isinstance(face_data,dict) else face_data
         if requested_layout=="auto":
-            chosen_layout="fokus_wajah" if face_list else "fit_penuh"
-            layout_reason="wajah terbesar; tracking per shot" if face_list else "tanpa wajah; tampilkan frame utuh"
+            chosen_layout="fokus_wajah"
+            layout_reason="wajah terbesar; tracking per shot" if face_list else "tracking wajah kosong; center-crop zoom fallback"
         elif requested_layout=="fokus_wajah" and not face_list:
             chosen_layout="fokus_wajah"; layout_reason="wajah tidak ditemukan; center-crop zoom fallback tetap aktif"
         elif requested_layout=="split":
