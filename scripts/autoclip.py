@@ -773,11 +773,12 @@ if selected:
     selected = [(x["start"], x["end"], x["skor"], x["alasan"], x["judul_hook"]) for x in selected]
 else:
     print("SUMBER SKORING: fallback (semua AI gagal)")
-    # Never select from the opening 180 seconds; start at 25% of source duration.
-    range_start = min(range_end, max(range_start, duration * 0.25))
+    # Avoid the first 180 seconds whenever the source is long enough; also anchor fallback at 25%.
+    fallback_anchor = max(duration * 0.25, min(180.0, duration))
+    range_start = min(range_end, max(range_start, fallback_anchor))
     if range_start >= range_end:
-        range_start = max(0.0, min(duration - 35.0, duration * 0.25))
-    print(f"FALLBACK MOMENT: mulai dari {range_start:.2f}s (25% durasi sumber), bukan dari awal video")
+        range_start = max(0.0, min(duration - 35.0, fallback_anchor))
+    print(f"FALLBACK MOMENT: mulai dari {range_start:.2f}s (anchor 25% durasi, minimal 180s bila memungkinkan)")
     selected = legacy_selection()
 selected = sorted(selected, key=lambda x: x[2], reverse=True)[:wanted]
 results = []
@@ -1193,7 +1194,8 @@ for item in results:
 
 score_lines = ["SUMBER SKORING: " + scoring_source, "LAPORAN SKOR MOMEN", "==================", ""]
 if provider_failures:
-    score_lines.extend(["RIWAYAT KEGAGALAN PROVIDER:", *["- " + item for item in provider_failures], ""])
+    failure_heading = "RIWAYAT KEGAGALAN PROVIDER SEBELUM BERHASIL:" if selected else "SKORING GAGAL SEMUA PROVIDER:"
+    score_lines.extend([failure_heading, *["- " + item for item in provider_failures], ""])
 if correction_reports:
     score_lines.extend(["LAPORAN KOREKSI EJAAN:", *["- " + item for item in correction_reports], ""])
 for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), reverse=True), 1):
