@@ -128,7 +128,8 @@ jobs:
       - name: Install latest yt-dlp and video dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --upgrade yt-dlp "faster-whisper==1.2.1" "av>=12.0,<15" pillow
+          python -m pip install --upgrade yt-dlp pillow
+          python -m pip install --only-binary=:all: "faster-whisper==1.2.1" "av==13.1.0"
           python -c "import av, faster_whisper; print('av', av.__version__); print('faster_whisper', faster_whisper.__version__)"
           deno --version
           yt-dlp --version
