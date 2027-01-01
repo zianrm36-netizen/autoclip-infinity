@@ -166,6 +166,43 @@ def ai_json(prompt, temperature=0.2):
         text = json.loads(body)["choices"][0]["message"]["content"]
     return json.loads(text)
 
+
+def broll_ai_json(prompt):
+    failures=[]
+    for provider,model,kind in provider_specs:
+        models=["gemini-3.5-flash-lite","gemini-3.5-flash"] if kind=="gemini" else (openrouter_free_models if kind=="openrouter" else [model])
+        for attempt_model in models:
+            try:
+                print(f"B-ROLL PLAN PROVIDER: {provider} {attempt_model}")
+                if kind=="gemini":
+                    url="https://generativelanguage.googleapis.com/v1beta/models/"+attempt_model+":generateContent?key="+urllib.parse.quote(gemini_key)
+                    payload={"contents":[{"parts":[{"text":prompt}]}],"generationConfig":{"temperature":0.2,"responseMimeType":"application/json"}}
+                    try: _,body=post_json(url,payload)
+                    except urllib.error.HTTPError as e:
+                        if e.code!=503: raise
+                        print(f"B-ROLL HTTP 503 {attempt_model}: tunggu 5 detik, retry sekali"); time.sleep(5); _,body=post_json(url,payload)
+                    answer=json.loads(body)["candidates"][0]["content"]["parts"][0]["text"]
+                else:
+                    if kind=="zai": key,url=zai_key,"https://api.z.ai/api/paas/v4/chat/completions"
+                    elif kind=="openrouter": key,url=openrouter_key,"https://openrouter.ai/api/v1/chat/completions"
+                    else: key,url=openai_key,"https://api.openai.com/v1/chat/completions"
+                    payload={"model":attempt_model,"messages":[{"role":"user","content":prompt}],"temperature":0.2,"response_format":{"type":"json_object"}}
+                    if kind=="zai": payload["thinking"]={"type":"disabled"}
+                    try: _,body=post_json(url,payload,{"Authorization":"Bearer "+key})
+                    except urllib.error.HTTPError as e:
+                        if e.code!=503: raise
+                        print(f"B-ROLL HTTP 503 {provider}: tunggu 5 detik, retry sekali"); time.sleep(5); _,body=post_json(url,payload,{"Authorization":"Bearer "+key})
+                    answer=json.loads(body)["choices"][0]["message"]["content"]
+                result=json.loads(answer)
+                if not isinstance(result,dict) or not isinstance(result.get("moments",[]),list): raise ValueError("format JSON B-roll tidak valid")
+                print(f"B-ROLL PLAN BERHASIL: {provider} {attempt_model}")
+                return result
+            except Exception as e:
+                detail=f"{provider} {attempt_model}: {type(e).__name__}: {redact_secrets(e)}"
+                failures.append(detail); print("B-ROLL PROVIDER GAGAL: "+detail)
+    raise RuntimeError("Semua provider B-roll gagal: "+"; ".join(failures))
+
+
 def safe_text_file(path, value):
     Path(path).write_text(str(value).replace("\x00", ""), encoding="utf-8")
 
@@ -941,6 +978,7 @@ else:
 selected = sorted(selected, key=lambda x: x[2], reverse=True)[:wanted]
 results = []
 for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
+    start,end=adjust_clip_bounds(start,end,transcript_segments,duration)
     filename = f"klip-{index}-skor{score}.mp4"
     target = output / filename
     # Transcribe only this clip's audio; Whisper timestamps start at zero.
@@ -1151,28 +1189,25 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     requested_layout = os.environ.get("LAYOUT", "auto")
     chosen_layout = requested_layout
     try:
-        face_data, face_reason = detect_faces(source, start, end-start)
-        if requested_layout == "auto":
-            chosen_layout = "fokus_wajah" if face_data else "fit_penuh"
-            layout_reason = "wajah terdeteksi; fokus crop" if face_data else "tanpa wajah; tampilkan frame utuh"
-        elif requested_layout == "fokus_wajah" and not face_data:
-            chosen_layout = "auto"
-            layout_reason = "wajah tidak ditemukan; fallback crop tengah"
-        elif requested_layout == "split":
-            # Split requires two distinct faces; otherwise use a stable single-subject crop.
-            if len(face_data) < 2:
-                chosen_layout = "fokus_wajah" if face_data else "auto"
-                layout_reason = "dua wajah tidak terdeteksi; fallback satu panel"
+        face_data,face_reason=detect_faces(source,start,end-start,clip_words)
+        face_list=face_data.get("faces",[]) if isinstance(face_data,dict) else face_data
+        if requested_layout=="auto":
+            chosen_layout="fokus_wajah" if face_list else "fit_penuh"
+            layout_reason="wajah terbesar; tracking per shot" if face_list else "tanpa wajah; tampilkan frame utuh"
+        elif requested_layout=="fokus_wajah" and not face_list:
+            chosen_layout="auto"; layout_reason="wajah tidak ditemukan; fallback crop tengah"
+        elif requested_layout=="split":
+            if len(face_list)<2:
+                chosen_layout="fokus_wajah" if face_list else "auto"; layout_reason="dua wajah tidak terdeteksi; fallback satu panel"
             else:
-                chosen_layout = "split"
-                layout_reason = "dua wajah terdeteksi; dua panel atas-bawah mengikuti wajah terbesar"
-        else:
-            layout_reason = face_reason
+                chosen_layout="split"; layout_reason="dua wajah terdeteksi; dua panel"
+        else: layout_reason=face_reason
     except Exception as layout_error:
         chosen_layout = "auto"
+        full_trace=traceback.format_exc()
         print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
-        print("FACE DETECTION TRACEBACK:\n" + traceback.format_exc())
-        layout_reason = f"deteksi wajah gagal ({type(layout_error).__name__}); crop tengah"
+        print("FACE DETECTION TRACEBACK LENGKAP:\n"+full_trace)
+        layout_reason=f"deteksi wajah gagal: {type(layout_error).__name__}: {layout_error}\n{full_trace}"
     print(f"LAYOUT klip {index}: {chosen_layout} — {layout_reason}")
     # AI-generated B-roll plan: concrete, searchable moments only; zero is valid.
     broll_plan, broll_assets, graphics = [], [], []
@@ -1182,7 +1217,9 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         try:
             bprompt = (
                 "Pilih maksimal 3 momen konkret yang bisa divisualkan dengan stock footage. "
-                "Kata kunci harus benda/adegan konkret; jangan gunakan moving, running, speeding, walking sendirian. "
+                "Keyword wajib harfiah sesuai isi ucapan, bukan metafora/analogi visual. "
+                "Dilarang balloon, model, building, abstract, concept. "
+                "Jangan gunakan moving, running, speeding, walking sebagai keyword tunggal. "
                 "Jangan pilih 3 detik pertama, momen abstrak, metafora, atau keyword samar. "
                 "Target 2-3 sisipan pada klip 30 detik, maksimal 3. Jarak antar momen minimal 8 detik. "
                 "Durasi sisipan tepat 3 detik. Jangan mengarang timestamp; sebutkan kata pemicu persis dari transkrip. "
@@ -1192,7 +1229,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                 "Hook: " + hook + ". Bukti transkrip: " +
                 json.dumps([w["text"] for w in clip_words],ensure_ascii=False)
             )
-            raw_plan = ai_json(bprompt)
+            raw_plan = broll_ai_json(bprompt)
             proposed = raw_plan.get("moments",[]) if isinstance(raw_plan,dict) else []
             aligned = []
             for moment in proposed:
@@ -1206,6 +1243,11 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                         print(f"B-ROLL fallback klip {index} {q}: kata pemicu '{trigger}' tidak ditemukan di transkrip")
                         continue
                     if not (2 <= len(q.split()) <= 3):
+                        continue
+                    q_terms={x.casefold() for x in re.findall(r"[A-Za-z0-9]+",q)}
+                    banned_terms={"balloon","model","building","abstract","concept","moving","running","speeding","walking"}
+                    if q_terms & banned_terms:
+                        print(f"B-ROLL keyword ditolak klip {index}: {sorted(q_terms & banned_terms)}")
                         continue
                     aligned.append((float(matches[0]["start"]),moment,trigger,q))
                 except Exception:
@@ -1306,7 +1348,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         print(f"CAPTION file fallback klip {index}: {type(caption_file_error).__name__}; proses klip tetap dilanjutkan")
     try:
         ok, error, installed_broll = render_with_extras(
-            render_source_for_clip,render_start_for_clip,render_end_for_clip,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index
+            render_source_for_clip,render_start_for_clip,render_end_for_clip,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index,clip_words
         )
     except Exception as extras_error:
         print(f"FITUR TAMBAHAN fallback klip {index}: {type(extras_error).__name__}; render dasar tanpa B-roll/grafik/layout tambahan")
@@ -1329,6 +1371,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         "end_seconds": round(end, 2), "score": score, "evidence": evidence,
         "hook": hook, "rendered": bool(ok), "render_error": error,
         "layout": chosen_layout, "layout_reason": layout_reason,
+        "zoom": (zoom_report if "zoom_report" in locals() else {"active":False,"punches":0,"max_scale":1.0}),
         "broll": broll_report, "broll_reason": broll_reason,
         "caption_file": f"caption-klip-{index}.txt"
     })
@@ -1374,6 +1417,7 @@ for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), rev
         f"Alasan: {item.get('evidence', '')}", f"Judul hook: {item.get('hook', '')}",
         f"Waktu: {item['start_seconds']:.2f}s - {item['end_seconds']:.2f}s",
         f"Layout: {item.get('layout','tidak diketahui')} — {item.get('layout_reason','')}",
+        f"Zoom aktif: {item.get('zoom',{}).get('active',False)} | punch-in: {item.get('zoom',{}).get('punches',0)} | skala maksimal: {item.get('zoom',{}).get('max_scale',1.0):.2f}x",
         "B-roll: " + ("; ".join(f"{b['detik']}s | {b['kata_kunci']} | {b['pageURL']}" for b in item.get('broll',[])) if item.get('broll') else "tidak ada (" + str(item.get("broll_reason","alasan tidak tersedia")) + ")"), ""
     ])
 (output / "laporan-skor.txt").write_text("\n".join(score_lines), encoding="utf-8")
