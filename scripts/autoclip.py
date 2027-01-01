@@ -396,7 +396,20 @@ def ff_time(seconds):
 def _face_crop_filter(profile, words, duration_local, sw, sh):
     samples=profile.get("samples",[]) if isinstance(profile,dict) else []
     if not samples:
-        return "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",{"active":False,"punches":0,"max_scale":1.0}
+        events=[]
+        ordered=sorted(words or [],key=lambda x:float(x.get("start",0)))
+        for a,b in zip(ordered,ordered[1:]):
+            if str(a.get("text","")).strip().endswith((".", "!", "?")) or float(b.get("start",0))-float(a.get("end",0))>.6:
+                t=float(b.get("start",0))
+                if 3.0<t<duration_local-.1: events.append(t)
+        punch="1.0"
+        for i,t in enumerate(events): punch=f"if(gte(t\\,{t:.3f})\\,{1.18 if i%2==0 else 1.0:.2f}\\,{punch})"
+        slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
+        zoom=f"if(lt(t\\,3)\\,{slow}\\,{punch})"
+        cw=f"max(2,2*trunc(({min(sw,int(sh*9/16))})/({zoom})/2))"
+        ch=f"max(2,2*trunc(({sh})/({zoom})/2))"
+        vf=f"crop=w='{cw}':h='{ch}':x='(iw-ow)/2':y='(ih-oh)/2',scale=720:1280"
+        return vf,{"active":True,"punches":len(events),"max_scale":1.18 if events else 1.12}
     starts=profile.get("shots",[0.0]) or [0.0]
     groups=[]
     for si,st in enumerate(starts):
@@ -1246,7 +1259,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
             chosen_layout="fokus_wajah" if face_list else "fit_penuh"
             layout_reason="wajah terbesar; tracking per shot" if face_list else "tanpa wajah; tampilkan frame utuh"
         elif requested_layout=="fokus_wajah" and not face_list:
-            chosen_layout="auto"; layout_reason="wajah tidak ditemukan; fallback crop tengah"
+            chosen_layout="fokus_wajah"; layout_reason="wajah tidak ditemukan; center-crop zoom fallback tetap aktif"
         elif requested_layout=="split":
             if len(face_list)<2:
                 chosen_layout="fokus_wajah" if face_list else "auto"; layout_reason="dua wajah tidak terdeteksi; fallback satu panel"
