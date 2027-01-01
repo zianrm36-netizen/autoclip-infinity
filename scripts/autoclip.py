@@ -444,14 +444,14 @@ def adjust_clip_bounds(start,end,segments,source_duration):
     start,end=float(start),float(end)
     first=next((x for x in segments if float(x.get("end",0))>start),None)
     if first and float(first.get("start",start))<=start+2:
-        tokens=re.findall(r"\\w+",str(first.get("text","")).casefold())
+        tokens=re.findall(r"\w+",str(first.get("text","")).casefold())
         if len(tokens)>=2 and tokens[0]==tokens[1]:
-            nxt=next((x for x in segments if start+1<=float(x.get("start",0))<=start+2.5 and re.search(r"\\w",str(x.get("text","")))),None)
+            nxt=next((x for x in segments if start+1<=float(x.get("start",0))<=start+2.5 and re.search(r"\w",str(x.get("text","")))),None)
             if nxt:
                 print(f"CLIP START CLEAN: repeated opening token {tokens[0]!r}; {start:.2f}s -> {float(nxt['start']):.2f}s")
                 start=float(nxt["start"])
     sentence=next((x for x in segments if end<float(x.get("end",0))<=end+5
-                   and re.search(r"[.!?]\\s*$",str(x.get("text","")).strip())),None)
+                   and re.search(r"[.!?]\s*$",str(x.get("text","")).strip())),None)
     if sentence:
         old=end; end=min(float(source_duration),float(sentence["end"]))
         if end>old: print(f"CLIP END COMPLETE SENTENCE: {old:.2f}s -> {end:.2f}s")
@@ -1035,8 +1035,8 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     spoken_excerpt=" ".join(str(seg.get("text","")) for seg in transcript_segments
                              if float(seg.get("end",0))>=start and float(seg.get("start",0))<=end)
     stopwords={"yang","dan","atau","ini","itu","dari","untuk","dengan","pada","dalam","adalah","apa","sih","ternyata","kenapa","mengapa"}
-    hook_terms=[x.casefold() for x in re.findall(r"\\w+",hook) if x.casefold() not in stopwords]
-    spoken_terms={x.casefold() for x in re.findall(r"\\w+",spoken_excerpt)}
+    hook_terms=[x.casefold() for x in re.findall(r"\w+",hook) if x.casefold() not in stopwords]
+    spoken_terms={x.casefold() for x in re.findall(r"\w+",spoken_excerpt)}
     coverage=sum(1 for x in hook_terms if x in spoken_terms)/max(1,len(hook_terms))
     if hook_terms and coverage<0.70:
         first_sentence=next((seg.get("text","") for seg in transcript_segments
