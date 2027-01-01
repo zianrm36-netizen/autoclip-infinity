@@ -1139,7 +1139,7 @@ jobs:
                       continue
                   word_end = min(original_end,next_start-0.01)
                   # Reserve at least 0.06s between group N and N+1, including ASS centisecond rounding.
-                  if (wi+1) % group_size == 0 and wi+1 < len(clip_words):
+                  if (len(subtitle_words) % group_size == group_size-1 and wi+1 < len(clip_words):
                       next_group_start = max(0.0,float(clip_words[wi+1].get("start",word_end)))
                       word_end = min(word_end,next_group_start-0.06)
                   if word_end <= word_start+0.05:
