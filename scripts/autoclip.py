@@ -1262,12 +1262,12 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
             chosen_layout="fokus_wajah"; layout_reason="wajah tidak ditemukan; center-crop zoom fallback tetap aktif"
         elif requested_layout=="split":
             if len(face_list)<2:
-                chosen_layout="fokus_wajah" if face_list else "auto"; layout_reason="dua wajah tidak terdeteksi; fallback satu panel"
+                chosen_layout="fokus_wajah"; layout_reason="dua wajah tidak terdeteksi; fallback crop tengah/satu wajah"
             else:
                 chosen_layout="split"; layout_reason="dua wajah terdeteksi; dua panel"
         else: layout_reason=face_reason
     except Exception as layout_error:
-        chosen_layout = "auto"
+        chosen_layout = "fit_penuh" if requested_layout=="fit_penuh" else "fokus_wajah"
         full_trace=traceback.format_exc()
         face_data={"samples":[],"faces":[],"shots":[0.0],"error":str(layout_error)}
         print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
