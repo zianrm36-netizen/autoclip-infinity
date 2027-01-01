@@ -416,14 +416,14 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
     for a,b in zip(ordered,ordered[1:]):
         if str(a.get("text","")).strip().endswith((".", "!", "?")) or float(b.get("start",0))-float(a.get("end",0))>.6:
             t=float(b.get("start",0))
-            if .15<t<duration_local-.1: events.append(t)
+            if 3.0<t<duration_local-.1: events.append(t)
     punch="1.0"
     for i,t in enumerate(events): punch=f"if(gte(t\\,{t:.3f})\\,{1.18 if i%2==0 else 1.0:.2f}\\,{punch})"
     slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
-    zoom=f"min(1.25,({slow})*({punch}))"
+    zoom=f"if(lt(t\\,3)\\,{slow}\\,{punch})"
     cw=f"max(2,2*trunc(({min(sw,int(sh*9/16))})/({zoom})/2))"; ch=f"max(2,2*trunc(({sh})/({zoom})/2))"
     x=f"max(0,min(iw-({cw}),({cx})-({cw})/2))"; y=f"max(0,min(ih-({ch}),({cy})-({ch})*0.58))"
-    return f"crop=w='{cw}':h='{ch}':x='{x}':y='{y}',scale=720:1280",{"active":True,"punches":len(events),"max_scale":1.25 if events else 1.12}
+    return f"crop=w='{cw}':h='{ch}':x='{x}':y='{y}',scale=720:1280",{"active":True,"punches":len(events),"max_scale":1.18 if events else 1.12}
 
 
 
@@ -1005,7 +1005,11 @@ else:
 selected = sorted(selected, key=lambda x: x[2], reverse=True)[:wanted]
 results = []
 for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
-    start,end=adjust_clip_bounds(start,end,transcript_segments,duration)
+    try:
+        start,end=adjust_clip_bounds(start,end,transcript_segments,duration)
+    except Exception as bounds_error:
+        print(f"CLIP BOUNDARY fallback klip {index}: {type(bounds_error).__name__}: {redact_secrets(bounds_error)}")
+        print("CLIP BOUNDARY TRACEBACK:\\n"+traceback.format_exc())
     zoom_report={"active":False,"punches":0,"max_scale":1.0}
     spoken_excerpt=" ".join(str(seg.get("text","")) for seg in transcript_segments
                              if float(seg.get("end",0))>=start and float(seg.get("start",0))<=end)
