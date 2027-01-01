@@ -410,7 +410,7 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
             if str(a.get("text","")).strip().endswith((".", "!", "?")) or float(b.get("start",0))-float(a.get("end",0))>.6:
                 t=float(b.get("start",0))
                 if 3.0<t<duration_local-.1: events.append(t)
-        punch="1.0"
+        punch="1.12"
         for i,t in enumerate(events): punch=f"if(gte(t\\,{t:.3f})\\,{1.18 if i%2==0 else 1.0:.2f}\\,{punch})"
         slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
         zoom=f"min(1.25\\,if(lt(t\\,3)\\,{slow}\\,{punch}))"
@@ -438,7 +438,7 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
         if str(a.get("text","")).strip().endswith((".", "!", "?")) or float(b.get("start",0))-float(a.get("end",0))>.6:
             t=float(b.get("start",0))
             if 3.0<t<duration_local-.1: events.append(t)
-    punch="1.0"
+    punch="1.12"
     for i,t in enumerate(events): punch=f"if(gte(t\\,{t:.3f})\\,{1.18 if i%2==0 else 1.0:.2f}\\,{punch})"
     slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
     zoom=f"min(1.25\\,if(lt(t\\,3)\\,{slow}\\,{punch}))"
