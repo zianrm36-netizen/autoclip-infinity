@@ -179,10 +179,11 @@ def redact_secrets(value):
     message = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", message)
     return message[:500]
 
-def detect_faces(video, clip_start, clip_duration):
-    if cv2 is None:
-        print("FACE DIAGNOSTIC: cv2 tidak berhasil diimpor")
-        return [], "OpenCV tidak tersedia; fallback crop tengah"
+def detect_faces(video, clip_start, clip_duration, words=None):
+    if cv2 is None or not hasattr(cv2, "CascadeClassifier"):
+        detail = "cv2.CascadeClassifier tidak tersedia pada instalasi OpenCV ini"
+        print("FACE DETECTION TRACEBACK LENGKAP:\\n" + detail + "\\n" + traceback.format_exc())
+        return {"samples": [], "faces": [], "shots": [0.0], "error": detail}
     cap = None
     try:
         print(f"FACE DIAGNOSTIC: OpenCV cv2.__version__={getattr(cv2, '__version__', 'unknown')}")
@@ -201,30 +202,56 @@ def detect_faces(video, clip_start, clip_duration):
         if not cap.isOpened():
             raise RuntimeError(f"OpenCV VideoCapture gagal membuka video: {video}")
         samples = []
+        shot_starts = [0.0]
+        previous_gray = None
         first_frame_tested = False
-        for sample_index in range(max(1,int(clip_duration*2))):
-            t = sample_index * 0.5
+        sample_step = 0.25
+        for sample_index in range(max(1,int(clip_duration/sample_step)+1)):
+            t = min(float(clip_duration), sample_index * sample_step)
             cap.set(cv2.CAP_PROP_POS_MSEC, (clip_start + float(t)) * 1000)
             ok, frame = cap.read()
             if not ok:
                 continue
             gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(48,48))
+            if previous_gray is not None and previous_gray.shape == gray.shape:
+                delta = float(cv2.absdiff(previous_gray, gray).mean())
+                if delta >= 26.0 and t - shot_starts[-1] >= 0.35:
+                    shot_starts.append(t)
+                    print(f"FACE SHOT CUT: t={t:.2f}s frame_delta={delta:.1f}")
+            previous_gray = gray
+            faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40,40))
             face_list = sorted([(int(x),int(y),int(w),int(h)) for x,y,w,h in faces],
                                key=lambda item:item[2]*item[3], reverse=True)
             if not first_frame_tested:
                 print(f"FACE FRAME TEST: timestamp={clip_start+t:.2f}s; faces_found={len(face_list)}")
                 first_frame_tested = True
-            samples.append(face_list)
+            samples.append({"t": t, "faces": face_list, "width": int(frame.shape[1]), "height": int(frame.shape[0])})
         if not first_frame_tested:
             raise RuntimeError("Tidak ada frame yang berhasil dibaca untuk tes deteksi wajah")
-        found = [face for group in samples for face in group]
+        ordered = sorted(words or [], key=lambda x: float(x.get("start", 0)))
+        for left, right in zip(ordered, ordered[1:]):
+            gap = float(right.get("start", 0)) - float(left.get("end", 0))
+            boundary = float(right.get("start", 0))
+            if gap > 0.8 and 0 < boundary < clip_duration:
+                shot_starts.append(boundary)
+                print(f"FACE SHOT CUT: jeda transkrip {gap:.2f}s pada {boundary:.2f}s")
+        shot_starts = sorted(set(round(x, 3) for x in shot_starts))
+        tracked = []
+        for idx, sample in enumerate(samples):
+            if not sample["faces"]:
+                continue
+            near = [((p["faces"][0][0]+p["faces"][0][2]/2), (p["faces"][0][1]+p["faces"][0][3]/2), p["faces"][0][2], p["faces"][0][3])
+                    for p in samples[max(0,idx-2):idx+3] if p["faces"]]
+            vals = [sum(v[k] for v in near)/len(near) for k in range(4)]
+            shot = max(i for i, start in enumerate(shot_starts) if start <= sample["t"])
+            tracked.append({"t":sample["t"],"cx":vals[0],"cy":vals[1],"fw":vals[2],"fh":vals[3],"shot":shot})
+        found = [f for sample in samples for f in sample["faces"]]
         if not found:
-            return [], "wajah tidak terdeteksi pada frame contoh maupun sampling"
-        largest = sorted(found, key=lambda face:face[2]*face[3], reverse=True)[:max(1,len(samples))]
-        return largest, f"{len(found)} deteksi wajah pada sampling 0,5 detik"
+            return {"samples": [], "faces": [], "shots": shot_starts, "error": "wajah tidak terdeteksi"}
+        print(f"FACE TRACK: {len(tracked)} titik; {len(shot_starts)} shot; smoothing 5 frame")
+        return {"samples":tracked,"faces":found,"shots":shot_starts,"error":""}
     except Exception:
-        print("FACE DETECTION TRACEBACK:\n" + traceback.format_exc())
+        print("FACE DETECTION TRACEBACK LENGKAP:\n" + traceback.format_exc())
         raise
     finally:
         if cap is not None:
