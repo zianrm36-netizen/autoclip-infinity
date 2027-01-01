@@ -1,3 +1,5 @@
 # AUTOCLIP INFINITY — Local (Termux) runtime dependencies
-# Heavy deps (faster-whisper, av) are cloud-only — see requirements-cloud.txt
+# Heavy deps are cloud-only; versions are pinned here for runtime compatibility.
 requests>=2.31.0
+faster-whisper==1.2.1
+av>=12.0,<15
