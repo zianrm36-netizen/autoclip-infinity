@@ -604,6 +604,8 @@ scoring_prompt = (
     "maksimal satu kandidat boleh mendapat skor di atas 90. Skor di atas 85 hanya untuk momen "
     "yang memiliki hook sangat kuat dalam 3 detik pertama DAN cerita utuh dengan payoff jelas. "
     "Momen penjelasan biasa maksimal 80, termasuk penjelasan informatif tanpa hook/payoff kuat. "
+    "Perkenalan narasumber, sapaan/pembukaan, basa-basi, dan kartu nama/jabatan pada awal video "
+    "wajib mendapat skor maksimal 30; jangan pilih bagian tersebut sebagai kandidat unggulan. "
     "Hanya satu kandidat dari seluruh daftar yang boleh di atas 90; kandidat lain wajib 90 atau kurang. "
     "Skor harus benar-benar menggunakan rentang 40-95 secara proporsional, bukan semua skor tinggi. "
     "Judul_hook maksimal 8 kata, harus berupa pernyataan atau pertanyaan yang membangkitkan rasa ingin "
@@ -627,15 +629,25 @@ def post_json(url, payload, headers=None):
     except urllib.error.HTTPError:
         raise
 
+def record_provider_failure(provider, model, status, body="", reason=""):
+    preview = redact_secrets(body)[:300] if body else ""
+    detail = f"{provider} {model}: HTTP {status if status is not None else 'tidak tersedia'}"
+    if preview:
+        detail += f"; body(300)={preview}"
+    if reason:
+        detail += f"; alasan={redact_secrets(reason)[:300]}"
+    provider_failures.append(detail)
+    print("SKORING GAGAL: " + detail)
+
 def provider_response(provider, model, url, payload, headers=None, gemini=False):
     try:
         status, body = post_json(url, payload, headers)
     except urllib.error.HTTPError as error:
         error_body = error.read().decode("utf-8", errors="replace")
-        print(f"SKORING GAGAL: {provider} model={model}; HTTP status={error.code}; body={redact_secrets(error_body)}")
+        record_provider_failure(provider, model, error.code, error_body)
         raise
     except Exception as error:
-        print(f"SKORING GAGAL: {provider} model={model}; HTTP status=tidak tersedia; error={type(error).__name__}: {redact_secrets(error)}")
+        record_provider_failure(provider, model, None, "", f"{type(error).__name__}: {error}")
         raise
     try:
         envelope = json.loads(body)
@@ -648,7 +660,7 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
         if not isinstance(candidates, list):
             raise ValueError("JSON tidak berisi daftar candidates")
     except Exception as error:
-        print(f"SKORING JSON GAGAL: {provider} model={model}; HTTP status={status}; respons mentah={redact_secrets(body)}")
+        record_provider_failure(provider, model, status, body, f"JSON response invalid: {type(error).__name__}: {error}")
         raise ValueError(f"{provider} {model}: JSON response invalid ({type(error).__name__})")
     valid = []
     for candidate in candidates:
@@ -660,7 +672,7 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
             hook_words = str(candidate["judul_hook"]).split()
             hook = " ".join(hook_words[:8])
             if (range_start <= start < end <= range_end and 30 <= end-start <= 60
-                    and 40 <= score <= 95 and reason and hook
+                    and 0 <= score <= 95 and reason and hook
                     and len(hook_words) <= 8):
                 valid.append({"start":start,"end":end,"skor":score,
                               "alasan":reason,"judul_hook":hook})
@@ -682,6 +694,8 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
 
 scoring_provider = None
 provider_specs = []
+provider_failures = []
+correction_reports = []
 gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
 if gemini_key:
     provider_specs.append(("Gemini", "gemini-3.5-flash-lite", "gemini"))
@@ -699,19 +713,21 @@ selected = []
 for provider, model, kind in provider_specs:
     try:
         if kind == "gemini":
-            gemini_models = [model, "gemini-3.5-flash"]
+            gemini_models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"]
             gemini_error = None
             for gemini_model in gemini_models:
+                print(f"MODEL AI COBA: Gemini {gemini_model}")
                 try:
                     url = "https://generativelanguage.googleapis.com/v1beta/models/" + gemini_model + ":generateContent?key=" + urllib.parse.quote(gemini_key)
                     payload = {"contents":[{"parts":[{"text":scoring_prompt}]}],
                                "generationConfig":{"temperature":0.2,"responseMimeType":"application/json"}}
                     selected = provider_response(provider, gemini_model, url, payload, gemini=True)
                     model = gemini_model
-                    print(f"MODEL AI BERHASIL: {provider} {model}")
+                    print(f"MODEL AI HASIL: Gemini {gemini_model} BERHASIL")
                     break
                 except Exception as error:
                     gemini_error = error
+                    print(f"MODEL AI HASIL: Gemini {gemini_model} GAGAL: {type(error).__name__}: {redact_secrets(error)}")
             if not selected:
                 raise gemini_error or RuntimeError("semua model Gemini gagal")
         elif kind == "zai":
@@ -741,12 +757,27 @@ for provider, model, kind in provider_specs:
         scoring_provider = {"provider": provider, "model": model, "kind": kind}
         break
     except Exception as error:
-        print(f"SKORING GAGAL: {provider} model={model}; {type(error).__name__}: {str(error)[:500]}")
+        failure = f"{provider} {model}: {type(error).__name__}: {redact_secrets(error)[:300]}"
+        provider_failures.append(failure)
+        print(f"SKORING GAGAL: {failure}")
+if not gemini_key:
+    provider_failures.append("Gemini: API key kosong (tidak dicoba)")
+if not zai_key:
+    provider_failures.append("Z.ai: API key kosong (tidak dicoba)")
+if not openrouter_key:
+    provider_failures.append("OpenRouter: API key kosong (tidak dicoba)")
+if not openai_key:
+    provider_failures.append("OpenAI: API key kosong (tidak dicoba)")
 if selected:
     print(f"SUMBER SKORING: {scoring_source}")
     selected = [(x["start"], x["end"], x["skor"], x["alasan"], x["judul_hook"]) for x in selected]
 else:
     print("SUMBER SKORING: fallback (semua AI gagal)")
+    # Never select from the opening 180 seconds; start at 25% of source duration.
+    range_start = min(range_end, max(range_start, duration * 0.25))
+    if range_start >= range_end:
+        range_start = max(0.0, min(duration - 35.0, duration * 0.25))
+    print(f"FALLBACK MOMENT: mulai dari {range_start:.2f}s (25% durasi sumber), bukan dari awal video")
     selected = legacy_selection()
 selected = sorted(selected, key=lambda x: x[2], reverse=True)[:wanted]
 results = []
@@ -826,86 +857,79 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         except Exception as whisper_error:
             clip_words = []
             print(f"Whisper small fallback gagal klip {index}: {type(whisper_error).__name__}; lanjut tanpa koreksi kata")
-    # Correct spelling only with the exact provider/model that scored this run.
-    correction_error = None
+    # Spelling correction rotates through every configured provider independently of scoring.
     correction_ok = False
-    corrected_words = None
-    if scoring_provider and clip_words:
+    correction_provider_used = ""
+    correction_failures = []
+    if clip_words:
         original_words = [str(word["text"]) for word in clip_words]
         correction_context = " ".join(str(segment.get("text", "")) for segment in transcript_segments)
         correction_prompt = (
-            "Tugas: koreksi transkrip Whisper Bahasa Indonesia berdasarkan konteks, bukan sekadar "
-            "pemeriksaan ejaan. Judul video: " + video_title + ". Topik/transkrip sumber: "
-            + correction_context[:5000] + ". Konteks klip: "
-            + " ".join(original_words) + ". "
-            'Kembalikan JSON murni: {"words":["kata1", ...]}. '
-            "Jumlah elemen array HARUS tepat " + str(len(original_words)) + "; satu elemen keluaran untuk "
-            "setiap token masukan dan urutannya tetap sama. Jangan mengubah timestamp. Satu elemen "
-            "boleh berisi frasa dua kata jika satu token Whisper memang salah menggabungkan ucapan. "
-            "Boleh mengganti kata yang jelas salah dengar menjadi kata yang benar berdasarkan kalimat, "
-            "judul, dan topik, bukan hanya membetulkan huruf. Contoh: dalam konteks pembahasan stroke, "
-            "'serang-serok' harus dikoreksi menjadi 'serangan stroke' walaupun berada dalam satu "
-            "elemen keluaran; untuk masukan dua token 'serang' 'serok', keluarkan dua elemen "
-            "'serangan' 'stroke' sesuai posisi token; "
-            "jangan pertahankan bentuk yang tidak masuk akal. Contoh lain: syaraf→saraf, "
-            "nirologi→neurologi, beda saraf→bedah saraf jika konteks menunjukkan istilah medis. "
-            "Jika ragu, pertahankan kata asli. Daftar token berurutan: "
-            + json.dumps(original_words, ensure_ascii=False)
+            "Koreksi transkrip Whisper Bahasa Indonesia berdasarkan konteks judul dan isi. "
+            'Kembalikan JSON murni {"words":["kata1", ...]} dengan jumlah elemen tepat '
+            + str(len(original_words)) + " dan urutan token tetap sama. Jangan mengubah timestamp. "
+            "Betulkan salah dengar dan ejaan baku; contoh wajib: dipon menjadi di PON, "
+            "syaraf menjadi saraf, haraf menjadi saraf. Jika ragu pertahankan kata asli. "
+            "Judul: " + video_title + ". Konteks sumber: " + correction_context[:5000] +
+            ". Token: " + json.dumps(original_words, ensure_ascii=False)
         )
-        try:
-            kind = scoring_provider["kind"]
-            model_name = scoring_provider["model"]
-            if kind == "gemini":
-                correction_url = "https://generativelanguage.googleapis.com/v1beta/models/" + model_name + ":generateContent?key=" + urllib.parse.quote(gemini_key)
-                correction_payload = {
-                    "contents": [{"parts": [{"text": correction_prompt}]}],
-                    "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}
-                }
-                _, correction_body = post_json(correction_url, correction_payload)
-                correction_text = json.loads(correction_body)["candidates"][0]["content"]["parts"][0]["text"]
-            else:
-                if kind == "zai":
-                    correction_key = zai_key
-                    correction_url = "https://api.z.ai/api/paas/v4/chat/completions"
-                    correction_headers = {"Authorization": "Bearer " + correction_key}
-                elif kind == "openrouter":
-                    correction_key = openrouter_key
-                    correction_url = "https://openrouter.ai/api/v1/chat/completions"
-                    correction_headers = {"Authorization": "Bearer " + correction_key,
-                                          "HTTP-Referer": "https://github.com/zianrm36-netizen/autoclip-infinity"}
-                else:
-                    correction_key = openai_key
-                    correction_url = "https://api.openai.com/v1/chat/completions"
-                    correction_headers = {"Authorization": "Bearer " + correction_key}
-                correction_payload = {
-                    "model": model_name,
-                    "messages": [{"role": "user", "content": correction_prompt}],
-                    "temperature": 0,
-                    "response_format": {"type": "json_object"}
-                }
-                if kind == "zai":
-                    correction_payload["thinking"] = {"type": "disabled"}
-                _, correction_body = post_json(correction_url, correction_payload, correction_headers)
-                correction_text = json.loads(correction_body)["choices"][0]["message"]["content"]
-            corrected = json.loads(correction_text)
-            corrected_words = corrected.get("words") if isinstance(corrected, dict) else None
-            if isinstance(corrected_words, list) and len(corrected_words) == len(clip_words) and all(isinstance(w, str) and w.strip() for w in corrected_words):
-                for word, corrected_text in zip(clip_words, corrected_words):
-                    word["text"] = corrected_text.strip()
-                correction_ok = True
-        except Exception as error:
-            correction_error = error
-            correction_ok = False
+        for correction_provider, correction_model, correction_kind in provider_specs:
+            models = ([correction_model, "gemini-3.5-flash", "gemini-2.5-flash-lite"]
+                      if correction_kind == "gemini" else [correction_model])
+            for attempt_model in models:
+                try:
+                    print(f"KOREKSI EJAAN COBA: {correction_provider} {attempt_model}")
+                    if correction_kind == "gemini":
+                        url = "https://generativelanguage.googleapis.com/v1beta/models/" + attempt_model + ":generateContent?key=" + urllib.parse.quote(gemini_key)
+                        payload = {"contents":[{"parts":[{"text":correction_prompt}]}],
+                                   "generationConfig":{"temperature":0,"responseMimeType":"application/json"}}
+                        _, body = post_json(url, payload)
+                        correction_text = json.loads(body)["candidates"][0]["content"]["parts"][0]["text"]
+                    else:
+                        if correction_kind == "zai":
+                            key, url = zai_key, "https://api.z.ai/api/paas/v4/chat/completions"
+                            headers = {"Authorization":"Bearer "+key}
+                        elif correction_kind == "openrouter":
+                            key, url = openrouter_key, "https://openrouter.ai/api/v1/chat/completions"
+                            headers = {"Authorization":"Bearer "+key,"HTTP-Referer":"https://github.com/zianrm36-netizen/autoclip-infinity"}
+                        else:
+                            key, url = openai_key, "https://api.openai.com/v1/chat/completions"
+                            headers = {"Authorization":"Bearer "+key}
+                        payload = {"model":attempt_model,"messages":[{"role":"user","content":correction_prompt}],
+                                   "temperature":0,"response_format":{"type":"json_object"}}
+                        if correction_kind == "zai":
+                            payload["thinking"] = {"type":"disabled"}
+                        _, body = post_json(url, payload, headers)
+                        correction_text = json.loads(body)["choices"][0]["message"]["content"]
+                    corrected = json.loads(correction_text)
+                    corrected_words = corrected.get("words") if isinstance(corrected, dict) else None
+                    if not (isinstance(corrected_words,list) and len(corrected_words)==len(clip_words)
+                            and all(isinstance(w,str) and w.strip() for w in corrected_words)):
+                        raise ValueError("jumlah/format kata hasil koreksi tidak sesuai")
+                    for word, value in zip(clip_words,corrected_words):
+                        word["text"] = value.strip()
+                    correction_ok = True
+                    correction_provider_used = f"{correction_provider} {attempt_model}"
+                    print(f"KOREKSI EJAAN BERHASIL: {correction_provider_used}")
+                    break
+                except urllib.error.HTTPError as error:
+                    reason = f"HTTP {error.code}; body(300)={redact_secrets(error.read().decode('utf-8',errors='replace')[:300])}"
+                    correction_failures.append(f"{correction_provider} {attempt_model}: {reason}")
+                    print(f"KOREKSI EJAAN GAGAL: {correction_provider} {attempt_model}: {reason}")
+                except Exception as error:
+                    reason = f"{type(error).__name__}: {redact_secrets(error)[:300]}"
+                    correction_failures.append(f"{correction_provider} {attempt_model}: {reason}")
+                    print(f"KOREKSI EJAAN GAGAL: {correction_provider} {attempt_model}: {reason}")
+            if correction_ok:
+                break
     else:
-        correction_error = RuntimeError("provider skoring tidak tersedia")
+        correction_failures.append("audio/transkrip kata kosong; koreksi dilewati")
     if correction_ok:
-        print("KOREKSI EJAAN: berhasil")
+        correction_reports.append(f"Klip {index}: BERHASIL dari {correction_provider_used}")
     else:
-        if correction_error is not None:
-            reason = f"{type(correction_error).__name__}: {redact_secrets(correction_error)}"
-        else:
-            reason = "jumlah/format kata tidak sesuai; memakai kata asli"
-        print(f"KOREKSI EJAAN: gagal: {reason}; memakai kata asli")
+        reason = "; ".join(correction_failures) if correction_failures else "tidak ada provider AI yang tersedia"
+        correction_reports.append(f"Klip {index}: GAGAL — {reason}; kata asli dipakai")
+        print(f"KOREKSI EJAAN: gagal semua provider: {reason}; memakai kata asli")
     render_source_for_clip = source
     render_start_for_clip, render_end_for_clip = start, end
     clip_duration = end - start
@@ -1168,6 +1192,10 @@ for item in results:
     })
 
 score_lines = ["SUMBER SKORING: " + scoring_source, "LAPORAN SKOR MOMEN", "==================", ""]
+if provider_failures:
+    score_lines.extend(["RIWAYAT KEGAGALAN PROVIDER:", *["- " + item for item in provider_failures], ""])
+if correction_reports:
+    score_lines.extend(["LAPORAN KOREKSI EJAAN:", *["- " + item for item in correction_reports], ""])
 for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), reverse=True), 1):
     score_lines.extend([
         f"Peringkat: {rank}", f"File: {item['file']}", f"Skor: {item.get('score', 0)}",

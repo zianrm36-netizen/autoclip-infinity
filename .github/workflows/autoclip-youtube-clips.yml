@@ -119,8 +119,11 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Compile Python pipeline before any video download
-        run: python -m py_compile scripts/autoclip.py
+      - name: Validate Python syntax before dependency install or video download
+        shell: bash
+        run: |
+          python --version
+          python -m py_compile scripts/autoclip.py
 
       - name: Install latest yt-dlp and video dependencies
         run: |
