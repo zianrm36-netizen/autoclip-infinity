@@ -393,7 +393,7 @@ jobs:
                   largest = sorted(found, key=lambda face:face[2]*face[3], reverse=True)[:max(1,len(samples))]
                   return largest, f"{len(found)} deteksi wajah pada sampling 0,5 detik"
               except Exception:
-                  print("FACE DETECTION TRACEBACK:\\n" + traceback.format_exc())
+                  print("FACE DETECTION TRACEBACK:\n" + traceback.format_exc())
                   raise
               finally:
                   if cap is not None:
@@ -1039,12 +1039,14 @@ jobs:
                       + correction_context[:5000] + ". Konteks klip: "
                       + " ".join(original_words) + ". "
                       'Kembalikan JSON murni: {"words":["kata1", ...]}. '
-                      "Jumlah elemen HARUS tepat " + str(len(original_words)) + "; satu elemen keluaran untuk "
-                      "setiap token masukan, urutan dan jumlah token wajib sama. Jangan menggabungkan atau "
-                      "memecah token, jangan mengubah timestamp. Boleh mengganti kata yang jelas salah dengar "
-                      "menjadi kata yang benar berdasarkan kalimat, judul, dan topik, bukan hanya membetulkan "
-                      "huruf. Contoh: dalam konteks pembahasan stroke, 'serang-serok' atau token salah dengar "
-                      "'serang' 'serok' harus dikoreksi menjadi token 'serangan' 'stroke' sesuai posisi token; "
+                      "Jumlah elemen array HARUS tepat " + str(len(original_words)) + "; satu elemen keluaran untuk "
+                      "setiap token masukan dan urutannya tetap sama. Jangan mengubah timestamp. Satu elemen "
+                      "boleh berisi frasa dua kata jika satu token Whisper memang salah menggabungkan ucapan. "
+                      "Boleh mengganti kata yang jelas salah dengar menjadi kata yang benar berdasarkan kalimat, "
+                      "judul, dan topik, bukan hanya membetulkan huruf. Contoh: dalam konteks pembahasan stroke, "
+                      "'serang-serok' harus dikoreksi menjadi 'serangan stroke' walaupun berada dalam satu "
+                      "elemen keluaran; untuk masukan dua token 'serang' 'serok', keluarkan dua elemen "
+                      "'serangan' 'stroke' sesuai posisi token; "
                       "jangan pertahankan bentuk yang tidak masuk akal. Contoh lain: syaraf→saraf, "
                       "nirologi→neurologi, beda saraf→bedah saraf jika konteks menunjukkan istilah medis. "
                       "Jika ragu, pertahankan kata asli. Daftar token berurutan: "
@@ -1175,7 +1177,7 @@ jobs:
               except Exception as layout_error:
                   chosen_layout = "auto"
                   print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
-                  print("FACE DETECTION TRACEBACK:\\n" + traceback.format_exc())
+                  print("FACE DETECTION TRACEBACK:\n" + traceback.format_exc())
                   layout_reason = f"deteksi wajah gagal ({type(layout_error).__name__}); crop tengah"
               print(f"LAYOUT klip {index}: {chosen_layout} — {layout_reason}")
               # AI-generated B-roll plan: concrete, searchable moments only; zero is valid.
