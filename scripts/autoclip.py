@@ -1,0 +1,1193 @@
+import json
+import os
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+sys.path.insert(0, str(Path("scripts/pipeline").resolve()))
+sys.path.insert(0, str(Path("scripts/harp_v3").resolve()))
+from srt_parser import parse_srt
+from story_analyzer import analyze_segments
+from renderer import render_clip
+from karaoke_subtitles import words_from_whisper, write_ass, write_srt
+from ai_services import groq_word_timestamps
+import urllib.request
+import urllib.error
+import urllib.parse
+
+started = time.monotonic()
+source = Path(os.environ["SOURCE_VIDEO"])
+output = Path("work/output")
+output.mkdir(parents=True, exist_ok=True)
+wanted = max(1, min(20, int(os.environ.get("JUMLAH_KLIP", "10"))))
+
+srt = output / "subtitle-selection.srt"
+transcript = output / "transcript-selection.txt"
+cookies_file = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "youtube-cookies-subs.txt"
+cookies_file.write_text(os.environ.get("YT_COOKIES", ""), encoding="utf-8")
+cookies_file.chmod(0o600)
+try:
+    subprocess.run([
+        "yt-dlp", "--js-runtimes", "deno", "--remote-components", "ejs:github",
+        "--cookies", str(cookies_file), "--skip-download",
+        "--write-auto-subs", "--write-subs", "--sub-langs", "id.*",
+        "--sub-format", "json3", "-o", "work/source/youtube-subs.%(ext)s",
+        os.environ["VIDEO_URL"]
+    ], check=False, capture_output=True, text=True)
+finally:
+    cookies_file.unlink(missing_ok=True)
+
+# YouTube captions are selection-only. Karaoke is always transcribed
+# from each final clip's extracted audio using Whisper word timestamps.
+json3_files = sorted(
+    p for p in Path("work/source").glob("youtube-subs*.json3")
+    if p.is_file() and p.stat().st_size > 0
+)
+if json3_files:
+    from karaoke_subtitles import words_from_json3
+    selection_cues, _selection_words = words_from_json3(json3_files[0])
+    write_srt(selection_cues, srt)
+    transcript.write_text("\n".join(c["text"] for c in selection_cues), encoding="utf-8")
+    print("MOMENT_SELECTION_TRANSCRIPT: YouTube captions")
+else:
+    srt.write_text("", encoding="utf-8")
+    transcript.write_text("", encoding="utf-8")
+    print("MOMENT_SELECTION_TRANSCRIPT: unavailable; fallback windows")
+parsed = parse_srt(srt)
+harp_candidates = analyze_segments(parsed)
+duration = float(subprocess.check_output([
+    "ffprobe", "-v", "error", "-show_entries", "format=duration",
+    "-of", "default=noprint_wrappers=1:nokey=1", str(source)
+], text=True).strip())
+
+# Retrieve the video title for Whisper vocabulary/context.
+title_cookies = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / "youtube-title-cookies.txt"
+title_cookies.write_text(os.environ.get("YT_COOKIES", ""), encoding="utf-8")
+title_cookies.chmod(0o600)
+try:
+    title_result = subprocess.run(
+        ["yt-dlp", "--cookies", str(title_cookies), "--get-title", "--no-warnings", os.environ["VIDEO_URL"]],
+        capture_output=True, text=True, timeout=90, check=False
+    )
+    video_title = title_result.stdout.strip().splitlines()[0] if title_result.returncode == 0 and title_result.stdout.strip() else source.stem
+except Exception as title_error:
+    video_title = source.stem
+    print(f"JUDUL VIDEO fallback: {type(title_error).__name__}; gunakan nama file sumber")
+finally:
+    title_cookies.unlink(missing_ok=True)
+print(f"VIDEO_TITLE: {video_title}")
+
+# Timestamped full-source transcript: YouTube captions first, Whisper if unavailable.
+transcript_segments = [
+    {"start": float(c.get("start", 0)), "end": float(c.get("end", 0)), "text": str(c.get("text", "")).strip()}
+    for c in parsed if str(c.get("text", "")).strip()
+]
+if not transcript_segments:
+    print("TRANSKRIP: Whisper small full video")
+    from faster_whisper import WhisperModel
+    full_model = WhisperModel("small", device="cpu", compute_type="int8")
+    full_segments, _ = full_model.transcribe(str(source), language="id", vad_filter=True)
+    transcript_segments = [
+        {"start": float(seg.start), "end": float(seg.end), "text": seg.text.strip()}
+        for seg in full_segments if seg.text.strip()
+    ]
+
+# Diagnose secret availability without ever exposing secret values.
+secret_names = ["GEMINI_API_KEY", "ZAI_API_KEY", "OPENROUTER_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"]
+for secret_name in secret_names:
+    print(f"{secret_name}: {'ada' if os.environ.get(secret_name, '').strip() else 'kosong'}")
+
+
+# Optional-feature helpers: all failures are isolated and never expose API keys.
+import re
+import shutil
+try:
+    import cv2
+except Exception:
+    cv2 = None
+import statistics
+
+def ai_json(prompt, temperature=0.2):
+    if not scoring_provider:
+        raise RuntimeError("provider skoring tidak tersedia")
+    kind = scoring_provider["kind"]
+    model_name = scoring_provider["model"]
+    if kind == "gemini":
+        url = "https://generativelanguage.googleapis.com/v1beta/models/" + model_name + ":generateContent?key=" + urllib.parse.quote(gemini_key)
+        payload = {"contents":[{"parts":[{"text":prompt}]}],
+                   "generationConfig":{"temperature":temperature,"responseMimeType":"application/json"}}
+        _, body = post_json(url, payload)
+        text = json.loads(body)["candidates"][0]["content"]["parts"][0]["text"]
+    else:
+        if kind == "zai":
+            key, url = zai_key, "https://api.z.ai/api/paas/v4/chat/completions"
+        elif kind == "openrouter":
+            key, url = openrouter_key, "https://openrouter.ai/api/v1/chat/completions"
+        else:
+            key, url = openai_key, "https://api.openai.com/v1/chat/completions"
+        payload = {"model":model_name,"messages":[{"role":"user","content":prompt}],
+                   "temperature":temperature,"response_format":{"type":"json_object"}}
+        if kind == "zai":
+            payload["thinking"] = {"type":"disabled"}
+        _, body = post_json(url, payload, {"Authorization":"Bearer "+key})
+        text = json.loads(body)["choices"][0]["message"]["content"]
+    return json.loads(text)
+
+def safe_text_file(path, value):
+    Path(path).write_text(str(value).replace("\x00", ""), encoding="utf-8")
+
+def redact_secrets(value):
+    message = str(value)
+    for secret_name in ("GEMINI_API_KEY","ZAI_API_KEY","OPENROUTER_API_KEY","OPENAI_API_KEY","GROQ_API_KEY","PIXABAY_API_KEY"):
+        secret_value = os.environ.get(secret_name, "").strip()
+        if secret_value:
+            message = message.replace(secret_value, "[REDACTED]")
+    message = re.sub(r"(?i)([?&]key=)[^&\s]+", r"\1[REDACTED]", message)
+    message = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", message)
+    return message[:500]
+
+def detect_faces(video, clip_start, clip_duration):
+    if cv2 is None:
+        print("FACE DIAGNOSTIC: cv2 tidak berhasil diimpor")
+        return [], "OpenCV tidak tersedia; fallback crop tengah"
+    cap = None
+    try:
+        print(f"FACE DIAGNOSTIC: OpenCV cv2.__version__={getattr(cv2, '__version__', 'unknown')}")
+        haar_root = getattr(getattr(cv2, "data", None), "haarcascades", None)
+        if not haar_root:
+            raise RuntimeError("cv2.data.haarcascades tidak tersedia pada build OpenCV ini")
+        cascade_path = str(Path(haar_root) / "haarcascade_frontalface_default.xml")
+        cascade_exists = Path(cascade_path).is_file()
+        print(f"FACE DIAGNOSTIC: haarcascade_path={cascade_path}; exists={cascade_exists}")
+        if not cascade_exists:
+            raise FileNotFoundError(f"Haar cascade XML tidak ditemukan: {cascade_path}")
+        detector = cv2.CascadeClassifier(cascade_path)
+        if detector.empty():
+            raise RuntimeError(f"OpenCV gagal memuat Haar cascade: {cascade_path}")
+        cap = cv2.VideoCapture(str(video))
+        if not cap.isOpened():
+            raise RuntimeError(f"OpenCV VideoCapture gagal membuka video: {video}")
+        samples = []
+        first_frame_tested = False
+        for sample_index in range(max(1,int(clip_duration*2))):
+            t = sample_index * 0.5
+            cap.set(cv2.CAP_PROP_POS_MSEC, (clip_start + float(t)) * 1000)
+            ok, frame = cap.read()
+            if not ok:
+                continue
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(48,48))
+            face_list = sorted([(int(x),int(y),int(w),int(h)) for x,y,w,h in faces],
+                               key=lambda item:item[2]*item[3], reverse=True)
+            if not first_frame_tested:
+                print(f"FACE FRAME TEST: timestamp={clip_start+t:.2f}s; faces_found={len(face_list)}")
+                first_frame_tested = True
+            samples.append(face_list)
+        if not first_frame_tested:
+            raise RuntimeError("Tidak ada frame yang berhasil dibaca untuk tes deteksi wajah")
+        found = [face for group in samples for face in group]
+        if not found:
+            return [], "wajah tidak terdeteksi pada frame contoh maupun sampling"
+        largest = sorted(found, key=lambda face:face[2]*face[3], reverse=True)[:max(1,len(samples))]
+        return largest, f"{len(found)} deteksi wajah pada sampling 0,5 detik"
+    except Exception:
+        print("FACE DETECTION TRACEBACK:\n" + traceback.format_exc())
+        raise
+    finally:
+        if cap is not None:
+            cap.release()
+
+def trim_silence_video(video_path, clip_start, clip_end, words, clip_index):
+    """Remove >0.7s silent intervals and remap word timestamps to the compacted timeline."""
+    duration = clip_end - clip_start
+    detect = subprocess.run([
+        "ffmpeg","-hide_banner","-i",str(video_path),"-ss",f"{clip_start:.3f}",
+        "-t",f"{duration:.3f}","-af","silencedetect=noise=-35dB:d=0.7","-f","null","-"
+    ],capture_output=True,text=True,timeout=90)
+    log = (detect.stderr or "") + "\n" + (detect.stdout or "")
+    starts = [float(x) for x in re.findall(r"silence_start:\s*([0-9.]+)",log)]
+    ends = [float(x) for x in re.findall(r"silence_end:\s*([0-9.]+)",log)]
+    intervals = []
+    cursor = 0.0
+    for si, st in enumerate(starts):
+        en = ends[si] if si < len(ends) else duration
+        st = max(cursor,min(duration,st)); en = max(st,min(duration,en))
+        if st-cursor > 0.02:
+            intervals.append((cursor,st))
+        cursor = max(cursor,en)
+    if duration-cursor > 0.02:
+        intervals.append((cursor,duration))
+    intervals = [(a,b) for a,b in intervals if b-a > 0.04]
+    if not starts or len(intervals) < 2:
+        return None, words, duration
+    trimmed = output / f"clip-{clip_index}-silence-trimmed.mp4"
+    graph = []
+    labels = []
+    for n,(a,b) in enumerate(intervals):
+        graph.append(f"[0:v]trim=start={a:.4f}:end={b:.4f},setpts=PTS-STARTPTS[v{n}]")
+        graph.append(f"[0:a]atrim=start={a:.4f}:end={b:.4f},asetpts=PTS-STARTPTS[a{n}]")
+        labels.extend([f"[v{n}]",f"[a{n}]"])
+    graph.append("".join(labels)+f"concat=n={len(intervals)}:v=1:a=1[vout][aout]")
+    try:
+        subprocess.run(["ffmpeg","-y","-ss",f"{clip_start:.3f}","-i",str(video_path),
+                        "-t",f"{duration:.3f}","-filter_complex",";".join(graph),
+                        "-map","[vout]","-map","[aout]","-c:v","libx264","-preset","veryfast",
+                        "-c:a","aac","-b:a","128k",str(trimmed)],
+                       check=True,capture_output=True,text=True,timeout=180)
+    except Exception as error:
+        print(f"POTONG DIAM fallback klip {clip_index}: {type(error).__name__}; timeline asli dipakai")
+        return None, words, duration
+    mapped = []
+    for word in words:
+        ws,we=float(word["start"]),float(word["end"])
+        offset=0.0
+        for a,b in intervals:
+            left,right=max(ws,a),min(we,b)
+            if right>left:
+                mapped.append({"start":offset+(left-a),"end":offset+(right-a),"text":word["text"]})
+            offset += b-a
+    new_duration=sum(b-a for a,b in intervals)
+    print(f"POTONG DIAM klip {clip_index}: {duration-new_duration:.2f}s dihapus; karaoke/B-roll dipetakan ulang")
+    return trimmed,mapped,new_duration
+
+def pixabay_search(query):
+    key = os.environ.get("PIXABAY_API_KEY", "").strip()
+    if not key:
+        raise RuntimeError("PIXABAY_API_KEY kosong")
+    params = urllib.parse.urlencode({"key":key,"q":query,"video_type":"film",
+                                     "safesearch":"true","per_page":10})
+    req = urllib.request.Request("https://pixabay.com/api/videos/?" + params,
+                                 headers={"User-Agent":"AUTOCLIP-INFINITY/1.0"})
+    with urllib.request.urlopen(req, timeout=25) as response:
+        payload = json.loads(response.read().decode("utf-8"))
+    for hit in payload.get("hits", []):
+        videos = hit.get("videos", {})
+        # Prefer the higher-resolution large rendition; use medium only if large is absent.
+        chosen = videos.get("large") or videos.get("medium")
+        if not chosen:
+            continue
+        if float(chosen.get("duration", hit.get("duration", 0)) or 0) < 3:
+            continue
+        if int(chosen.get("width", 0) or 0) < 720:
+            continue
+        return chosen.get("url"), hit.get("pageURL", ""), float(hit.get("duration", chosen.get("duration", 3)) or 3)
+    return None, None, 0.0
+
+def ff_time(seconds):
+    seconds = max(0.0, float(seconds))
+    h = int(seconds // 3600); m = int((seconds % 3600) // 60)
+    sec = seconds % 60
+    return f"{h}:{m:02d}:{sec:05.2f}"
+
+def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file,
+                       hook, layout_name, face_data, broll_items, graphic_items, clip_index):
+    duration_local = clip_end - clip_start
+    temp_base = output_file.with_name(output_file.stem + "-base.mp4")
+    video_filter = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
+    render_source = source_video
+    render_start, render_end = clip_start, clip_end
+    split_temp = None
+    if layout_name == "fit_penuh":
+        fit_temp = output_file.with_name(output_file.stem+"-fit.mp4")
+        fit_graph = ("[0:v]split[bg][fg];[bg]scale=720:1280:force_original_aspect_ratio=increase,"
+                     "crop=720:1280,boxblur=24:12[blur];"
+                     "[fg]scale=720:1280:force_original_aspect_ratio=decrease[front];"
+                     "[blur][front]overlay=(W-w)/2:(H-h)/2[vout]")
+        try:
+            subprocess.run(["ffmpeg","-y","-ss",f"{clip_start:.3f}","-i",str(source_video),
+                            "-t",f"{duration_local:.3f}","-filter_complex",fit_graph,
+                            "-map","[vout]","-map","0:a?","-c:v","libx264","-preset","veryfast",
+                            "-c:a","aac","-b:a","128k",str(fit_temp)],
+                           check=True,capture_output=True,text=True,timeout=180)
+            render_source,render_start,render_end=fit_temp,0.0,duration_local
+            video_filter="scale=720:1280"
+        except Exception as fit_error:
+            print(f"LAYOUT fit_penuh fallback klip {clip_index}: {type(fit_error).__name__}; letterbox")
+            video_filter="scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2:color=black"
+    elif layout_name == "fokus_wajah" and face_data:
+        try:
+            probe = json.loads(subprocess.check_output([
+                "ffprobe","-v","error","-select_streams","v:0","-show_entries",
+                "stream=width,height","-of","json",str(source_video)],text=True))
+            stream = probe["streams"][0]
+            sw, sh = int(stream["width"]), int(stream["height"])
+            crop_w = min(sw, int(sh * 9 / 16))
+            face_centers = [f[0] + f[2]/2 for f in face_data]
+            center_x = int(statistics.median(face_centers))
+            crop_x = max(0,min(sw-crop_w,center_x-crop_w//2))
+            video_filter = (
+                f"crop={crop_w}:{sh}:{crop_x}:0,scale=720:1280,"
+                f"zoompan=z='min(1.08,1+0.08*on/(25*{max(1.0,duration_local):.3f}))':d=1:s=720x1280:fps=25"
+            )
+            print(f"ZOOM PUNCH-IN klip {clip_index}: progresif 1.00x→1.08x; titik wajah dismoothing dengan median sampling")
+        except Exception as face_crop_error:
+            print(f"FACE TRACKING fallback klip {clip_index}: {type(face_crop_error).__name__}; crop tengah")
+    elif layout_name == "split" and len(face_data) >= 2:
+        try:
+            probe = json.loads(subprocess.check_output([
+                "ffprobe","-v","error","-select_streams","v:0","-show_entries",
+                "stream=width,height","-of","json",str(source_video)],text=True))
+            sw, sh = int(probe["streams"][0]["width"]), int(probe["streams"][0]["height"])
+            cw, ch = min(sw,int(sh*9/8)), min(sh,int(sw*8/9))
+            ranked = sorted(face_data,key=lambda f:f[2]*f[3],reverse=True)[:2]
+            origins = [(max(0,min(sw-cw,int(f[0]+f[2]/2-cw/2))),
+                        max(0,min(sh-ch,int(f[1]+f[3]/2-ch/2)))) for f in ranked]
+            split_temp = output_file.with_name(output_file.stem+"-split.mp4")
+            graph = (f"[0:v]split=2[a][b];[a]crop={cw}:{ch}:{origins[0][0]}:{origins[0][1]},scale=720:640[top];"
+                     f"[b]crop={cw}:{ch}:{origins[1][0]}:{origins[1][1]},scale=720:640[bottom];[top][bottom]vstack=inputs=2[out]")
+            subprocess.run(["ffmpeg","-y","-ss",f"{clip_start:.3f}","-i",str(source_video),
+                            "-t",f"{duration_local:.3f}","-filter_complex",graph,"-map","[out]",
+                            "-map","0:a?","-c:v","libx264","-preset","veryfast","-c:a","aac",
+                            "-b:a","128k",str(split_temp)],check=True,capture_output=True,text=True,timeout=180)
+            render_source, render_start, render_end = split_temp, 0.0, duration_local
+            video_filter = "scale=720:1280"
+        except Exception as split_error:
+            print(f"LAYOUT split fallback klip {clip_index}: {type(split_error).__name__}; gunakan crop satu wajah")
+    ok, err = render_clip(render_source, render_start, render_end, temp_base,
+                          video_filter=video_filter, subtitle_path=None)
+    if not ok and layout_name == "fokus_wajah":
+        print(f"ZOOM fallback klip {clip_index}: {type(err).__name__ if err else 'filter gagal'}; render ulang tanpa zoom")
+        fallback_filter = "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280"
+        ok, err = render_clip(render_source, render_start, render_end, temp_base,
+                              video_filter=fallback_filter, subtitle_path=None)
+    if not ok:
+        return False, err, []
+    # Drop karaoke events during the 3-second hook card.
+    ass_final = output_file.with_name(output_file.stem + "-final.ass")
+    ass_lines = ass_file.read_text(encoding="utf-8-sig").splitlines()
+    kept = []
+    for line in ass_lines:
+        if line.startswith("Dialogue:"):
+            fields = line.split(",", 3)
+            if len(fields) > 2:
+                try:
+                    hh, mm, ss = fields[1].split(":")
+                    start_t = int(hh)*3600 + int(mm)*60 + float(ss)
+                    if os.environ.get("JUDUL_PEMBUKA","ya") == "ya" and start_t < 3.0:
+                        try:
+                            eh, em, es = fields[2].split(":")
+                            end_t = int(eh)*3600 + int(em)*60 + float(es)
+                            if end_t <= 3.0:
+                                continue
+                            fields[1] = "0:00:03.00"
+                            line = ",".join(fields)
+                        except Exception:
+                            continue
+                except Exception:
+                    pass
+        kept.append(line)
+    ass_text = "\n".join(kept) + "\n"
+    if layout_name == "split":
+        ass_text = ass_text.replace(r"\pos(360,820)",r"\pos(360,640)")
+    ass_final.write_text(ass_text, encoding="utf-8")
+    downloaded = []
+    for item in broll_items:
+        try:
+            url = item.get("url")
+            if not url:
+                raise RuntimeError("URL footage kosong")
+            bpath = output / f"broll-{clip_index}-{len(downloaded)+1}.mp4"
+            request = urllib.request.Request(url, headers={"User-Agent":"Mozilla/5.0"})
+            with urllib.request.urlopen(request, timeout=35) as response, bpath.open("wb") as stream:
+                shutil.copyfileobj(response, stream)
+            probe = subprocess.run(["ffprobe","-v","error","-show_entries","format=duration:stream=width",
+                                    "-of","json",str(bpath)],capture_output=True,text=True,timeout=20)
+            meta = json.loads(probe.stdout)
+            vstream = next((v for v in meta.get("streams",[]) if "width" in v),{})
+            if float(meta.get("format",{}).get("duration",0)) < 3 or int(vstream.get("width",0)) < 720:
+                raise RuntimeError("footage tidak memenuhi durasi/resolusi minimum")
+            downloaded.append((item,bpath,float(meta.get("format",{}).get("duration",3) or 3)))
+        except Exception as error:
+            print(f"B-ROLL fallback klip {clip_index}: {type(error).__name__}")
+    # Compose B-roll over the clean base, then burn karaoke above it.
+    composed = temp_base
+    if downloaded:
+        composed = output_file.with_name(output_file.stem + "-broll.mp4")
+        # Match the main clip frame rate and take a centered 3-second excerpt from each stock video.
+        fps_probe = subprocess.run(["ffprobe","-v","error","-select_streams","v:0",
+                                    "-show_entries","stream=avg_frame_rate,r_frame_rate",
+                                    "-of","json",str(temp_base)],capture_output=True,text=True,timeout=20)
+        fps_data = json.loads(fps_probe.stdout).get("streams",[{}])[0]
+        fps_text = fps_data.get("avg_frame_rate") or fps_data.get("r_frame_rate") or "30/1"
+        try:
+            numerator,denominator = (int(part) for part in fps_text.split("/",1))
+            fps_value = numerator / denominator if denominator else 30.0
+            if fps_value <= 0 or fps_value > 120:
+                fps_value = 30.0
+        except Exception:
+            fps_value = 30.0
+        fps_value = round(float(fps_value),3)
+        fps_filter = f"{fps_value:.3f}"
+        cmd = ["ffmpeg","-y","-i",str(temp_base)]
+        for item,bp,footage_duration in downloaded:
+            seek = max(0.0,(footage_duration-3.0)/2.0)
+            cmd += ["-ss",f"{seek:.3f}","-t","3","-i",str(bp)]
+        graph = ["[0:v]setpts=PTS-STARTPTS[v0]"]
+        last = "v0"
+        for j,(item,bp,footage_duration) in enumerate(downloaded,1):
+            label = f"b{j}"
+            st = max(3.0,float(item["detik_mulai"]))
+            en = min(duration_local,st+3.0)
+            graph.append(
+                f"[{j}:v]trim=duration=3,setpts=PTS-STARTPTS,fps={fps_filter},"
+                "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,"
+                f"zoompan=z='min(1.05,1+0.05*on/({fps_filter}*3))':d=1:s=720x1280:fps={fps_filter},"
+                "format=rgba,fade=t=in:st=0:d=0.25:alpha=1,"
+                "fade=t=out:st=2.75:d=0.25:alpha=1,"
+                f"setpts=PTS-STARTPTS+{st:.3f}/TB[{label}]"
+            )
+            nxt = f"v{j}"
+            graph.append(f"[{last}][{label}]overlay=0:0:eof_action=pass:shortest=0[{nxt}]")
+            last = nxt
+        graph.append(f"[{last}]null[vout]")
+        cmd += ["-filter_complex",";".join(graph),"-map","[vout]","-map","0:a?","-t",f"{duration_local:.3f}",
+                "-c:v","libx264","-preset","veryfast","-crf","23","-c:a","aac","-b:a","128k",str(composed)]
+        try:
+            subprocess.run(cmd,check=True,capture_output=True,text=True,timeout=240)
+        except Exception as error:
+            print(f"B-ROLL COMPOSITE fallback klip {clip_index}: {type(error).__name__}")
+            composed = temp_base
+            downloaded = []
+    # Burn karaoke and typography after B-roll so captions remain on top.
+    vf = "ass=filename='" + str(ass_final.resolve()).replace("\\","\\\\").replace(":","\\:").replace("'","\\'") + "'"
+    draw = []
+    font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+    if os.environ.get("JUDUL_PEMBUKA","ya") == "ya" and hook:
+        try:
+            from PIL import ImageFont
+            hook_words = hook.split()
+            font_size = 42
+            hook_lines = []
+            while font_size >= 18:
+                font_obj = ImageFont.truetype(font, size=font_size)
+                hook_lines = []
+                current_line = ""
+                for token in hook_words:
+                    candidate_line = (current_line + " " + token).strip()
+                    if current_line and font_obj.getlength(candidate_line) > 640:
+                        hook_lines.append(current_line)
+                        current_line = token
+                    else:
+                        current_line = candidate_line
+                if current_line:
+                    hook_lines.append(current_line)
+                if len(hook_lines) <= 2 and all(font_obj.getlength(line) <= 640 for line in hook_lines):
+                    break
+                font_size -= 2
+            if len(hook_lines) > 2:
+                raise ValueError("judul hook tidak muat maksimal dua baris")
+            if not hook_lines:
+                hook_lines = [hook]
+            for line_index,line in enumerate(hook_lines):
+                line_path = output / f"hook-line-{clip_index}-{line_index}.txt"
+                safe_text_file(line_path,line)
+                line_file = str(line_path.resolve()).replace("\\","\\\\").replace(":","\\:")
+                line_y = "h*0.16" if line_index == 0 else "h*0.21"
+                line_color = "yellow" if line_index == 0 else "white"
+                draw.append(
+                    f"drawtext=fontfile={font}:textfile='{line_file}':fontcolor={line_color}:"
+                    f"fontsize={font_size}:box=1:boxcolor=black@0.58:boxborderw=18:"
+                    f"x=(w-text_w)/2:y={line_y}:enable='between(t,0,3)'"
+                )
+            print(f"HOOK TITLE klip {clip_index}: {len(hook_lines)} baris; font={font_size}; max_width=640px")
+        except Exception as hook_error:
+            print(f"HOOK TITLE fallback klip {clip_index}: {type(hook_error).__name__}: {hook_error}")
+            try:
+                safe_text_file(output / f"hook-fallback-{clip_index}.txt",hook)
+                fallback_file = str((output / f"hook-fallback-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
+                draw.append(f"drawtext=fontfile={font}:textfile='{fallback_file}':fontcolor=white:fontsize=20:box=1:boxcolor=black@0.58:boxborderw=12:x=(w-text_w)/2:y=h*0.16:enable='between(t,0,3)'")
+            except Exception as fallback_error:
+                print(f"HOOK TITLE dilewati klip {clip_index}: {type(fallback_error).__name__}")
+    watermark = os.environ.get("WATERMARK","").strip()
+    if watermark:
+        safe_text_file(output / f"watermark-{clip_index}.txt", watermark)
+        wf = str((output / f"watermark-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
+        draw.append(f"drawtext=fontfile={font}:textfile='{wf}':fontcolor=white@0.8:fontsize=20:box=1:boxcolor=black@0.35:boxborderw=5:x=w-text_w-24:y=h*0.16")
+    cta = os.environ.get("CTA","").strip()
+    if cta:
+        safe_text_file(output / f"cta-{clip_index}.txt", cta)
+        cf = str((output / f"cta-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
+        draw.append(f"drawtext=fontfile={font}:textfile='{cf}':fontcolor=white:fontsize=32:box=1:boxcolor=black@0.72:boxborderw=18:x=(w-text_w)/2:y=h*0.68:enable='gte(t,{max(0,duration_local-2):.3f})'")
+    for gi,g in enumerate(graphic_items[:2],1):
+        if any(abs(float(g["detik_mulai"])-float(b["detik_mulai"])) < 3 for b,_ in downloaded):
+            continue
+        safe_text_file(output / f"graphic-{clip_index}-{gi}.txt",g["teks"])
+        gf = str((output / f"graphic-{clip_index}-{gi}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
+        gs = max(3.0,float(g["detik_mulai"])); ge = min(duration_local,gs+2.0)
+        draw.append(f"drawtext=fontfile={font}:textfile='{gf}':fontcolor=yellow:fontsize=38:borderw=3:bordercolor=black:x=(w-text_w)/2:y=h*0.25:enable='between(t,{gs:.3f},{ge:.3f})'")
+    if draw:
+        vf += "," + ",".join(draw)
+    final_cmd = ["ffmpeg","-y","-i",str(composed),"-vf",vf,"-af","loudnorm=I=-14:TP=-1.5:LRA=11",
+                 "-c:v","libx264","-preset","veryfast","-crf","23","-c:a","aac","-b:a","128k",
+                 "-movflags","+faststart",str(output_file)]
+    try:
+        subprocess.run(final_cmd,check=True,capture_output=True,text=True,timeout=300)
+    except Exception as error:
+        # Last-resort render without optional graphics/B-roll; subtitles and audio normalization remain best effort.
+        print(f"FITUR VISUAL fallback klip {clip_index}: {type(error).__name__}")
+        fallback = ["ffmpeg","-y","-i",str(temp_base),"-vf","ass=filename='"+str(ass_final.resolve())+"'",
+                    "-af","loudnorm=I=-14:TP=-1.5:LRA=11","-c:v","libx264","-preset","veryfast",
+                    "-c:a","aac","-b:a","128k",str(output_file)]
+        try:
+            subprocess.run(fallback,check=True,capture_output=True,text=True,timeout=300)
+        except Exception as final_error:
+            print(f"LOUDNORM/SUBTITLE fallback klip {clip_index}: {type(final_error).__name__}; coba tanpa normalisasi")
+            try:
+                no_loudnorm = ["ffmpeg","-y","-i",str(temp_base),
+                               "-vf","ass=filename='"+str(ass_final.resolve())+"'",
+                               "-c:v","libx264","-preset","veryfast","-c:a","aac","-b:a","128k",
+                               str(output_file)]
+                subprocess.run(no_loudnorm,check=True,capture_output=True,text=True,timeout=300)
+            except Exception as subtitle_error:
+                print(f"RENDER DARURAT klip {clip_index}: subtitle/normalisasi gagal ({type(subtitle_error).__name__}); serahkan video dasar")
+                try:
+                    shutil.copy2(temp_base,output_file)
+                except Exception as copy_error:
+                    return False, f"fallback dasar gagal: {type(copy_error).__name__}", []
+            downloaded = []
+    temp_base.unlink(missing_ok=True)
+    if split_temp:
+        split_temp.unlink(missing_ok=True)
+    if layout_name == "fit_penuh":
+        fit_temp.unlink(missing_ok=True)
+    if composed != temp_base:
+        composed.unlink(missing_ok=True)
+    return True, "", downloaded
+
+def legacy_selection():
+    legacy = []
+    # Legacy HARP windows are fixed at 35 seconds and never start
+    # within the first minute of the source video.
+    window = 35.0
+    if duration >= 95.0:
+        for item in sorted(harp_candidates, key=lambda x: x.get("rule_score", 0), reverse=True):
+            st = max(range_start, float(item["start_seconds"]) - 4.0)
+            en = min(range_end, st + window)
+            if en - st == window:
+                legacy.append((st, en, 0, "HARP: " + str(item.get("evidence", "")), "Pilihan momen otomatis"))
+        for i in range(wanted * 5):
+            st = range_start + i * max(1.0, (range_end - range_start - window) / max(1, wanted * 5 - 1))
+            en = st + window
+            if en <= range_end:
+                legacy.append((st, en, 0, "Fallback window dari video", "Pilihan momen otomatis"))
+    chosen = []
+    seen = set()
+    for candidate in legacy:
+        key = (candidate[0], candidate[1])
+        if key in seen:
+            continue
+        seen.add(key)
+        if all(max(0.0, min(candidate[1], x[1]) - max(candidate[0], x[0])) <= 10 for x in chosen):
+            chosen.append(candidate)
+        if len(chosen) >= wanted:
+            break
+    return chosen
+
+scoring_source = "fallback (semua AI gagal)"
+range_start = max(0.0, float(os.environ.get("MENIT_AWAL", "0") or 0) * 60.0)
+range_end_input = max(0.0, float(os.environ.get("MENIT_AKHIR", "0") or 0) * 60.0)
+range_end = min(duration, range_end_input) if range_end_input > 0 else duration
+if range_start >= range_end:
+    print("RENTANG WAKTU tidak valid; fallback ke seluruh video")
+    range_start, range_end = 0.0, duration
+user_instruction = os.environ.get("INSTRUKSI_AI", "").strip()
+scoring_prompt = (
+    "Pilih kandidat momen terbaik dari transkrip video. Balas JSON murni tanpa markdown "
+    "dengan bentuk {\"candidates\":[{\"start\":angka_detik,\"end\":angka_detik,"
+    "\"skor\":0-100,\"alasan\":\"satu kalimat Bahasa Indonesia\","
+    "\"judul_hook\":\"maksimal 8 kata\"}]}. Berikan hingga " + str(wanted * 3) +
+    " kandidat. Setiap kandidat wajib berdurasi 30-60 detik, berada hanya dalam rentang detik "
+    + str(round(range_start, 2)) + "-" + str(round(range_end, 2))
+    + " dari video. Kalibrasi skor wajib tersebar di rentang 40-95; "
+    "maksimal satu kandidat boleh mendapat skor di atas 90. Skor di atas 85 hanya untuk momen "
+    "yang memiliki hook sangat kuat dalam 3 detik pertama DAN cerita utuh dengan payoff jelas. "
+    "Momen penjelasan biasa maksimal 80, termasuk penjelasan informatif tanpa hook/payoff kuat. "
+    "Hanya satu kandidat dari seluruh daftar yang boleh di atas 90; kandidat lain wajib 90 atau kurang. "
+    "Skor harus benar-benar menggunakan rentang 40-95 secara proporsional, bukan semua skor tinggi. "
+    "Judul_hook maksimal 8 kata, harus berupa pernyataan atau pertanyaan yang membangkitkan rasa ingin "
+    "tahu, bukan judul bab, label topik, atau judul tutorial generik. Contoh buruk: "
+    "'Cara Gampang Kenali Gejala Awal Stroke'; contoh bagus: 'Senyum Miring Bisa Jadi Tanda Stroke'. "
+    "Dilarang clickbait bohong; judul harus "
+    "akurat sesuai isi klip. Hindari intro, outro, sponsor, dan sapaan. Alasan satu kalimat Bahasa Indonesia. "
+    + (" INSTRUKSI UTAMA PEMILIHAN MOMEN DARI PENGGUNA: " + user_instruction + ". Instruksi ini menjadi prioritas utama selama tetap berada dalam rentang waktu dan format wajib. " if user_instruction else "")
+    + "Transkrip bertimestamp: "
+    + json.dumps(transcript_segments, ensure_ascii=False)
+)
+
+def post_json(url, payload, headers=None):
+    request = urllib.request.Request(
+        url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        headers={"Content-Type": "application/json", **(headers or {})}, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response:
+            return response.status, response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError:
+        raise
+
+def provider_response(provider, model, url, payload, headers=None, gemini=False):
+    try:
+        status, body = post_json(url, payload, headers)
+    except urllib.error.HTTPError as error:
+        error_body = error.read().decode("utf-8", errors="replace")
+        print(f"SKORING GAGAL: {provider} model={model}; HTTP status={error.code}; body={redact_secrets(error_body)}")
+        raise
+    except Exception as error:
+        print(f"SKORING GAGAL: {provider} model={model}; HTTP status=tidak tersedia; error={type(error).__name__}: {redact_secrets(error)}")
+        raise
+    try:
+        envelope = json.loads(body)
+        if gemini:
+            raw_text = envelope["candidates"][0]["content"]["parts"][0]["text"]
+        else:
+            raw_text = envelope["choices"][0]["message"]["content"]
+        parsed = json.loads(raw_text)
+        candidates = parsed.get("candidates") if isinstance(parsed, dict) else parsed
+        if not isinstance(candidates, list):
+            raise ValueError("JSON tidak berisi daftar candidates")
+    except Exception as error:
+        print(f"SKORING JSON GAGAL: {provider} model={model}; HTTP status={status}; respons mentah={redact_secrets(body)}")
+        raise ValueError(f"{provider} {model}: JSON response invalid ({type(error).__name__})")
+    valid = []
+    for candidate in candidates:
+        try:
+            start = float(candidate["start"])
+            end = float(candidate["end"])
+            score = int(candidate["skor"])
+            reason = str(candidate["alasan"]).strip()
+            hook_words = str(candidate["judul_hook"]).split()
+            hook = " ".join(hook_words[:8])
+            if (range_start <= start < end <= range_end and 30 <= end-start <= 60
+                    and 40 <= score <= 95 and reason and hook
+                    and len(hook_words) <= 8):
+                valid.append({"start":start,"end":end,"skor":score,
+                              "alasan":reason,"judul_hook":hook})
+        except (KeyError, TypeError, ValueError):
+            continue
+    valid.sort(key=lambda item: item["skor"], reverse=True)
+    selected_candidates = []
+    for candidate in valid:
+        if all(max(0.0, min(candidate["end"], old["end"]) -
+                   max(candidate["start"], old["start"])) <= 10
+               for old in selected_candidates):
+            selected_candidates.append(candidate)
+        if len(selected_candidates) >= wanted:
+            break
+    if len(selected_candidates) < wanted:
+        raise ValueError(f"kandidat valid hanya {len(selected_candidates)}/{wanted}")
+    print(f"SKORING BERHASIL: {provider} model={model}; HTTP status={status}")
+    return selected_candidates
+
+scoring_provider = None
+provider_specs = []
+gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+if gemini_key:
+    provider_specs.append(("Gemini", "gemini-3.5-flash-lite", "gemini"))
+zai_key = os.environ.get("ZAI_API_KEY", "").strip()
+if zai_key:
+    provider_specs.append(("Z.ai", "glm-4.7-flash", "zai"))
+openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+if openrouter_key:
+    provider_specs.append(("OpenRouter", "meta-llama/llama-3.3-70b-instruct:free", "openrouter"))
+openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+if openai_key:
+    provider_specs.append(("OpenAI", "gpt-4o-mini", "openai"))
+
+selected = []
+for provider, model, kind in provider_specs:
+    try:
+        if kind == "gemini":
+            gemini_models = [model, "gemini-3.5-flash"]
+            gemini_error = None
+            for gemini_model in gemini_models:
+                try:
+                    url = "https://generativelanguage.googleapis.com/v1beta/models/" + gemini_model + ":generateContent?key=" + urllib.parse.quote(gemini_key)
+                    payload = {"contents":[{"parts":[{"text":scoring_prompt}]}],
+                               "generationConfig":{"temperature":0.2,"responseMimeType":"application/json"}}
+                    selected = provider_response(provider, gemini_model, url, payload, gemini=True)
+                    model = gemini_model
+                    print(f"MODEL AI BERHASIL: {provider} {model}")
+                    break
+                except Exception as error:
+                    gemini_error = error
+            if not selected:
+                raise gemini_error or RuntimeError("semua model Gemini gagal")
+        elif kind == "zai":
+            payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
+                       "thinking":{"type":"disabled"},"temperature":0.2,
+                       "response_format":{"type":"json_object"}}
+            try:
+                selected = provider_response(provider, model, "https://api.z.ai/api/paas/v4/chat/completions",
+                    payload, {"Authorization":"Bearer "+zai_key})
+            except Exception:
+                model = "glm-4.5-flash"
+                payload["model"] = model
+                selected = provider_response(provider, model, "https://api.z.ai/api/paas/v4/chat/completions",
+                    payload, {"Authorization":"Bearer "+zai_key})
+        elif kind == "openrouter":
+            payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
+                       "temperature":0.2,"response_format":{"type":"json_object"}}
+            selected = provider_response(provider, model, "https://openrouter.ai/api/v1/chat/completions",
+                payload, {"Authorization":"Bearer "+openrouter_key,
+                          "HTTP-Referer":"https://github.com/zianrm36-netizen/autoclip-infinity"})
+        else:
+            payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
+                       "temperature":0.2,"response_format":{"type":"json_object"}}
+            selected = provider_response(provider, model, "https://api.openai.com/v1/chat/completions",
+                payload, {"Authorization":"Bearer "+openai_key})
+        scoring_source = f"{provider} {model}"
+        scoring_provider = {"provider": provider, "model": model, "kind": kind}
+        break
+    except Exception as error:
+        print(f"SKORING GAGAL: {provider} model={model}; {type(error).__name__}: {str(error)[:500]}")
+if selected:
+    print(f"SUMBER SKORING: {scoring_source}")
+    selected = [(x["start"], x["end"], x["skor"], x["alasan"], x["judul_hook"]) for x in selected]
+else:
+    print("SUMBER SKORING: fallback (semua AI gagal)")
+    selected = legacy_selection()
+selected = sorted(selected, key=lambda x: x[2], reverse=True)[:wanted]
+results = []
+for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
+    filename = f"klip-{index}-skor{score}.mp4"
+    target = output / filename
+    # Transcribe only this clip's audio; Whisper timestamps start at zero.
+    clip_audio = output / f"clip_{index:02d}_audio.wav"
+    subprocess.run([
+        "ffmpeg", "-y", "-ss", f"{start:.3f}", "-i", str(source),
+        "-t", f"{max(0.1, end - start):.3f}", "-vn", "-ac", "1",
+        "-ar", "16000", str(clip_audio)
+    ], check=True, capture_output=True)
+    try:
+        groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+        if not groq_key:
+            raise RuntimeError("GROQ_API_KEY missing")
+        # Pass the video title as transcription context so Whisper recognizes names/technical terms.
+        groq_prompt = (
+            "Judul video: " + video_title + ". "
+            "Gunakan ejaan yang tepat untuk nama diri dan istilah penting yang muncul pada judul. "
+            "Pertahankan bahasa Indonesia dan jangan menambahkan kata."
+        )[:900]
+        import uuid
+        boundary = "----Autoclip" + uuid.uuid4().hex
+        body = bytearray()
+        def add_groq_field(name, value):
+            body.extend(("--" + boundary + "\r\n").encode())
+            body.extend(('Content-Disposition: form-data; name="' + name + '"\r\n\r\n' + value + "\r\n").encode())
+        for field_name, field_value in [
+            ("model", "whisper-large-v3-turbo"),
+            ("response_format", "verbose_json"),
+            ("timestamp_granularities[]", "word"),
+            ("language", "id"),
+            ("prompt", groq_prompt)
+        ]:
+            add_groq_field(field_name, field_value)
+        body.extend(("--" + boundary + "\r\n").encode())
+        body.extend(('Content-Disposition: form-data; name="file"; filename="' + clip_audio.name + '"\r\nContent-Type: audio/wav\r\n\r\n').encode())
+        body.extend(clip_audio.read_bytes())
+        body.extend(("\r\n--" + boundary + "--\r\n").encode())
+        groq_request = urllib.request.Request(
+            "https://api.groq.com/openai/v1/audio/transcriptions",
+            data=bytes(body),
+            headers={"Authorization": "Bearer " + groq_key,
+                     "Content-Type": "multipart/form-data; boundary=" + boundary,
+                     "User-Agent": "autoclip-infinity/1.0",
+                     "Accept": "application/json"},
+            method="POST"
+        )
+        try:
+            with urllib.request.urlopen(groq_request, timeout=150) as groq_response:
+                groq_data = json.loads(groq_response.read().decode("utf-8"))
+        except urllib.error.HTTPError as groq_http_error:
+            groq_error_body = groq_http_error.read().decode("utf-8", errors="replace")
+            print(f"Groq HTTP {groq_http_error.code} body: {redact_secrets(groq_error_body)[:500]}")
+            raise
+        clip_words = [
+            {"start": float(word["start"]), "end": float(word["end"]), "text": str(word["word"]).strip()}
+            for word in groq_data.get("words", [])
+            if word.get("word") and word.get("start") is not None and word.get("end") is not None
+        ]
+        if not clip_words:
+            raise ValueError("Groq word timestamps empty")
+        print("KARAOKE: Groq whisper-large-v3-turbo")
+    except Exception as groq_error:
+        print(f"Groq gagal, fallback Whisper small: {type(groq_error).__name__}: {redact_secrets(groq_error)}")
+        try:
+            from faster_whisper import WhisperModel
+            model = WhisperModel("small", device="cpu", compute_type="int8")
+            clip_segments, _info = model.transcribe(
+                str(clip_audio), language="id", word_timestamps=True, vad_filter=True
+            )
+            clip_segments = list(clip_segments)
+            _clip_cues, clip_words = words_from_whisper(clip_segments)
+            print("KARAOKE: Whisper small fallback word_timestamps")
+        except Exception as whisper_error:
+            clip_words = []
+            print(f"Whisper small fallback gagal klip {index}: {type(whisper_error).__name__}; lanjut tanpa koreksi kata")
+    # Correct spelling only with the exact provider/model that scored this run.
+    correction_error = None
+    correction_ok = False
+    corrected_words = None
+    if scoring_provider and clip_words:
+        original_words = [str(word["text"]) for word in clip_words]
+        correction_context = " ".join(str(segment.get("text", "")) for segment in transcript_segments)
+        correction_prompt = (
+            "Tugas: koreksi transkrip Whisper Bahasa Indonesia berdasarkan konteks, bukan sekadar "
+            "pemeriksaan ejaan. Judul video: " + video_title + ". Topik/transkrip sumber: "
+            + correction_context[:5000] + ". Konteks klip: "
+            + " ".join(original_words) + ". "
+            'Kembalikan JSON murni: {"words":["kata1", ...]}. '
+            "Jumlah elemen array HARUS tepat " + str(len(original_words)) + "; satu elemen keluaran untuk "
+            "setiap token masukan dan urutannya tetap sama. Jangan mengubah timestamp. Satu elemen "
+            "boleh berisi frasa dua kata jika satu token Whisper memang salah menggabungkan ucapan. "
+            "Boleh mengganti kata yang jelas salah dengar menjadi kata yang benar berdasarkan kalimat, "
+            "judul, dan topik, bukan hanya membetulkan huruf. Contoh: dalam konteks pembahasan stroke, "
+            "'serang-serok' harus dikoreksi menjadi 'serangan stroke' walaupun berada dalam satu "
+            "elemen keluaran; untuk masukan dua token 'serang' 'serok', keluarkan dua elemen "
+            "'serangan' 'stroke' sesuai posisi token; "
+            "jangan pertahankan bentuk yang tidak masuk akal. Contoh lain: syaraf→saraf, "
+            "nirologi→neurologi, beda saraf→bedah saraf jika konteks menunjukkan istilah medis. "
+            "Jika ragu, pertahankan kata asli. Daftar token berurutan: "
+            + json.dumps(original_words, ensure_ascii=False)
+        )
+        try:
+            kind = scoring_provider["kind"]
+            model_name = scoring_provider["model"]
+            if kind == "gemini":
+                correction_url = "https://generativelanguage.googleapis.com/v1beta/models/" + model_name + ":generateContent?key=" + urllib.parse.quote(gemini_key)
+                correction_payload = {
+                    "contents": [{"parts": [{"text": correction_prompt}]}],
+                    "generationConfig": {"temperature": 0, "responseMimeType": "application/json"}
+                }
+                _, correction_body = post_json(correction_url, correction_payload)
+                correction_text = json.loads(correction_body)["candidates"][0]["content"]["parts"][0]["text"]
+            else:
+                if kind == "zai":
+                    correction_key = zai_key
+                    correction_url = "https://api.z.ai/api/paas/v4/chat/completions"
+                    correction_headers = {"Authorization": "Bearer " + correction_key}
+                elif kind == "openrouter":
+                    correction_key = openrouter_key
+                    correction_url = "https://openrouter.ai/api/v1/chat/completions"
+                    correction_headers = {"Authorization": "Bearer " + correction_key,
+                                          "HTTP-Referer": "https://github.com/zianrm36-netizen/autoclip-infinity"}
+                else:
+                    correction_key = openai_key
+                    correction_url = "https://api.openai.com/v1/chat/completions"
+                    correction_headers = {"Authorization": "Bearer " + correction_key}
+                correction_payload = {
+                    "model": model_name,
+                    "messages": [{"role": "user", "content": correction_prompt}],
+                    "temperature": 0,
+                    "response_format": {"type": "json_object"}
+                }
+                if kind == "zai":
+                    correction_payload["thinking"] = {"type": "disabled"}
+                _, correction_body = post_json(correction_url, correction_payload, correction_headers)
+                correction_text = json.loads(correction_body)["choices"][0]["message"]["content"]
+            corrected = json.loads(correction_text)
+            corrected_words = corrected.get("words") if isinstance(corrected, dict) else None
+            if isinstance(corrected_words, list) and len(corrected_words) == len(clip_words) and all(isinstance(w, str) and w.strip() for w in corrected_words):
+                for word, corrected_text in zip(clip_words, corrected_words):
+                    word["text"] = corrected_text.strip()
+                correction_ok = True
+        except Exception as error:
+            correction_error = error
+            correction_ok = False
+    else:
+        correction_error = RuntimeError("provider skoring tidak tersedia")
+    if correction_ok:
+        print("KOREKSI EJAAN: berhasil")
+    else:
+        if correction_error is not None:
+            reason = f"{type(correction_error).__name__}: {redact_secrets(correction_error)}"
+        else:
+            reason = "jumlah/format kata tidak sesuai; memakai kata asli"
+        print(f"KOREKSI EJAAN: gagal: {reason}; memakai kata asli")
+    render_source_for_clip = source
+    render_start_for_clip, render_end_for_clip = start, end
+    clip_duration = end - start
+    if os.environ.get("POTONG_DIAM","tidak") == "ya":
+        try:
+            trimmed_path, remapped_words, trimmed_duration = trim_silence_video(
+                source,start,end,clip_words,index
+            )
+            if trimmed_path:
+                render_source_for_clip = trimmed_path
+                render_start_for_clip, render_end_for_clip = 0.0, trimmed_duration
+                clip_words = remapped_words
+                clip_duration = trimmed_duration
+        except Exception as silence_error:
+            print(f"POTONG DIAM fallback klip {index}: {type(silence_error).__name__}; timeline asli dipakai")
+    for word in clip_words[:10]:
+        print(f"WHISPER_WORD: {word['text']!r} {float(word['start']):.3f}-{float(word['end']):.3f}s")
+    clip_ass = output / f"subtitle-karaoke-{index:02d}.ass"
+    # write_ass renders fixed groups of at most 3 words. Enforce a
+    # strict gap at every group boundary to prevent simultaneous groups.
+    clip_words = sorted(clip_words,key=lambda w:(float(w.get("start",0)),float(w.get("end",0))))
+    subtitle_words = []
+    previous_end = 0.0
+    group_size = 3
+    for wi,word in enumerate(clip_words):
+        original_start = max(0.0,float(word.get("start",0)))
+        original_end = max(original_start+0.06,float(word.get("end",original_start+0.06)))
+        next_start = (max(0.0,float(clip_words[wi+1].get("start",original_end)))
+                      if wi+1 < len(clip_words) else original_end)
+        word_start = max(original_start,previous_end+0.01)
+        if next_start <= word_start+0.05:
+            print(f"SUBTITLE overlap dibuang klip {index}: {word.get('text','')!r}")
+            continue
+        word_end = min(original_end,next_start-0.01)
+        # Reserve at least 0.06s between group N and N+1, including ASS centisecond rounding.
+        if (len(subtitle_words) % group_size == group_size-1 and wi+1 < len(clip_words)):
+            next_group_start = max(0.0,float(clip_words[wi+1].get("start",word_end)))
+            word_end = min(word_end,next_group_start-0.06)
+        if word_end <= word_start+0.05:
+            print(f"SUBTITLE durasi terlalu pendek klip {index}: {word.get('text','')!r}")
+            continue
+        subtitle_words.append({**word,"start":word_start,"end":word_end})
+        previous_end = word_end
+    clip_words = subtitle_words
+    write_ass(clip_words, clip_ass)
+    print(f"KARAOKE_WORD_EVENTS clip_{index:02d}: {len(clip_words)}")
+    # Select a layout from face evidence; every detection failure falls back to center crop.
+    face_data, face_reason = [], "deteksi belum dijalankan"
+    requested_layout = os.environ.get("LAYOUT", "auto")
+    chosen_layout = requested_layout
+    try:
+        face_data, face_reason = detect_faces(source, start, end-start)
+        if requested_layout == "auto":
+            chosen_layout = "fokus_wajah" if face_data else "fit_penuh"
+            layout_reason = "wajah terdeteksi; fokus crop" if face_data else "tanpa wajah; tampilkan frame utuh"
+        elif requested_layout == "fokus_wajah" and not face_data:
+            chosen_layout = "auto"
+            layout_reason = "wajah tidak ditemukan; fallback crop tengah"
+        elif requested_layout == "split":
+            # Split requires two distinct faces; otherwise use a stable single-subject crop.
+            if len(face_data) < 2:
+                chosen_layout = "fokus_wajah" if face_data else "auto"
+                layout_reason = "dua wajah tidak terdeteksi; fallback satu panel"
+            else:
+                chosen_layout = "split"
+                layout_reason = "dua wajah terdeteksi; dua panel atas-bawah mengikuti wajah terbesar"
+        else:
+            layout_reason = face_reason
+    except Exception as layout_error:
+        chosen_layout = "auto"
+        print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
+        print("FACE DETECTION TRACEBACK:\n" + traceback.format_exc())
+        layout_reason = f"deteksi wajah gagal ({type(layout_error).__name__}); crop tengah"
+    print(f"LAYOUT klip {index}: {chosen_layout} — {layout_reason}")
+    # AI-generated B-roll plan: concrete, searchable moments only; zero is valid.
+    broll_plan, broll_assets, graphics = [], [], []
+    broll_reason = "AI tidak memilih momen"
+    broll_keywords_tried = []
+    if os.environ.get("BROLL", "ya") == "ya":
+        try:
+            bprompt = (
+                "Pilih maksimal 3 momen konkret yang bisa divisualkan dengan stock footage. "
+                "Jangan pilih 3 detik pertama, momen abstrak, metafora, atau keyword samar. "
+                "Target 2-3 sisipan pada klip 30 detik, maksimal 3. Jarak antar momen minimal 8 detik. "
+                "Durasi sisipan tepat 3 detik. Jangan mengarang timestamp; sebutkan kata pemicu persis dari transkrip. "
+                "Balas JSON {\"moments\":[{\"kata_pemicu\":\"kata persis dari transkrip\","
+                "\"kata_kunci\":\"2-3 English words\",\"alasan\":\"Bahasa Indonesia\"}]}. "
+                "Kata pemicu wajib muncul persis di transkrip dan kode akan menentukan timestamp-nya. "
+                "Hook: " + hook + ". Bukti transkrip: " +
+                json.dumps([w["text"] for w in clip_words],ensure_ascii=False)
+            )
+            raw_plan = ai_json(bprompt)
+            proposed = raw_plan.get("moments",[]) if isinstance(raw_plan,dict) else []
+            aligned = []
+            for moment in proposed:
+                try:
+                    trigger = str(moment["kata_pemicu"]).strip()
+                    q = str(moment["kata_kunci"]).strip()
+                    trigger_norm = re.sub(r"[^\w]+","",trigger.casefold())
+                    matches = [w for w in clip_words
+                               if re.sub(r"[^\w]+","",str(w.get("text","")).casefold()) == trigger_norm]
+                    if not trigger_norm or not matches:
+                        print(f"B-ROLL fallback klip {index} {q}: kata pemicu '{trigger}' tidak ditemukan di transkrip")
+                        continue
+                    if not (2 <= len(q.split()) <= 3):
+                        continue
+                    aligned.append((float(matches[0]["start"]),moment,trigger,q))
+                except Exception:
+                    continue
+            last_broll = -100.0
+            used_footage = set()
+            for t,moment,trigger,q in sorted(aligned,key=lambda item:item[0]):
+                if len(broll_plan) >= 3:
+                    break
+                try:
+                    if not (3.0 <= t <= clip_duration-3.0) or t-last_broll < 8.0:
+                        continue
+                    if any(x["kata_kunci"].lower()==q.lower() for x in broll_plan):
+                        continue
+                    broll_keywords_tried.append(q)
+                    print(f"B-ROLL PIXABAY SEARCH klip {index}: keyword='{q}'")
+                    url, page, footage_duration = pixabay_search(q)
+                    if not url:
+                        broll_reason = f"Pixabay tidak menemukan footage untuk: {q}"
+                        print(f"B-ROLL fallback klip {index}: {broll_reason}")
+                        continue
+                    if url in used_footage:
+                        print(f"B-ROLL fallback klip {index} {q}: footage duplikat dilewati")
+                        continue
+                    used_footage.add(url)
+                    entry = {"detik_mulai":round(t,2),"kata_kunci":q,
+                             "kata_pemicu":trigger,"alasan":str(moment.get("alasan","")),
+                             "url":url,"pageURL":page,"footage_duration":footage_duration}
+                    broll_plan.append(entry); last_broll=t
+                    broll_reason = "berhasil"
+                except Exception as berror:
+                    broll_reason = f"gagal mencari footage untuk '{q}': {type(berror).__name__}: {redact_secrets(berror)}"
+                    print(f"B-ROLL fallback klip {index}: {broll_reason}")
+            if not broll_plan and not broll_keywords_tried:
+                broll_reason = "AI tidak memilih momen yang lolos validasi transkrip/timestamp"
+        except Exception as berror:
+            broll_reason = f"perencanaan AI gagal: {type(berror).__name__}: {redact_secrets(berror)}"
+            print(f"B-ROLL fallback klip {index}: {broll_reason}")
+            broll_plan = []
+    else:
+        broll_reason = "fitur B-roll dinonaktifkan oleh input workflow"
+    # AI identifies up to two important numeric/key-term moments.
+    try:
+        gprompt = (
+            "Tandai maksimal 2 momen angka penting atau istilah kunci dari transkrip klip. "
+            "Jangan mengarang. Balas JSON {\"items\":[{\"detik_mulai\":angka_detik_relatif,"
+            "\"teks\":\"singkat\",\"alasan\":\"\"}]}. Rentang 3 sampai "
+            + str(round(clip_duration,2)) + " detik. Hindari 3 detik pertama."
+        )
+        graw = ai_json(gprompt)
+        spoken_text = " ".join(str(w.get("text","")) for w in clip_words).casefold()
+        generic_graphics = {"momen kunci","kata kunci","poin penting","hal penting",
+                            "informasi penting","highlight","key moment","key point",
+                            "momen penting","inti pembahasan"}
+        graphics = []
+        for item in graw.get("items",[]):
+            if not isinstance(item,dict):
+                continue
+            graphic_text = re.sub(r"\s+"," ",str(item.get("teks",""))).strip()
+            normalized_graphic = graphic_text.casefold()
+            if (not graphic_text or normalized_graphic in generic_graphics
+                    or not re.search(r"\d",graphic_text)
+                       and normalized_graphic not in spoken_text):
+                print(f"GRAFIK INFO dilewati klip {index}: teks tidak spesifik/ tidak muncul dalam ucapan")
+                continue
+            if 3 <= float(item.get("detik_mulai",-1)) <= clip_duration-2:
+                graphics.append(item)
+            if len(graphics) >= 2:
+                break
+    except Exception as gerror:
+        print(f"GRAFIK INFO fallback klip {index}: {type(gerror).__name__}")
+        graphics = []
+    # Caption generation is optional; keep a deterministic fallback if the AI is unavailable.
+    try:
+        cprompt = (
+            "Buat caption media sosial 2-3 kalimat Bahasa Indonesia dan tepat 5 hashtag. "
+            "Balas JSON {\"caption\":\"...\",\"hashtags\":[\"#...\",...]}. "
+            "Judul: " + hook + ". Isi klip: " +
+            json.dumps([w["text"] for w in clip_words],ensure_ascii=False)
+        )
+        cap = ai_json(cprompt)
+        caption = str(cap.get("caption","")).strip()
+        hashtags = cap.get("hashtags",[])
+        if not caption or not isinstance(hashtags,list) or len(hashtags)!=5:
+            raise ValueError("format caption tidak valid")
+    except Exception as cap_error:
+        caption = "Simak pembahasan lengkap dalam klip ini."
+        hashtags = ["#edukasi","#informasi","#fakta","#shortvideo","#indonesia"]
+        print(f"CAPTION fallback klip {index}: {type(cap_error).__name__}")
+    try:
+        caption_text = (
+            "Judul hook: " + hook + "\n\nCaption:\n" + caption +
+            "\n\nHashtag:\n" + " ".join(str(x) for x in hashtags) +
+            "\n\nSumber: " + video_title + " " + os.environ.get("VIDEO_URL","")
+        )
+        (output / f"caption-klip-{index}.txt").write_text(caption_text,encoding="utf-8")
+    except Exception as caption_file_error:
+        print(f"CAPTION file fallback klip {index}: {type(caption_file_error).__name__}; proses klip tetap dilanjutkan")
+    try:
+        ok, error, installed_broll = render_with_extras(
+            render_source_for_clip,render_start_for_clip,render_end_for_clip,target,clip_ass,hook,chosen_layout,face_data,broll_plan,graphics,index
+        )
+    except Exception as extras_error:
+        print(f"FITUR TAMBAHAN fallback klip {index}: {type(extras_error).__name__}; render dasar tanpa B-roll/grafik/layout tambahan")
+        try:
+            ok, error = render_clip(
+                render_source_for_clip,render_start_for_clip,render_end_for_clip,target,
+                video_filter="scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280",
+                subtitle_path=clip_ass
+            )
+        except Exception as render_error:
+            ok, error = False, f"{type(render_error).__name__}: {redact_secrets(render_error)}"
+        installed_broll = []
+    broll_report = [
+        {"detik":x["detik_mulai"],"kata_kunci":x["kata_kunci"],"pageURL":x["pageURL"]}
+        for x,_,_ in installed_broll
+    ]
+    print(f"B-ROLL klip {index}: {len(installed_broll)} sisipan")
+    results.append({
+        "file": filename, "start_seconds": round(start, 2),
+        "end_seconds": round(end, 2), "score": score, "evidence": evidence,
+        "hook": hook, "rendered": bool(ok), "render_error": error,
+        "layout": chosen_layout, "layout_reason": layout_reason,
+        "broll": broll_report, "broll_reason": broll_reason,
+        "caption_file": f"caption-klip-{index}.txt"
+    })
+
+# QC is informational only: inspect each rendered file and record findings.
+qc = []
+for item in results:
+    path = output / item["file"]
+    if not path.is_file():
+        qc.append({"file": item["file"], "finding": "File was not rendered", "severity": "error"})
+        continue
+    probe = subprocess.run([
+        "ffprobe", "-v", "error", "-show_entries",
+        "format=duration,size:stream=codec_type,width,height",
+        "-of", "json", str(path)
+    ], capture_output=True, text=True)
+    if probe.returncode:
+        qc.append({"file": item["file"], "finding": "ffprobe could not inspect output", "severity": "warning"})
+        continue
+    metadata = json.loads(probe.stdout)
+    streams = metadata.get("streams", [])
+    video = next((s for s in streams if s.get("codec_type") == "video"), {})
+    findings = []
+    if video.get("width") != 720 or video.get("height") != 1280:
+        findings.append("Output resolution is not 720x1280")
+    if float(metadata.get("format", {}).get("duration", 0)) < 8:
+        findings.append("Clip is shorter than 8 seconds")
+    qc.append({
+        "file": item["file"], "duration_seconds": metadata.get("format", {}).get("duration"),
+        "width": video.get("width"), "height": video.get("height"),
+        "findings": findings, "status": "REPORT_ONLY"
+    })
+
+score_lines = ["SUMBER SKORING: " + scoring_source, "LAPORAN SKOR MOMEN", "==================", ""]
+for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), reverse=True), 1):
+    score_lines.extend([
+        f"Peringkat: {rank}", f"File: {item['file']}", f"Skor: {item.get('score', 0)}",
+        f"Alasan: {item.get('evidence', '')}", f"Judul hook: {item.get('hook', '')}",
+        f"Waktu: {item['start_seconds']:.2f}s - {item['end_seconds']:.2f}s",
+        f"Layout: {item.get('layout','tidak diketahui')} — {item.get('layout_reason','')}",
+        "B-roll: " + ("; ".join(f"{b['detik']}s | {b['kata_kunci']} | {b['pageURL']}" for b in item.get('broll',[])) if item.get('broll') else "tidak ada (" + str(item.get("broll_reason","alasan tidak tersedia")) + ")"), ""
+    ])
+(output / "laporan-skor.txt").write_text("\n".join(score_lines), encoding="utf-8")
+
+report = {
+    "source": str(source), "requested_clips": wanted,
+    "rendered_files": sum(1 for x in results if x["rendered"]),
+    "source_duration_seconds": round(duration, 2),
+    "transcript_segments": len(parsed),
+    "harp_candidate_count": len(harp_candidates),
+    "elapsed_seconds": round(time.monotonic() - started, 2),
+    "clips": results, "qc_report_only": qc
+}
+(output / "LAPORAN-QC.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+print(json.dumps(report, indent=2, ensure_ascii=False))
+if not any(x["rendered"] for x in results):
+    raise SystemExit("Tidak ada klip yang berhasil dirender.")
