@@ -2,4 +2,4 @@
 # Heavy deps are cloud-only; versions are pinned here for runtime compatibility.
 requests>=2.31.0
 faster-whisper==1.2.1
-av>=12.0,<15
+av==13.1.0
