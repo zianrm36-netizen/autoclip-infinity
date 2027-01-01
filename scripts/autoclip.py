@@ -195,11 +195,13 @@ def broll_ai_json(prompt):
                     answer=json.loads(body)["choices"][0]["message"]["content"]
                 result=json.loads(answer)
                 if not isinstance(result,dict) or not isinstance(result.get("moments",[]),list): raise ValueError("format JSON B-roll tidak valid")
-                print(f"B-ROLL PLAN BERHASIL: {provider} {attempt_model}")
+                status_line=f"B-roll planning berhasil: {provider} {attempt_model}"
+                broll_provider_reports.append(status_line)
+                print("B-ROLL PLAN BERHASIL: "+status_line)
                 return result
             except Exception as e:
                 detail=f"{provider} {attempt_model}: {type(e).__name__}: {redact_secrets(e)}"
-                failures.append(detail); print("B-ROLL PROVIDER GAGAL: "+detail)
+                failures.append(detail); broll_provider_reports.append(detail); print("B-ROLL PROVIDER GAGAL: "+detail)
     raise RuntimeError("Semua provider B-roll gagal: "+"; ".join(failures))
 
 
@@ -897,6 +899,7 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
 scoring_provider = None
 provider_specs = []
 provider_failures = []
+broll_provider_reports = []
 correction_reports = []
 gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
 if gemini_key:
@@ -1282,7 +1285,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                     if not (2 <= len(q.split()) <= 3):
                         continue
                     q_terms={x.casefold() for x in re.findall(r"[A-Za-z0-9]+",q)}
-                    banned_terms={"balloon","model","building","abstract","concept","moving","running","speeding","walking"}
+                    banned_terms={"balloon","model","building","abstract","concept"}
                     if q_terms & banned_terms:
                         print(f"B-ROLL keyword ditolak klip {index}: {sorted(q_terms & banned_terms)}")
                         continue
@@ -1448,6 +1451,8 @@ if provider_failures:
     score_lines.extend([failure_heading, *["- " + item for item in provider_failures], ""])
 if correction_reports:
     score_lines.extend(["LAPORAN KOREKSI EJAAN:", *["- " + item for item in correction_reports], ""])
+if broll_provider_reports:
+    score_lines.extend(["RIWAYAT PROVIDER PERENCANAAN B-ROLL:", *["- " + item for item in broll_provider_reports], ""])
 for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), reverse=True), 1):
     score_lines.extend([
         f"Peringkat: {rank}", f"File: {item['file']}", f"Skor: {item.get('score', 0)}",
