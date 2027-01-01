@@ -413,7 +413,7 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
             except Exception:
                 print(f"SUBTITLE TIMING fallback: event tidak terbaca {ass_line[:100]}")
         normalized_lines.append(ass_line)
-    ass_text = "\\n".join(normalized_lines) + "\\n"
+    ass_text = "\n".join(normalized_lines) + "\n"
     if layout_name == "split":
         ass_text = ass_text.replace(r"\pos(360,820)",r"\pos(360,640)")
     ass_final.write_text(ass_text, encoding="utf-8")
@@ -723,8 +723,8 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
             reason = str(candidate["alasan"]).strip()
             hook_words = str(candidate["judul_hook"]).split()
             hook = " ".join(hook_words[:8])
-            has_hook = ("?" in hook or bool(re.search(r"\\d", hook)) or
-                        bool(re.search(r"(?i)\\b(kenapa|mengapa|apa|bagaimana|benarkah|ternyata|rahasia|kok|sih)\\b", hook)))
+            has_hook = ("?" in hook or bool(re.search(r"\d", hook)) or
+                        bool(re.search(r"(?i)\b(kenapa|mengapa|apa|bagaimana|benarkah|ternyata|rahasia|kok|sih)\b", hook)))
             if (range_start <= start < end <= range_end and 30 <= end-start <= 60
                     and 40 <= score <= 95 and reason and hook and len(hook_words) <= 8 and has_hook):
                 valid.append({"start":start,"end":end,"skor":score,
