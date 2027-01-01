@@ -155,12 +155,12 @@ def detect_faces(video, clip_start, clip_duration):
     cap = None
     try:
         print(f"FACE DIAGNOSTIC: OpenCV cv2.__version__={getattr(cv2, '__version__', 'unknown')}")
+        working_cascade = Path.cwd() / "haarcascade_frontalface_default.xml"
         haar_root = getattr(getattr(cv2, "data", None), "haarcascades", None)
-        if not haar_root:
-            raise RuntimeError("cv2.data.haarcascades tidak tersedia pada build OpenCV ini")
-        cascade_path = str(Path(haar_root) / "haarcascade_frontalface_default.xml")
-        cascade_exists = Path(cascade_path).is_file()
-        print(f"FACE DIAGNOSTIC: haarcascade_path={cascade_path}; exists={cascade_exists}")
+        cascade_path = str(working_cascade if working_cascade.is_file() else Path(haar_root or Path.cwd()) / "haarcascade_frontalface_default.xml")
+        cascade_path = str(Path(cascade_path).resolve())
+        cascade_exists = os.path.exists(cascade_path)
+        print(f"FACE DIAGNOSTIC: cascade_path_abs={cascade_path}; os.path.exists={cascade_exists}")
         if not cascade_exists:
             raise FileNotFoundError(f"Haar cascade XML tidak ditemukan: {cascade_path}")
         detector = cv2.CascadeClassifier(cascade_path)
@@ -262,18 +262,27 @@ def pixabay_search(query):
                                  headers={"User-Agent":"AUTOCLIP-INFINITY/1.0"})
     with urllib.request.urlopen(req, timeout=25) as response:
         payload = json.loads(response.read().decode("utf-8"))
+    banned = {"moving", "running", "speeding", "walking"}
+    nouns = [w.casefold() for w in re.findall(r"[A-Za-z0-9]+", query) if w.casefold() not in banned and len(w)>2]
+    if not nouns:
+        print(f"PIXABAY keyword ditolak: tidak konkret: {query!r}")
+        return None, None, 0.0, []
     for hit in payload.get("hits", []):
         videos = hit.get("videos", {})
-        # Prefer the higher-resolution large rendition; use medium only if large is absent.
         chosen = videos.get("large") or videos.get("medium")
-        if not chosen:
-            continue
-        if float(chosen.get("duration", hit.get("duration", 0)) or 0) < 3:
+        if not chosen or float(chosen.get("duration", hit.get("duration", 0)) or 0) < 3:
             continue
         if int(chosen.get("width", 0) or 0) < 720:
             continue
-        return chosen.get("url"), hit.get("pageURL", ""), float(hit.get("duration", chosen.get("duration", 3)) or 3)
-    return None, None, 0.0
+        tags = [x.strip().casefold() for x in re.split(r"[,;]", str(hit.get("tags", ""))) if x.strip()]
+        print(f"PIXABAY TAGS CHECK: {tags}")
+        matched = [noun for noun in nouns if any(noun in tag.split() for tag in tags)]
+        if not matched:
+            print(f"PIXABAY SKIP: tidak ada kata benda cocok {nouns}")
+            continue
+        print(f"PIXABAY ACCEPT: noun_match={matched}")
+        return chosen.get("url"), hit.get("pageURL", ""), float(hit.get("duration", chosen.get("duration", 3)) or 3), tags
+    return None, None, 0.0, []
 
 def ff_time(seconds):
     seconds = max(0.0, float(seconds))
@@ -379,6 +388,8 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
                     pass
         kept.append(line)
     ass_text = "\n".join(kept) + "\n"
+    ass_text = re.sub(r"\\fad\(\d+\s*,\s*\d+\)", "", ass_text)
+    ass_text = re.sub(r"\\fade\([^)]*\)", "", ass_text)
     if layout_name == "split":
         ass_text = ass_text.replace(r"\pos(360,820)",r"\pos(360,640)")
     ass_final.write_text(ass_text, encoding="utf-8")
@@ -504,12 +515,23 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
     if watermark:
         safe_text_file(output / f"watermark-{clip_index}.txt", watermark)
         wf = str((output / f"watermark-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
-        draw.append(f"drawtext=fontfile={font}:textfile='{wf}':fontcolor=white@0.8:fontsize=20:box=1:boxcolor=black@0.35:boxborderw=5:x=w-text_w-24:y=h*0.16")
+        draw.append(f"drawtext=fontfile={font}:textfile='{wf}':fontcolor=white@0.8:fontsize=20:box=1:boxcolor=black@0.35:boxborderw=5:x=w-text_w-24:y=h-text_h-70:enable='between(t,0,3)'")
+        draw.append(f"drawtext=fontfile={font}:textfile='{wf}':fontcolor=white@0.8:fontsize=20:box=1:boxcolor=black@0.35:boxborderw=5:x=w-text_w-24:y=h*0.08:enable='gte(t,3)'")
     cta = os.environ.get("CTA","").strip()
     if cta:
         safe_text_file(output / f"cta-{clip_index}.txt", cta)
         cf = str((output / f"cta-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
-        draw.append(f"drawtext=fontfile={font}:textfile='{cf}':fontcolor=white:fontsize=32:box=1:boxcolor=black@0.72:boxborderw=18:x=(w-text_w)/2:y=h*0.68:enable='gte(t,{max(0,duration_local-2):.3f})'")
+        subtitle_end = 0.0
+        for subtitle_line in ass_text.splitlines():
+            if subtitle_line.startswith("Dialogue:"):
+                try:
+                    fields = subtitle_line.split(",", 3)
+                    hh, mm, ss = fields[2].split(":")
+                    subtitle_end = max(subtitle_end, int(hh)*3600 + int(mm)*60 + float(ss))
+                except Exception:
+                    pass
+        cta_start = min(duration_local, max(duration_local-2.0, subtitle_end))
+        draw.append(f"drawtext=fontfile={font}:textfile='{cf}':fontcolor=white:fontsize=30:box=1:boxcolor=black@0.72:boxborderw=16:x=(w-text_w)/2:y=h*0.84:enable='gte(t,{cta_start:.3f})'")
     for gi,g in enumerate(graphic_items[:2],1):
         if any(abs(float(g["detik_mulai"])-float(b["detik_mulai"])) < 3 for b,_ in downloaded):
             continue
@@ -600,17 +622,15 @@ scoring_prompt = (
     "\"judul_hook\":\"maksimal 8 kata\"}]}. Berikan hingga " + str(wanted * 3) +
     " kandidat. Setiap kandidat wajib berdurasi 30-60 detik, berada hanya dalam rentang detik "
     + str(round(range_start, 2)) + "-" + str(round(range_end, 2))
-    + " dari video. Kalibrasi skor wajib tersebar di rentang 40-95; "
-    "maksimal satu kandidat boleh mendapat skor di atas 90. Skor di atas 85 hanya untuk momen "
-    "yang memiliki hook sangat kuat dalam 3 detik pertama DAN cerita utuh dengan payoff jelas. "
-    "Momen penjelasan biasa maksimal 80, termasuk penjelasan informatif tanpa hook/payoff kuat. "
+    + " dari video. Rentang skor 40-95. Setelah kandidat diurutkan: peringkat 1 boleh 90-95, "
+    "peringkat 2 maksimal 85, peringkat 3 ke bawah maksimal 80. Jangan beri skor di bawah 40. "
     "Perkenalan narasumber, sapaan/pembukaan, basa-basi, dan kartu nama/jabatan pada awal video "
     "wajib mendapat skor maksimal 30; jangan pilih bagian tersebut sebagai kandidat unggulan. "
     "Hanya satu kandidat dari seluruh daftar yang boleh di atas 90; kandidat lain wajib 90 atau kurang. "
     "Skor harus benar-benar menggunakan rentang 40-95 secara proporsional, bukan semua skor tinggi. "
-    "Judul_hook maksimal 8 kata, harus berupa pernyataan atau pertanyaan yang membangkitkan rasa ingin "
-    "tahu, bukan judul bab, label topik, atau judul tutorial generik. Contoh buruk: "
-    "'Cara Gampang Kenali Gejala Awal Stroke'; contoh bagus: 'Senyum Miring Bisa Jadi Tanda Stroke'. "
+    "Judul_hook maksimal 8 kata wajib mengandung pertanyaan, angka, atau pemantik penasaran seperti "
+    "kenapa, ternyata, rahasia, benarkah, apa sih. Contoh buruk: "
+    "'Inilah definisi medis sesungguhnya dari penyakit stroke'; contoh bagus: 'Stroke Itu Sebenarnya Apa Sih?'. "
     "Dilarang clickbait bohong; judul harus "
     "akurat sesuai isi klip. Hindari intro, outro, sponsor, dan sapaan. Alasan satu kalimat Bahasa Indonesia. "
     + (" INSTRUKSI UTAMA PEMILIHAN MOMEN DARI PENGGUNA: " + user_instruction + ". Instruksi ini menjadi prioritas utama selama tetap berada dalam rentang waktu dan format wajib. " if user_instruction else "")
@@ -641,7 +661,15 @@ def record_provider_failure(provider, model, status, body="", reason=""):
 
 def provider_response(provider, model, url, payload, headers=None, gemini=False):
     try:
-        status, body = post_json(url, payload, headers)
+        try:
+            status, body = post_json(url, payload, headers)
+        except urllib.error.HTTPError as first_error:
+            if gemini and first_error.code == 503:
+                print(f"GEMINI HTTP 503: tunggu 5 detik; retry model sama {model}")
+                time.sleep(5)
+                status, body = post_json(url, payload, headers)
+            else:
+                raise
     except urllib.error.HTTPError as error:
         error_body = error.read().decode("utf-8", errors="replace")
         record_provider_failure(provider, model, error.code, error_body)
@@ -671,14 +699,18 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
             reason = str(candidate["alasan"]).strip()
             hook_words = str(candidate["judul_hook"]).split()
             hook = " ".join(hook_words[:8])
+            has_hook = ("?" in hook or bool(re.search(r"\\d", hook)) or
+                        bool(re.search(r"(?i)\\b(kenapa|mengapa|apa|bagaimana|benarkah|ternyata|rahasia|kok|sih)\\b", hook)))
             if (range_start <= start < end <= range_end and 30 <= end-start <= 60
-                    and 0 <= score <= 95 and reason and hook
-                    and len(hook_words) <= 8):
+                    and 40 <= score <= 95 and reason and hook and len(hook_words) <= 8 and has_hook):
                 valid.append({"start":start,"end":end,"skor":score,
                               "alasan":reason,"judul_hook":hook})
         except (KeyError, TypeError, ValueError):
             continue
     valid.sort(key=lambda item: item["skor"], reverse=True)
+    for rank, candidate in enumerate(valid, 1):
+        cap = 95 if rank == 1 else (85 if rank == 2 else 80)
+        candidate["skor"] = max(40, min(candidate["skor"], cap))
     selected_candidates = []
     for candidate in valid:
         if all(max(0.0, min(candidate["end"], old["end"]) -
@@ -703,8 +735,11 @@ zai_key = os.environ.get("ZAI_API_KEY", "").strip()
 if zai_key:
     provider_specs.append(("Z.ai", "glm-4.7-flash", "zai"))
 openrouter_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+openrouter_free_models = ["deepseek/deepseek-chat-v3-0324:free",
+                          "meta-llama/llama-3.1-8b-instruct:free",
+                          "google/gemma-3-27b-it:free"]
 if openrouter_key:
-    provider_specs.append(("OpenRouter", "meta-llama/llama-3.3-70b-instruct:free", "openrouter"))
+    provider_specs.append(("OpenRouter", openrouter_free_models[0], "openrouter"))
 openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
 if openai_key:
     provider_specs.append(("OpenAI", "gpt-4o-mini", "openai"))
@@ -713,7 +748,7 @@ selected = []
 for provider, model, kind in provider_specs:
     try:
         if kind == "gemini":
-            gemini_models = ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash-lite"]
+            gemini_models = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
             gemini_error = None
             for gemini_model in gemini_models:
                 print(f"MODEL AI COBA: Gemini {gemini_model}")
@@ -743,11 +778,25 @@ for provider, model, kind in provider_specs:
                 selected = provider_response(provider, model, "https://api.z.ai/api/paas/v4/chat/completions",
                     payload, {"Authorization":"Bearer "+zai_key})
         elif kind == "openrouter":
-            payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
-                       "temperature":0.2,"response_format":{"type":"json_object"}}
-            selected = provider_response(provider, model, "https://openrouter.ai/api/v1/chat/completions",
-                payload, {"Authorization":"Bearer "+openrouter_key,
-                          "HTTP-Referer":"https://github.com/zianrm36-netizen/autoclip-infinity"})
+            last_error = None
+            for candidate_model in openrouter_free_models:
+                print(f"OPENROUTER MODEL COBA: {candidate_model}")
+                payload = {"model":candidate_model,"messages":[{"role":"user","content":scoring_prompt}],
+                           "temperature":0.2,"response_format":{"type":"json_object"}}
+                try:
+                    selected = provider_response(provider, candidate_model, "https://openrouter.ai/api/v1/chat/completions",
+                        payload, {"Authorization":"Bearer "+openrouter_key,
+                                  "HTTP-Referer":"https://github.com/zianrm36-netizen/autoclip-infinity"})
+                    model = candidate_model
+                    print(f"OPENROUTER MODEL BERHASIL: {candidate_model}")
+                    break
+                except urllib.error.HTTPError as error:
+                    last_error = error
+                    print(f"OPENROUTER MODEL GAGAL: {candidate_model}; HTTP {error.code}")
+                    if error.code != 404:
+                        raise
+            if not selected:
+                raise last_error or RuntimeError("semua model OpenRouter gagal")
         else:
             payload = {"model":model,"messages":[{"role":"user","content":scoring_prompt}],
                        "temperature":0.2,"response_format":{"type":"json_object"}}
@@ -875,8 +924,8 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
             ". Token: " + json.dumps(original_words, ensure_ascii=False)
         )
         for correction_provider, correction_model, correction_kind in provider_specs:
-            models = ([correction_model, "gemini-3.5-flash", "gemini-2.5-flash-lite"]
-                      if correction_kind == "gemini" else [correction_model])
+            models = (["gemini-3.5-flash-lite", "gemini-3.5-flash"] if correction_kind == "gemini"
+                      else (openrouter_free_models if correction_kind == "openrouter" else [correction_model]))
             for attempt_model in models:
                 try:
                     print(f"KOREKSI EJAAN COBA: {correction_provider} {attempt_model}")
@@ -884,7 +933,15 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                         url = "https://generativelanguage.googleapis.com/v1beta/models/" + attempt_model + ":generateContent?key=" + urllib.parse.quote(gemini_key)
                         payload = {"contents":[{"parts":[{"text":correction_prompt}]}],
                                    "generationConfig":{"temperature":0,"responseMimeType":"application/json"}}
-                        _, body = post_json(url, payload)
+                        try:
+                            _, body = post_json(url, payload)
+                        except urllib.error.HTTPError as gemini_error:
+                            if gemini_error.code == 503:
+                                print(f"KOREKSI GEMINI HTTP 503: tunggu 5 detik; retry {attempt_model}")
+                                time.sleep(5)
+                                _, body = post_json(url, payload)
+                            else:
+                                raise
                         correction_text = json.loads(body)["candidates"][0]["content"]["parts"][0]["text"]
                     else:
                         if correction_kind == "zai":
@@ -904,11 +961,14 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                         correction_text = json.loads(body)["choices"][0]["message"]["content"]
                     corrected = json.loads(correction_text)
                     corrected_words = corrected.get("words") if isinstance(corrected, dict) else None
-                    if not (isinstance(corrected_words,list) and len(corrected_words)==len(clip_words)
-                            and all(isinstance(w,str) and w.strip() for w in corrected_words)):
-                        raise ValueError("jumlah/format kata hasil koreksi tidak sesuai")
-                    for word, value in zip(clip_words,corrected_words):
-                        word["text"] = value.strip()
+                    if not isinstance(corrected_words, list) or not all(isinstance(w, str) for w in corrected_words):
+                        raise ValueError("format kata hasil koreksi tidak valid")
+                    original_count, corrected_count = len(clip_words), len(corrected_words)
+                    print(f"KOREKSI JUMLAH KATA: asli={original_count}; hasil={corrected_count}; selisih={corrected_count-original_count:+d}")
+                    aligned_words = [corrected_words[i].strip() if i < corrected_count and corrected_words[i].strip()
+                                     else original_words[i] for i in range(original_count)]
+                    for word, value in zip(clip_words, aligned_words):
+                        word["text"] = value
                     correction_ok = True
                     correction_provider_used = f"{correction_provider} {attempt_model}"
                     print(f"KOREKSI EJAAN BERHASIL: {correction_provider_used}")
@@ -1013,6 +1073,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         try:
             bprompt = (
                 "Pilih maksimal 3 momen konkret yang bisa divisualkan dengan stock footage. "
+                "Kata kunci harus benda/adegan konkret; jangan gunakan moving, running, speeding, walking sendirian. "
                 "Jangan pilih 3 detik pertama, momen abstrak, metafora, atau keyword samar. "
                 "Target 2-3 sisipan pada klip 30 detik, maksimal 3. Jarak antar momen minimal 8 detik. "
                 "Durasi sisipan tepat 3 detik. Jangan mengarang timestamp; sebutkan kata pemicu persis dari transkrip. "
@@ -1052,7 +1113,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                         continue
                     broll_keywords_tried.append(q)
                     print(f"B-ROLL PIXABAY SEARCH klip {index}: keyword='{q}'")
-                    url, page, footage_duration = pixabay_search(q)
+                    url, page, footage_duration, pixabay_tags = pixabay_search(q)
                     if not url:
                         broll_reason = f"Pixabay tidak menemukan footage untuk: {q}"
                         print(f"B-ROLL fallback klip {index}: {broll_reason}")
@@ -1063,7 +1124,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                     used_footage.add(url)
                     entry = {"detik_mulai":round(t,2),"kata_kunci":q,
                              "kata_pemicu":trigger,"alasan":str(moment.get("alasan","")),
-                             "url":url,"pageURL":page,"footage_duration":footage_duration}
+                             "url":url,"pageURL":page,"footage_duration":footage_duration,"pixabay_tags":pixabay_tags}
                     broll_plan.append(entry); last_broll=t
                     broll_reason = "berhasil"
                 except Exception as berror:

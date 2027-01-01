@@ -182,6 +182,20 @@ jobs:
           ffmpeg -hide_banner -loglevel error -i "$SOURCE" -f null -
           echo "SOURCE_VIDEO=$SOURCE" >> "$GITHUB_ENV"
 
+      - name: Download official OpenCV Haar cascade
+        continue-on-error: true
+        shell: bash
+        run: |
+          curl -L -o haarcascade_frontalface_default.xml https://raw.githubusercontent.com/opencv/opencv/master/data/haarcascades/haarcascade_frontalface_default.xml || {
+            echo "Haar cascade gagal diunduh; fitur deteksi wajah memakai fallback."
+            rm -f haarcascade_frontalface_default.xml
+          }
+          if [ -f haarcascade_frontalface_default.xml ]; then
+            echo "Cascade path: $(pwd)/haarcascade_frontalface_default.xml"
+          else
+            echo "Cascade tidak tersedia; lanjut tanpa deteksi wajah."
+          fi
+
       - name: Transcribe and render vertical clips with subtitles
         env:
           JUMLAH_KLIP: ${{ inputs.jumlah_klip }}
