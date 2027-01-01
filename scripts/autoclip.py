@@ -283,10 +283,11 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         for idx, sample in enumerate(samples):
             if not sample["faces"]:
                 continue
-            near = [((p["faces"][0][0]+p["faces"][0][2]/2), (p["faces"][0][1]+p["faces"][0][3]/2), p["faces"][0][2], p["faces"][0][3])
-                    for p in samples[max(0,idx-2):idx+3] if p["faces"]]
-            vals = [sum(v[k] for v in near)/len(near) for k in range(4)]
             shot = max(i for i, start in enumerate(shot_starts) if start <= sample["t"])
+            nearby_samples=samples[max(0,idx-2):idx+3]
+            near = [((p["faces"][0][0]+p["faces"][0][2]/2), (p["faces"][0][1]+p["faces"][0][3]/2), p["faces"][0][2], p["faces"][0][3])
+                    for p in nearby_samples if p["faces"] and max(i for i,start in enumerate(shot_starts) if start<=p["t"])==shot]
+            vals = [sum(v[k] for v in near)/len(near) for k in range(4)]
             tracked.append({"t":sample["t"],"cx":vals[0],"cy":vals[1],"fw":vals[2],"fh":vals[3],"shot":shot})
         found = [f for sample in samples for f in sample["faces"]]
         if not found:
