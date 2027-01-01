@@ -348,6 +348,11 @@ def trim_silence_video(video_path, clip_start, clip_end, words, clip_index):
     return trimmed,mapped,new_duration
 
 def pixabay_search(query):
+    banned_terms={"balloon","model","building","abstract","concept"}
+    query_terms={x.casefold() for x in re.findall(r"[A-Za-z0-9]+",query)}
+    if query_terms & banned_terms:
+        print(f"PIXABAY keyword ditolak: istilah terlarang {sorted(query_terms & banned_terms)}")
+        return None,None,0.0,[]
     key = os.environ.get("PIXABAY_API_KEY", "").strip()
     if not key:
         raise RuntimeError("PIXABAY_API_KEY kosong")
@@ -467,9 +472,11 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
             probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=width,height","-of","json",str(source_video)],text=True))
             sw,sh=int(probe["streams"][0]["width"]),int(probe["streams"][0]["height"])
             video_filter,zoom_report=_face_crop_filter(face_data,clip_words or [],duration_local,sw,sh)
+            if isinstance(face_data,dict): face_data["_zoom_report"]=zoom_report
             print(f"ZOOM TRACK klip {clip_index}: aktif={zoom_report['active']}; punch-in={zoom_report['punches']}; skala maksimal={zoom_report['max_scale']:.2f}x")
         except Exception as face_crop_error:
             zoom_report={"active":False,"punches":0,"max_scale":1.0}
+            if isinstance(face_data,dict): face_data["_zoom_report"]=zoom_report
             print(f"FACE TRACKING fallback klip {clip_index}: {type(face_crop_error).__name__}: {redact_secrets(face_crop_error)}")
             print("FACE TRACKING TRACEBACK LENGKAP:\\n"+traceback.format_exc())
     elif layout_name == "split" and len(face_data.get("faces",[]) if isinstance(face_data,dict) else face_data) >= 2:
@@ -608,7 +615,6 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
             graph.append(
                 f"[{j}:v]trim=duration=3,setpts=PTS-STARTPTS,fps={fps_filter},"
                 "scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,"
-                f"zoompan=z='min(1.05,1+0.05*on/({fps_filter}*3))':d=1:s=720x1280:fps={fps_filter},"
                 "format=rgba,fade=t=in:st=0:d=0.25:alpha=1,"
                 "fade=t=out:st=2.75:d=0.25:alpha=1,"
                 f"setpts=PTS-STARTPTS+{st:.3f}/TB[{label}]"
@@ -1194,7 +1200,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         # Reserve at least 0.06s between group N and N+1, including ASS centisecond rounding.
         if (len(subtitle_words) % group_size == group_size-1 and wi+1 < len(clip_words)):
             next_group_start = max(0.0,float(clip_words[wi+1].get("start",word_end)))
-            word_end = min(word_end,next_group_start-0.06)
+            word_end = min(word_end,next_group_start-0.04)
         if word_end <= word_start+0.05:
             print(f"SUBTITLE durasi terlalu pendek klip {index}: {word.get('text','')!r}")
             continue
@@ -1390,7 +1396,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         "end_seconds": round(end, 2), "score": score, "evidence": evidence,
         "hook": hook, "rendered": bool(ok), "render_error": error,
         "layout": chosen_layout, "layout_reason": layout_reason,
-        "zoom": (zoom_report if "zoom_report" in locals() else {"active":False,"punches":0,"max_scale":1.0}),
+        "zoom": (face_data.get("_zoom_report",{"active":False,"punches":0,"max_scale":1.0}) if isinstance(face_data,dict) else {"active":False,"punches":0,"max_scale":1.0}),
         "broll": broll_report, "broll_reason": broll_reason,
         "caption_file": f"caption-klip-{index}.txt"
     })
