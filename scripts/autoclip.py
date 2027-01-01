@@ -453,11 +453,17 @@ def adjust_clip_bounds(start,end,segments,source_duration):
             if nxt:
                 print(f"CLIP START CLEAN: repeated opening token {tokens[0]!r}; {start:.2f}s -> {float(nxt['start']):.2f}s")
                 start=float(nxt["start"])
-    sentence=next((x for x in segments if end<float(x.get("end",0))<=end+5
-                   and re.search(r"[.!?]\s*$",str(x.get("text","")).strip())),None)
+    current=next((x for x in reversed(segments)
+                  if float(x.get("start",0))<end and float(x.get("end",0))<=end),None)
+    already_complete=bool(current and re.search(r"[.!?]\s*$",str(current.get("text","")).strip()))
+    sentence=None if already_complete else next((x for x in segments
+                  if end<float(x.get("end",0))<=end+5
+                  and re.search(r"[.!?]\s*$",str(x.get("text","")).strip())),None)
     if sentence:
         old=end; end=min(float(source_duration),float(sentence["end"]))
         if end>old: print(f"CLIP END COMPLETE SENTENCE: {old:.2f}s -> {end:.2f}s")
+    elif not already_complete:
+        print(f"CLIP END WARNING: tidak ditemukan batas kalimat lengkap dalam 5 detik setelah {end:.2f}s")
     return max(0,start),min(float(source_duration),end)
 
 def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file,
