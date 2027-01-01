@@ -419,6 +419,24 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
     return f"crop=w='{cw}':h='{ch}':x='{x}':y='{y}',scale=720:1280",{"active":True,"punches":len(events),"max_scale":1.25 if events else 1.12}
 
 
+
+def adjust_clip_bounds(start,end,segments,source_duration):
+    start,end=float(start),float(end)
+    first=next((x for x in segments if float(x.get("end",0))>start),None)
+    if first and float(first.get("start",start))<=start+2:
+        tokens=re.findall(r"\\w+",str(first.get("text","")).casefold())
+        if len(tokens)>=2 and tokens[0]==tokens[1]:
+            nxt=next((x for x in segments if start+1<=float(x.get("start",0))<=start+2.5 and re.search(r"\\w",str(x.get("text","")))),None)
+            if nxt:
+                print(f"CLIP START CLEAN: repeated opening token {tokens[0]!r}; {start:.2f}s -> {float(nxt['start']):.2f}s")
+                start=float(nxt["start"])
+    sentence=next((x for x in segments if end<float(x.get("end",0))<=end+5
+                   and re.search(r"[.!?]\\s*$",str(x.get("text","")).strip())),None)
+    if sentence:
+        old=end; end=min(float(source_duration),float(sentence["end"]))
+        if end>old: print(f"CLIP END COMPLETE SENTENCE: {old:.2f}s -> {end:.2f}s")
+    return max(0,start),min(float(source_duration),end)
+
 def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file,
                        hook, layout_name, face_data, broll_items, graphic_items, clip_index, clip_words=None):
     duration_local = clip_end - clip_start
@@ -979,6 +997,7 @@ selected = sorted(selected, key=lambda x: x[2], reverse=True)[:wanted]
 results = []
 for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     start,end=adjust_clip_bounds(start,end,transcript_segments,duration)
+    zoom_report={"active":False,"punches":0,"max_scale":1.0}
     filename = f"klip-{index}-skor{score}.mp4"
     target = output / filename
     # Transcribe only this clip's audio; Whisper timestamps start at zero.
