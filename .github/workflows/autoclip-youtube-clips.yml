@@ -203,6 +203,7 @@ jobs:
           import subprocess
           import sys
           import time
+          import traceback
           from pathlib import Path
 
           sys.path.insert(0, str(Path("scripts/pipeline").resolve()))
@@ -349,28 +350,54 @@ jobs:
 
           def detect_faces(video, clip_start, clip_duration):
               if cv2 is None:
+                  print("FACE DIAGNOSTIC: cv2 tidak berhasil diimpor")
                   return [], "OpenCV tidak tersedia; fallback crop tengah"
-              cascade_path = cv2.data.haarcascades + "haarcascade_frontalface_default.xml"
-              detector = cv2.CascadeClassifier(cascade_path)
-              cap = cv2.VideoCapture(str(video))
-              samples = []
-              for sample_index in range(max(1,int(clip_duration*2))):
-                  t = sample_index * 0.5
-                  cap.set(cv2.CAP_PROP_POS_MSEC, (clip_start + float(t)) * 1000)
-                  ok, frame = cap.read()
-                  if not ok:
-                      continue
-                  gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-                  faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(48,48))
-                  samples.append(sorted([(int(x),int(y),int(w),int(h)) for x,y,w,h in faces],
-                                        key=lambda f:f[2]*f[3], reverse=True))
-              cap.release()
-              found = [f for group in samples for f in group]
-              if not found:
-                  return [], "wajah tidak terdeteksi"
-              # Smoothed median center of the largest/most recurrent face.
-              largest = sorted(found, key=lambda f:f[2]*f[3], reverse=True)[:max(1,len(samples))]
-              return largest, f"{len(found)} deteksi wajah pada sampling 0,5 detik"
+              cap = None
+              try:
+                  print(f"FACE DIAGNOSTIC: OpenCV cv2.__version__={getattr(cv2, '__version__', 'unknown')}")
+                  haar_root = getattr(getattr(cv2, "data", None), "haarcascades", None)
+                  if not haar_root:
+                      raise RuntimeError("cv2.data.haarcascades tidak tersedia pada build OpenCV ini")
+                  cascade_path = str(Path(haar_root) / "haarcascade_frontalface_default.xml")
+                  cascade_exists = Path(cascade_path).is_file()
+                  print(f"FACE DIAGNOSTIC: haarcascade_path={cascade_path}; exists={cascade_exists}")
+                  if not cascade_exists:
+                      raise FileNotFoundError(f"Haar cascade XML tidak ditemukan: {cascade_path}")
+                  detector = cv2.CascadeClassifier(cascade_path)
+                  if detector.empty():
+                      raise RuntimeError(f"OpenCV gagal memuat Haar cascade: {cascade_path}")
+                  cap = cv2.VideoCapture(str(video))
+                  if not cap.isOpened():
+                      raise RuntimeError(f"OpenCV VideoCapture gagal membuka video: {video}")
+                  samples = []
+                  first_frame_tested = False
+                  for sample_index in range(max(1,int(clip_duration*2))):
+                      t = sample_index * 0.5
+                      cap.set(cv2.CAP_PROP_POS_MSEC, (clip_start + float(t)) * 1000)
+                      ok, frame = cap.read()
+                      if not ok:
+                          continue
+                      gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+                      faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(48,48))
+                      face_list = sorted([(int(x),int(y),int(w),int(h)) for x,y,w,h in faces],
+                                         key=lambda item:item[2]*item[3], reverse=True)
+                      if not first_frame_tested:
+                          print(f"FACE FRAME TEST: timestamp={clip_start+t:.2f}s; faces_found={len(face_list)}")
+                          first_frame_tested = True
+                      samples.append(face_list)
+                  if not first_frame_tested:
+                      raise RuntimeError("Tidak ada frame yang berhasil dibaca untuk tes deteksi wajah")
+                  found = [face for group in samples for face in group]
+                  if not found:
+                      return [], "wajah tidak terdeteksi pada frame contoh maupun sampling"
+                  largest = sorted(found, key=lambda face:face[2]*face[3], reverse=True)[:max(1,len(samples))]
+                  return largest, f"{len(found)} deteksi wajah pada sampling 0,5 detik"
+              except Exception:
+                  print("FACE DETECTION TRACEBACK:\\n" + traceback.format_exc())
+                  raise
+              finally:
+                  if cap is not None:
+                      cap.release()
 
           def trim_silence_video(video_path, clip_start, clip_end, words, clip_index):
               """Remove >0.7s silent intervals and remap word timestamps to the compacted timeline."""
@@ -628,16 +655,51 @@ jobs:
               draw = []
               font = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
               if os.environ.get("JUDUL_PEMBUKA","ya") == "ya" and hook:
-                  hook_words = hook.split()
-                  highlight = hook_words[0] if hook_words else hook
-                  remainder = " ".join(hook_words[1:])
-                  safe_text_file(output / f"hook-{clip_index}.txt", remainder)
-                  safe_text_file(output / f"hook-highlight-{clip_index}.txt", highlight)
-                  hookfile = str((output / f"hook-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
-                  highlightfile = str((output / f"hook-highlight-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
-                  draw.append(f"drawtext=fontfile={font}:textfile='{highlightfile}':fontcolor=yellow:fontsize=42:box=1:boxcolor=black@0.58:boxborderw=18:x=(w-text_w)/2:y=h*0.16:enable='between(t,0,3)'")
-                  if remainder:
-                      draw.append(f"drawtext=fontfile={font}:textfile='{hookfile}':fontcolor=white:fontsize=38:box=1:boxcolor=black@0.58:boxborderw=18:x=(w-text_w)/2:y=h*0.21:enable='between(t,0,3)'")
+                  try:
+                      from PIL import ImageFont
+                      hook_words = hook.split()
+                      font_size = 42
+                      hook_lines = []
+                      while font_size >= 18:
+                          font_obj = ImageFont.truetype(font, size=font_size)
+                          hook_lines = []
+                          current_line = ""
+                          for token in hook_words:
+                              candidate_line = (current_line + " " + token).strip()
+                              if current_line and font_obj.getlength(candidate_line) > 640:
+                                  hook_lines.append(current_line)
+                                  current_line = token
+                              else:
+                                  current_line = candidate_line
+                          if current_line:
+                              hook_lines.append(current_line)
+                          if len(hook_lines) <= 2 and all(font_obj.getlength(line) <= 640 for line in hook_lines):
+                              break
+                          font_size -= 2
+                      if len(hook_lines) > 2:
+                          raise ValueError("judul hook tidak muat maksimal dua baris")
+                      if not hook_lines:
+                          hook_lines = [hook]
+                      for line_index,line in enumerate(hook_lines):
+                          line_path = output / f"hook-line-{clip_index}-{line_index}.txt"
+                          safe_text_file(line_path,line)
+                          line_file = str(line_path.resolve()).replace("\\","\\\\").replace(":","\\:")
+                          line_y = "h*0.16" if line_index == 0 else "h*0.21"
+                          line_color = "yellow" if line_index == 0 else "white"
+                          draw.append(
+                              f"drawtext=fontfile={font}:textfile='{line_file}':fontcolor={line_color}:"
+                              f"fontsize={font_size}:box=1:boxcolor=black@0.58:boxborderw=18:"
+                              f"x=(w-text_w)/2:y={line_y}:enable='between(t,0,3)'"
+                          )
+                      print(f"HOOK TITLE klip {clip_index}: {len(hook_lines)} baris; font={font_size}; max_width=640px")
+                  except Exception as hook_error:
+                      print(f"HOOK TITLE fallback klip {clip_index}: {type(hook_error).__name__}: {hook_error}")
+                      try:
+                          safe_text_file(output / f"hook-fallback-{clip_index}.txt",hook)
+                          fallback_file = str((output / f"hook-fallback-{clip_index}.txt").resolve()).replace("\\","\\\\").replace(":","\\:")
+                          draw.append(f"drawtext=fontfile={font}:textfile='{fallback_file}':fontcolor=white:fontsize=20:box=1:boxcolor=black@0.58:boxborderw=12:x=(w-text_w)/2:y=h*0.16:enable='between(t,0,3)'")
+                      except Exception as fallback_error:
+                          print(f"HOOK TITLE dilewati klip {clip_index}: {type(fallback_error).__name__}")
               watermark = os.environ.get("WATERMARK","").strip()
               if watermark:
                   safe_text_file(output / f"watermark-{clip_index}.txt", watermark)
@@ -741,10 +803,13 @@ jobs:
               + " dari video. Kalibrasi skor wajib tersebar di rentang 40-95; "
               "maksimal satu kandidat boleh mendapat skor di atas 90. Skor di atas 85 hanya untuk momen "
               "yang memiliki hook sangat kuat dalam 3 detik pertama DAN cerita utuh dengan payoff jelas. "
-              "Momen penjelasan biasa maksimal 80. Beri skor proporsional, jangan menumpuk semua skor pada "
-              "rentang sempit. Judul_hook maksimal 8 kata, harus berupa pernyataan atau pertanyaan yang "
-              "membangkitkan rasa ingin tahu, bukan judul bab. Contoh buruk: 'Definisi Stroke Menurut Dokter'; "
-              "contoh bagus: 'Stroke Itu Bukan Penyakit Jantung'. Dilarang clickbait bohong; judul harus "
+              "Momen penjelasan biasa maksimal 80, termasuk penjelasan informatif tanpa hook/payoff kuat. "
+              "Hanya satu kandidat dari seluruh daftar yang boleh di atas 90; kandidat lain wajib 90 atau kurang. "
+              "Skor harus benar-benar menggunakan rentang 40-95 secara proporsional, bukan semua skor tinggi. "
+              "Judul_hook maksimal 8 kata, harus berupa pernyataan atau pertanyaan yang membangkitkan rasa ingin "
+              "tahu, bukan judul bab, label topik, atau judul tutorial generik. Contoh buruk: "
+              "'Cara Gampang Kenali Gejala Awal Stroke'; contoh bagus: 'Senyum Miring Bisa Jadi Tanda Stroke'. "
+              "Dilarang clickbait bohong; judul harus "
               "akurat sesuai isi klip. Hindari intro, outro, sponsor, dan sapaan. Alasan satu kalimat Bahasa Indonesia. "
               + (" INSTRUKSI UTAMA PEMILIHAN MOMEN DARI PENGGUNA: " + user_instruction + ". Instruksi ini menjadi prioritas utama selama tetap berada dalam rentang waktu dan format wajib. " if user_instruction else "")
               + "Transkrip bertimestamp: "
@@ -967,15 +1032,22 @@ jobs:
               corrected_words = None
               if scoring_provider and clip_words:
                   original_words = [str(word["text"]) for word in clip_words]
+                  correction_context = " ".join(str(segment.get("text", "")) for segment in transcript_segments)
                   correction_prompt = (
-                      "Tugas: koreksi ejaan kata-kata transkrip Bahasa Indonesia saja. "
+                      "Tugas: koreksi transkrip Whisper Bahasa Indonesia berdasarkan konteks, bukan sekadar "
+                      "pemeriksaan ejaan. Judul video: " + video_title + ". Topik/transkrip sumber: "
+                      + correction_context[:5000] + ". Konteks klip: "
+                      + " ".join(original_words) + ". "
                       'Kembalikan JSON murni: {"words":["kata1", ...]}. '
-                      "Jumlah elemen HARUS tepat " + str(len(original_words)) + "; urutan wajib sama. "
-                      "Jangan menambah, menghapus, menggabungkan, memecah, menerjemahkan, atau mengubah kata "
-                      "yang sudah benar. Jangan mengubah timestamp (timestamp tidak dikirim dan tidak boleh dibuat). "
-                      "Hanya perbaiki salah eja berdasarkan konteks. Contoh: syaraf→saraf, nirologi→neurologi, "
-                      "beda saraf→bedah saraf (jika konteks menunjukkan istilah medis). "
-                      "Jika ragu, pertahankan kata asli. Daftar kata: "
+                      "Jumlah elemen HARUS tepat " + str(len(original_words)) + "; satu elemen keluaran untuk "
+                      "setiap token masukan, urutan dan jumlah token wajib sama. Jangan menggabungkan atau "
+                      "memecah token, jangan mengubah timestamp. Boleh mengganti kata yang jelas salah dengar "
+                      "menjadi kata yang benar berdasarkan kalimat, judul, dan topik, bukan hanya membetulkan "
+                      "huruf. Contoh: dalam konteks pembahasan stroke, 'serang-serok' atau token salah dengar "
+                      "'serang' 'serok' harus dikoreksi menjadi token 'serangan' 'stroke' sesuai posisi token; "
+                      "jangan pertahankan bentuk yang tidak masuk akal. Contoh lain: syaraf→saraf, "
+                      "nirologi→neurologi, beda saraf→bedah saraf jika konteks menunjukkan istilah medis. "
+                      "Jika ragu, pertahankan kata asli. Daftar token berurutan: "
                       + json.dumps(original_words, ensure_ascii=False)
                   )
                   try:
@@ -1050,23 +1122,27 @@ jobs:
               for word in clip_words[:10]:
                   print(f"WHISPER_WORD: {word['text']!r} {float(word['start']):.3f}-{float(word['end']):.3f}s")
               clip_ass = output / f"subtitle-karaoke-{index:02d}.ass"
-              # Make word events strictly monotonic so old karaoke groups disappear before the next group.
+              # write_ass renders fixed groups of at most 3 words. Enforce a
+              # strict gap at every group boundary to prevent simultaneous groups.
               clip_words = sorted(clip_words,key=lambda w:(float(w.get("start",0)),float(w.get("end",0))))
               subtitle_words = []
               previous_end = 0.0
+              group_size = 3
               for wi,word in enumerate(clip_words):
                   original_start = max(0.0,float(word.get("start",0)))
-                  original_end = max(original_start+0.04,float(word.get("end",original_start+0.04)))
+                  original_end = max(original_start+0.06,float(word.get("end",original_start+0.06)))
                   next_start = (max(0.0,float(clip_words[wi+1].get("start",original_end)))
                                 if wi+1 < len(clip_words) else original_end)
                   word_start = max(original_start,previous_end+0.01)
-                  # If an earlier overlapping ASR token already occupies this slot, drop this token
-                  # rather than allowing two subtitle groups to be visible simultaneously.
-                  if next_start <= word_start+0.02:
+                  if next_start <= word_start+0.05:
                       print(f"SUBTITLE overlap dibuang klip {index}: {word.get('text','')!r}")
                       continue
                   word_end = min(original_end,next_start-0.01)
-                  if word_end <= word_start+0.02:
+                  # Reserve at least 0.06s between group N and N+1, including ASS centisecond rounding.
+                  if (wi+1) % group_size == 0 and wi+1 < len(clip_words):
+                      next_group_start = max(0.0,float(clip_words[wi+1].get("start",word_end)))
+                      word_end = min(word_end,next_group_start-0.06)
+                  if word_end <= word_start+0.05:
                       print(f"SUBTITLE durasi terlalu pendek klip {index}: {word.get('text','')!r}")
                       continue
                   subtitle_words.append({**word,"start":word_start,"end":word_end})
@@ -1098,10 +1174,14 @@ jobs:
                       layout_reason = face_reason
               except Exception as layout_error:
                   chosen_layout = "auto"
+                  print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
+                  print("FACE DETECTION TRACEBACK:\\n" + traceback.format_exc())
                   layout_reason = f"deteksi wajah gagal ({type(layout_error).__name__}); crop tengah"
               print(f"LAYOUT klip {index}: {chosen_layout} — {layout_reason}")
               # AI-generated B-roll plan: concrete, searchable moments only; zero is valid.
               broll_plan, broll_assets, graphics = [], [], []
+              broll_reason = "AI tidak memilih momen"
+              broll_keywords_tried = []
               if os.environ.get("BROLL", "ya") == "ya":
                   try:
                       bprompt = (
@@ -1143,9 +1223,12 @@ jobs:
                                   continue
                               if any(x["kata_kunci"].lower()==q.lower() for x in broll_plan):
                                   continue
+                              broll_keywords_tried.append(q)
+                              print(f"B-ROLL PIXABAY SEARCH klip {index}: keyword='{q}'")
                               url, page, footage_duration = pixabay_search(q)
                               if not url:
-                                  print(f"B-ROLL fallback klip {index} {q}: footage tidak tersedia")
+                                  broll_reason = f"Pixabay tidak menemukan footage untuk: {q}"
+                                  print(f"B-ROLL fallback klip {index}: {broll_reason}")
                                   continue
                               if url in used_footage:
                                   print(f"B-ROLL fallback klip {index} {q}: footage duplikat dilewati")
@@ -1155,11 +1238,18 @@ jobs:
                                        "kata_pemicu":trigger,"alasan":str(moment.get("alasan","")),
                                        "url":url,"pageURL":page,"footage_duration":footage_duration}
                               broll_plan.append(entry); last_broll=t
+                              broll_reason = "berhasil"
                           except Exception as berror:
-                              print(f"B-ROLL fallback klip {index}: {type(berror).__name__}")
+                              broll_reason = f"gagal mencari footage untuk '{q}': {type(berror).__name__}: {redact_secrets(berror)}"
+                              print(f"B-ROLL fallback klip {index}: {broll_reason}")
+                      if not broll_plan and not broll_keywords_tried:
+                          broll_reason = "AI tidak memilih momen yang lolos validasi transkrip/timestamp"
                   except Exception as berror:
-                      print(f"B-ROLL fallback klip {index}: perencanaan gagal ({type(berror).__name__})")
+                      broll_reason = f"perencanaan AI gagal: {type(berror).__name__}: {redact_secrets(berror)}"
+                      print(f"B-ROLL fallback klip {index}: {broll_reason}")
                       broll_plan = []
+              else:
+                  broll_reason = "fitur B-roll dinonaktifkan oleh input workflow"
               # AI identifies up to two important numeric/key-term moments.
               try:
                   gprompt = (
@@ -1242,7 +1332,8 @@ jobs:
                   "end_seconds": round(end, 2), "score": score, "evidence": evidence,
                   "hook": hook, "rendered": bool(ok), "render_error": error,
                   "layout": chosen_layout, "layout_reason": layout_reason,
-                  "broll": broll_report, "caption_file": f"caption-klip-{index}.txt"
+                  "broll": broll_report, "broll_reason": broll_reason,
+                  "caption_file": f"caption-klip-{index}.txt"
               })
 
           # QC is informational only: inspect each rendered file and record findings.
@@ -1281,7 +1372,7 @@ jobs:
                   f"Alasan: {item.get('evidence', '')}", f"Judul hook: {item.get('hook', '')}",
                   f"Waktu: {item['start_seconds']:.2f}s - {item['end_seconds']:.2f}s",
                   f"Layout: {item.get('layout','tidak diketahui')} — {item.get('layout_reason','')}",
-                  "B-roll: " + ("; ".join(f"{b['detik']}s | {b['kata_kunci']} | {b['pageURL']}" for b in item.get('broll',[])) if item.get('broll') else "tidak ada"), ""
+                  "B-roll: " + ("; ".join(f"{b['detik']}s | {b['kata_kunci']} | {b['pageURL']}" for b in item.get('broll',[])) if item.get('broll') else "tidak ada (" + str(item.get("broll_reason","alasan tidak tersedia")) + ")"), ""
               ])
           (output / "laporan-skor.txt").write_text("\n".join(score_lines), encoding="utf-8")
 
