@@ -539,7 +539,15 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
     ass_text = "\n".join(kept) + "\n"
     ass_text = re.sub(r"\\fad\(\d+\s*,\s*\d+\)", "", ass_text)
     ass_text = re.sub(r"\\fade\([^)]*\)", "", ass_text)
-    # Enforce exclusive karaoke dialogue intervals; old groups cannot overlap new groups.
+    # Enforce an exact one-frame gap between ASS groups using the source frame rate.
+    try:
+        fps_meta=json.loads(subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0","-show_entries","stream=avg_frame_rate,r_frame_rate","-of","json",str(source_video)],text=True))
+        fps_text=fps_meta["streams"][0].get("avg_frame_rate") or fps_meta["streams"][0].get("r_frame_rate") or "25/1"
+        fps_num,fps_den=(float(x) for x in fps_text.split("/",1))
+        subtitle_frame_gap=1.0/(fps_num/fps_den) if fps_num>0 and fps_den>0 else 0.04
+    except Exception as fps_error:
+        subtitle_frame_gap=0.04
+        print(f"SUBTITLE FPS fallback klip {clip_index}: {type(fps_error).__name__}; gap=1/25s")
     normalized_lines = []
     previous_dialogue_end = 0.0
     def _ass_seconds(stamp):
@@ -553,7 +561,7 @@ def render_with_extras(source_video, clip_start, clip_end, output_file, ass_file
             fields = ass_line.split(",", 3)
             try:
                 begin, finish = _ass_seconds(fields[1]), _ass_seconds(fields[2])
-                begin = max(begin, previous_dialogue_end + 0.04)
+                begin = max(begin, previous_dialogue_end + subtitle_frame_gap)
                 if finish <= begin:
                     continue
                 fields[1], fields[2] = _ass_stamp(begin), _ass_stamp(finish)
