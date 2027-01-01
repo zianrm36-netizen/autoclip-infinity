@@ -180,7 +180,9 @@ def broll_ai_json(prompt):
                     try: _,body=post_json(url,payload)
                     except urllib.error.HTTPError as e:
                         if e.code!=503: raise
-                        print(f"B-ROLL HTTP 503 {attempt_model}: tunggu 5 detik, retry sekali"); time.sleep(5); _,body=post_json(url,payload)
+                        retry_note=f"B-roll {provider} {attempt_model}: HTTP 503; retry sekali setelah 5 detik"
+                        broll_provider_reports.append(retry_note); print(retry_note)
+                        time.sleep(5); _,body=post_json(url,payload)
                     answer=json.loads(body)["candidates"][0]["content"]["parts"][0]["text"]
                 else:
                     if kind=="zai": key,url=zai_key,"https://api.z.ai/api/paas/v4/chat/completions"
@@ -191,7 +193,9 @@ def broll_ai_json(prompt):
                     try: _,body=post_json(url,payload,{"Authorization":"Bearer "+key})
                     except urllib.error.HTTPError as e:
                         if e.code!=503: raise
-                        print(f"B-ROLL HTTP 503 {provider}: tunggu 5 detik, retry sekali"); time.sleep(5); _,body=post_json(url,payload,{"Authorization":"Bearer "+key})
+                        retry_note=f"B-roll {provider} {attempt_model}: HTTP 503; retry sekali setelah 5 detik"
+                        broll_provider_reports.append(retry_note); print(retry_note)
+                        time.sleep(5); _,body=post_json(url,payload,{"Authorization":"Bearer "+key})
                     answer=json.loads(body)["choices"][0]["message"]["content"]
                 result=json.loads(answer)
                 if not isinstance(result,dict) or not isinstance(result.get("moments",[]),list): raise ValueError("format JSON B-roll tidak valid")
@@ -1245,7 +1249,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
             print(f"SUBTITLE overlap dibuang klip {index}: {word.get('text','')!r}")
             continue
         word_end = min(original_end,next_start-0.01)
-        # Reserve at least 0.06s between group N and N+1, including ASS centisecond rounding.
+        # Reserve one frame between group N and N+1; final ASS timing uses source FPS.
         if (len(subtitle_words) % group_size == group_size-1 and wi+1 < len(clip_words)):
             next_group_start = max(0.0,float(clip_words[wi+1].get("start",word_end)))
             word_end = min(word_end,next_group_start-0.04)
