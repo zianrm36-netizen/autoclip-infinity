@@ -217,12 +217,12 @@ def redact_secrets(value):
     return message[:500]
 
 def detect_faces(video, clip_start, clip_duration, words=None):
-    if cv2 is None or not hasattr(cv2, "CascadeClassifier"):
-        detail = "cv2.CascadeClassifier tidak tersedia pada instalasi OpenCV ini"
-        print("FACE DETECTION TRACEBACK LENGKAP:\\n" + detail + "\\n" + traceback.format_exc())
-        return {"samples": [], "faces": [], "shots": [0.0], "error": detail}
     cap = None
     try:
+        if cv2 is None:
+            raise ImportError("OpenCV cv2 gagal diimpor")
+        if not hasattr(cv2, "CascadeClassifier"):
+            raise AttributeError("cv2.CascadeClassifier tidak tersedia; cv2.__version__=" + str(getattr(cv2,"__version__","unknown")))
         print(f"FACE DIAGNOSTIC: OpenCV cv2.__version__={getattr(cv2, '__version__', 'unknown')}")
         working_cascade = Path.cwd() / "haarcascade_frontalface_default.xml"
         haar_root = getattr(getattr(cv2, "data", None), "haarcascades", None)
@@ -1004,6 +1004,17 @@ results = []
 for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     start,end=adjust_clip_bounds(start,end,transcript_segments,duration)
     zoom_report={"active":False,"punches":0,"max_scale":1.0}
+    spoken_excerpt=" ".join(str(seg.get("text","")) for seg in transcript_segments
+                             if float(seg.get("end",0))>=start and float(seg.get("start",0))<=end)
+    stopwords={"yang","dan","atau","ini","itu","dari","untuk","dengan","pada","dalam","adalah","apa","sih","ternyata","kenapa","mengapa"}
+    hook_terms=[x.casefold() for x in re.findall(r"\\w+",hook) if x.casefold() not in stopwords]
+    spoken_terms={x.casefold() for x in re.findall(r"\\w+",spoken_excerpt)}
+    coverage=sum(1 for x in hook_terms if x in spoken_terms)/max(1,len(hook_terms))
+    if hook_terms and coverage<0.70:
+        first_sentence=next((seg.get("text","") for seg in transcript_segments
+                             if float(seg.get("end",0))>=start and float(seg.get("start",0))<=end),"")
+        hook=" ".join(re.findall(r"\\S+",str(first_sentence))[:8]).strip()
+        print(f"HOOK TRANSKRIP VALIDATION: judul AI tidak cukup didukung; diganti kutipan isi klip: {hook!r}")
     filename = f"klip-{index}-skor{score}.mp4"
     target = output / filename
     # Transcribe only this clip's audio; Whisper timestamps start at zero.
@@ -1230,6 +1241,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     except Exception as layout_error:
         chosen_layout = "auto"
         full_trace=traceback.format_exc()
+        face_data={"samples":[],"faces":[],"shots":[0.0],"error":str(layout_error)}
         print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
         print("FACE DETECTION TRACEBACK LENGKAP:\n"+full_trace)
         layout_reason=f"deteksi wajah gagal: {type(layout_error).__name__}: {layout_error}\n{full_trace}"
