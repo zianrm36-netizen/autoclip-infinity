@@ -351,6 +351,9 @@ def detect_faces(video, clip_start, clip_duration, words=None):
                     samples.append({"t":relative_t,"faces":face_list,
                                     "width":int(frame.shape[1]),"height":int(frame.shape[0])})
                     print(f"FACE FRAME OK: t={absolute_t:.2f}s; faces_found={len(face_list)}")
+                except Exception as frame_error:
+                    print(f"FACE FRAME SKIP: t={absolute_t:.2f}s; {type(frame_error).__name__}: {redact_secrets(frame_error)}")
+                    continue
         if frames_read == 0:
             raise RuntimeError("Tidak ada frame yang berhasil diekstrak/dibaca dari 5 titik tes. " +
                                "stderr ffmpeg percobaan terakhir: " + (last_ffmpeg_stderr or "(kosong)"))
