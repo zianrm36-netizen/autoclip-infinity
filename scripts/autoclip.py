@@ -557,8 +557,11 @@ def detect_faces(video, clip_start, clip_duration, words=None):
     if not found:
         return {"samples":[],"faces":[],"shots":shot_starts,"speaker_segments":[],"crop_switches":0,
                 "stats":stats,"error":"wajah tidak terdeteksi"}, "wajah tidak terdeteksi"
-    if face_mesh_cls is None and any(len(s["faces"])>1 for s in samples):
+    max_faces_in_frame=max((len(s["faces"]) for s in samples),default=0)
+    if face_mesh_cls is None and max_faces_in_frame>1:
         warning="landmark mulut tidak tersedia; multi-face speaker switching disabled, crop dipertahankan"
+    elif max_faces_in_frame>1 and switch_count==0:
+        warning="PERINGATAN: dua orang terdeteksi tetapi crop tidak pernah berpindah; verifikasi speaker tracking"
     else:
         warning=""
     speaker_segments=[{"start":round(x["start"],2),"end":round(x["end"],2),
@@ -1817,6 +1820,9 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         "layout": chosen_layout, "layout_reason": layout_reason,
         "face_detection": (face_data.get("stats",{"frames_read":0,"frames_with_faces":0,"average_face_position":None}) if isinstance(face_data,dict) else {"frames_read":0,"frames_with_faces":0,"average_face_position":None}),
         "zoom": (face_data.get("_zoom_report",{"active":False,"punches":0,"max_scale":1.0}) if isinstance(face_data,dict) else {"active":False,"punches":0,"max_scale":1.0}),
+        "speaker_segments": (face_data.get("speaker_segments",[]) if isinstance(face_data,dict) else []),
+        "crop_switches": (face_data.get("crop_switches",0) if isinstance(face_data,dict) else 0),
+        "speaker_warning": (face_data.get("speaker_warning","") if isinstance(face_data,dict) else ""),
         "broll": broll_report, "broll_reason": broll_reason,
         "caption_file": f"caption-klip-{index}.txt"
     })
@@ -1873,6 +1879,9 @@ for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), rev
         f"Deteksi wajah: frame terbaca={item.get('face_detection',{}).get('frames_read',0)}; frame ada wajah={item.get('face_detection',{}).get('frames_with_faces',0)}; posisi rata-rata={item.get('face_detection',{}).get('average_face_position')}",
         f"Status judul: {item.get('title_origin','asli')}",
         f"Zoom aktif: {item.get('zoom',{}).get('active',False)} | punch-in: {item.get('zoom',{}).get('punches',0)} | skala maksimal: {item.get('zoom',{}).get('max_scale',1.0):.2f}x",
+        f"Perpindahan crop: {item.get('crop_switches',0)} kali",
+        "Segmen pembicara: " + ("; ".join(f"{s['start']:.1f}-{s['end']:.1f}s track {s['track']} x={s['x']}" for s in item.get("speaker_segments",[])) if item.get("speaker_segments") else "tidak tersedia"),
+        ("PERINGATAN PEMBICARA: " + item.get("speaker_warning","")) if item.get("speaker_warning") else "",
         "B-roll: " + ("; ".join(f"{b['detik']}s | {b['kata_kunci']} | {b['pageURL']}" for b in item.get('broll',[])) if item.get('broll') else "tidak ada (" + str(item.get("broll_reason","alasan tidak tersedia")) + ")"), ""
     ])
 score_report_path=output/"laporan-skor.txt"
