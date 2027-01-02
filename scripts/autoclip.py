@@ -1107,17 +1107,14 @@ def legacy_selection():
     # Legacy HARP windows are fixed at 35 seconds and never start
     # within the first minute of the source video.
     window = 35.0
-    if duration >= 95.0:
+    if duration >= 30.0:
         for item in sorted(harp_candidates, key=lambda x: x.get("rule_score", 0), reverse=True):
+            if int(item.get("rule_score", 0)) < 75:
+                continue
             st = max(range_start, float(item["start_seconds"]) - 4.0)
             en = min(range_end, st + window)
-            if en - st == window:
-                legacy.append((st, en, 0, "HARP: " + str(item.get("evidence", "")), "Pilihan momen otomatis"))
-        for i in range(wanted * 5):
-            st = range_start + i * max(1.0, (range_end - range_start - window) / max(1, wanted * 5 - 1))
-            en = st + window
-            if en <= range_end:
-                legacy.append((st, en, 0, "Fallback window dari video", "Pilihan momen otomatis"))
+            if en - st >= 30.0:
+                legacy.append((st, en, int(item.get("rule_score", 0)), "HARP: " + str(item.get("evidence", "")), "Pilihan momen otomatis"))
     chosen = []
     seen = set()
     for candidate in legacy:
@@ -1130,6 +1127,32 @@ def legacy_selection():
         if len(chosen) >= wanted:
             break
     return chosen
+
+def classify_video_type(segments, title):
+    """Transcript/title classification; visual classification is not claimed."""
+    corpus = (str(title) + " " + " ".join(str(x.get("text", "")) for x in segments)).casefold()
+    rules = {
+        "gaming": ["gameplay", "rank", "match", "minecraft", "mobile legends", "valorant", "roblox", "pubg", "headshot", "quest"],
+        "tutorial_review": ["tutorial", "cara", "langkah", "review", "unboxing", "spesifikasi", "harga", "install", "pasang", "perbaiki", "demonstrasi"],
+        "podcast_interview": ["podcast", "narasumber", "wawancara", "menurut kamu", "menurut anda", "interview"],
+        "news_sermon": ["berita", "breaking news", "ceramah", "ustaz", "ustadz", "khutbah", "jamaah"],
+        "comedy": ["komedi", "bercanda", "ngakak", "punchline", "lawak", "stand up"],
+        "vlog": ["vlog", "hari ini aku", "hari ini saya", "perjalanan", "jalan-jalan", "daily"],
+    }
+    scores = {kind: sum(1 for term in terms if term in corpus) for kind, terms in rules.items()}
+    best = max(scores, key=scores.get)
+    if scores[best] == 0: best = "general_talk"
+    policies = {
+        "gaming": ("gaming", "gameplay utama; HUD harus tetap terlihat"),
+        "tutorial_review": ("tutorial/review", "objek/peragaan utama; wajah bukan prioritas"),
+        "podcast_interview": ("podcast/wawancara", "ikuti pembicara aktif"),
+        "news_sermon": ("berita/ceramah", "utamakan satu pembicara dan kejelasan ucapan"),
+        "comedy": ("komedi", "pertahankan jeda sebelum punchline"),
+        "vlog": ("vlog", "ikuti subjek utama dan arah gerak"),
+        "general_talk": ("umum/belum pasti", "jangan menebak subjek; pertahankan visual asli"),
+    }
+    label, policy = policies[best]
+    return {"type": label, "policy": policy, "scores": scores, "warning": "Klasifikasi berdasarkan judul/transkrip; verifikasi visual otomatis belum tersedia."}
 
 video_profile = classify_video_type(transcript_segments, video_title)
 print("VIDEO TYPE: " + json.dumps(video_profile, ensure_ascii=False))
