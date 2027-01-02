@@ -997,12 +997,11 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
             end = float(candidate["end"])
             score = int(candidate["skor"])
             reason = str(candidate["alasan"]).strip()
-            hook_words = str(candidate["judul_hook"]).split()
-            hook = " ".join(hook_words[:8])
-            has_hook = ("?" in hook or bool(re.search(r"\d", hook)) or
-                        bool(re.search(r"(?i)\b(kenapa|mengapa|apa|bagaimana|benarkah|ternyata|rahasia|kok|sih)\b", hook)))
+            hook = " ".join(str(candidate.get("judul_hook","")).split())
+            # Keep valid moments even when their title is missing or poor; repair
+            # the title once per clip with the same provider, then use evidence fallback.
             if (range_start <= start < end <= range_end and 30 <= end-start <= 60
-                    and 40 <= score <= 95 and reason and hook and len(hook_words) <= 8 and has_hook):
+                    and 40 <= score <= 95 and reason):
                 valid.append({"start":start,"end":end,"skor":score,
                               "alasan":reason,"judul_hook":hook})
         except (KeyError, TypeError, ValueError):
@@ -1023,6 +1022,44 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
         raise ValueError(f"kandidat valid hanya {len(selected_candidates)}/{wanted}")
     print(f"SKORING BERHASIL: {provider} model={model}; HTTP status={status}")
     return selected_candidates
+
+def retry_hook_title(reason, spoken_excerpt):
+    """Retry title generation exactly once using the selected scoring provider/model."""
+    if not scoring_provider:
+        raise RuntimeError("provider skoring asal tidak tersedia untuk retry judul")
+    provider=scoring_provider["provider"]
+    model=scoring_provider["model"]
+    kind=scoring_provider.get("kind")
+    prompt=(
+        "WAJIB mengisi judul_hook. Judul tidak boleh kosong. "
+        "Buat judul Bahasa Indonesia maksimal 8 kata, berbentuk pertanyaan atau pernyataan mengejutkan, "
+        "dan harus bisa diverifikasi dari ucapan. Jangan membuat klaim baru. "
+        "Balas JSON murni: {\"judul_hook\":\"...\"}. "
+        "Alasan klip: "+str(reason)+". Transkrip klip: "+str(spoken_excerpt)
+    )
+    if kind=="gemini":
+        url="https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent?key="+urllib.parse.quote(gemini_key)
+        payload={"contents":[{"parts":[{"text":prompt}]}],
+                 "generationConfig":{"temperature":0.2,"responseMimeType":"application/json"}}
+        _,body=post_json(url,payload)
+        answer=json.loads(body)["candidates"][0]["content"]["parts"][0]["text"]
+    else:
+        if kind=="zai":
+            key,url=zai_key,"https://api.z.ai/api/paas/v4/chat/completions"
+        elif kind=="openrouter":
+            key,url=openrouter_key,"https://openrouter.ai/api/v1/chat/completions"
+        else:
+            key,url=openai_key,"https://api.openai.com/v1/chat/completions"
+        payload={"model":model,"messages":[{"role":"user","content":prompt}],
+                 "temperature":0.2,"response_format":{"type":"json_object"}}
+        if kind=="zai": payload["thinking"]={"type":"disabled"}
+        _,body=post_json(url,payload,{"Authorization":"Bearer "+key})
+        answer=json.loads(body)["choices"][0]["message"]["content"]
+    data=json.loads(answer)
+    if not isinstance(data,dict):
+        raise ValueError("response retry judul bukan object JSON")
+    return " ".join(str(data.get("judul_hook","")).split())
+
 
 scoring_provider = None
 provider_specs = []
