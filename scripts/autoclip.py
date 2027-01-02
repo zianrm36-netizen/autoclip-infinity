@@ -1672,7 +1672,13 @@ for item in results:
         "findings": findings, "status": "REPORT_ONLY"
     })
 
-score_lines = ["SUMBER SKORING: " + scoring_source, "LAPORAN SKOR MOMEN", "==================", ""]
+title_fallback_count=sum(1 for item in results if item.get("title_origin")=="fallback")
+title_original_count=max(0,len(results)-title_fallback_count)
+score_lines = [
+    "SUMBER SKORING: " + scoring_source,
+    f"RINGKASAN JUDUL: asli={title_original_count}; fallback={title_fallback_count}",
+    "LAPORAN SKOR MOMEN", "==================", ""
+]
 if provider_failures:
     failure_heading = "RIWAYAT KEGAGALAN PROVIDER SEBELUM BERHASIL:" if selected else "SKORING GAGAL SEMUA PROVIDER:"
     score_lines.extend([failure_heading, *["- " + item for item in provider_failures], ""])
@@ -1686,10 +1692,49 @@ for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), rev
         f"Alasan: {item.get('evidence', '')}", f"Judul hook: {item.get('hook', '')}",
         f"Waktu: {item['start_seconds']:.2f}s - {item['end_seconds']:.2f}s",
         f"Layout: {item.get('layout','tidak diketahui')} — {item.get('layout_reason','')}",
+        f"Deteksi wajah: frame terbaca={item.get('face_detection',{}).get('frames_read',0)}; frame ada wajah={item.get('face_detection',{}).get('frames_with_faces',0)}; posisi rata-rata={item.get('face_detection',{}).get('average_face_position')}",
+        f"Status judul: {item.get('title_origin','asli')}",
         f"Zoom aktif: {item.get('zoom',{}).get('active',False)} | punch-in: {item.get('zoom',{}).get('punches',0)} | skala maksimal: {item.get('zoom',{}).get('max_scale',1.0):.2f}x",
         "B-roll: " + ("; ".join(f"{b['detik']}s | {b['kata_kunci']} | {b['pageURL']}" for b in item.get('broll',[])) if item.get('broll') else "tidak ada (" + str(item.get("broll_reason","alasan tidak tersedia")) + ")"), ""
     ])
-(output / "laporan-skor.txt").write_text("\n".join(score_lines), encoding="utf-8")
+score_report_path=output/"laporan-skor.txt"
+score_report_path.write_text("\n".join(score_lines)+"\n",encoding="utf-8")
+
+# Keep the artifact allowlist intentionally narrow: only final klip-*.mp4 and score report.
+upload_dir=Path("upload")
+if upload_dir.exists():
+    shutil.rmtree(upload_dir)
+upload_dir.mkdir(parents=True,exist_ok=True)
+upload_clips=[]
+for item in results:
+    clip_path=output/item["file"]
+    if item.get("rendered") and clip_path.is_file() and clip_path.name.startswith("klip-") and clip_path.suffix==".mp4":
+        upload_clips.append(clip_path)
+clip_size_lines=[]
+for clip_path in upload_clips:
+    clip_size=clip_path.stat().st_size
+    print(f"UPLOAD SIZE: {clip_path.name} = {clip_size} bytes ({clip_size/1024/1024:.2f} MiB)")
+    clip_size_lines.append(f"Ukuran {clip_path.name}: {clip_size} bytes ({clip_size/1024/1024:.2f} MiB)")
+base_report=score_report_path.read_text(encoding="utf-8").rstrip()+"\n"
+size_section="\nUKURAN FILE FINAL:\n"+"\n".join(clip_size_lines)+"\n"
+total_bytes=sum(p.stat().st_size for p in upload_clips)
+# Iterate because the total-size line itself contributes to the report's final size.
+total_line=""
+for _ in range(4):
+    candidate_text=base_report+size_section+f"Total folder upload/: {total_bytes} bytes ({total_bytes/1024/1024:.2f} MiB)\n"
+    next_total=sum(p.stat().st_size for p in upload_clips)+len(candidate_text.encode("utf-8"))
+    if next_total==total_bytes:
+        break
+    total_bytes=next_total
+total_line=f"Total folder upload/: {total_bytes} bytes ({total_bytes/1024/1024:.2f} MiB)"
+score_report_path.write_text(base_report+size_section+total_line+"\n",encoding="utf-8")
+for clip_path in upload_clips:
+    shutil.copy2(clip_path,upload_dir/clip_path.name)
+shutil.copy2(score_report_path,upload_dir/score_report_path.name)
+actual_upload_bytes=sum(p.stat().st_size for p in upload_dir.iterdir() if p.is_file())
+print(f"UPLOAD FOLDER SIZE: {actual_upload_bytes} bytes ({actual_upload_bytes/1024/1024:.2f} MiB); files={len(list(upload_dir.iterdir()))}")
+if actual_upload_bytes!=total_bytes:
+    print(f"UPLOAD SIZE NOTE: measured total differs from report estimate ({actual_upload_bytes} vs {total_bytes} bytes)")
 
 report = {
     "source": str(source), "requested_clips": wanted,
