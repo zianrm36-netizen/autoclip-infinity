@@ -599,6 +599,7 @@ def finalize_clip_encoding(path):
     command=[
         "ffmpeg","-y","-hide_banner","-i",str(path),
         "-map","0:v:0","-map","0:a:0?",
+        "-af","loudnorm=I=-14:TP=-1:LRA=11,afade=t=out:st="+f"{max(0.0,float(subprocess.run(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',str(path)],capture_output=True,text=True).stdout.strip() or 0)-0.2):.3f}"+":d=0.2",
         "-c:v","libx264","-preset","slow","-crf","28",
         "-maxrate","1200k","-bufsize","2400k","-profile:v","high",
         "-pix_fmt","yuv420p","-c:a","aac","-b:a","64k",
