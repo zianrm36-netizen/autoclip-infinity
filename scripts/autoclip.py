@@ -480,8 +480,16 @@ def detect_faces(video, clip_start, clip_duration, words=None):
                 switch_count+=1
         elif len(faces)==1:
             chosen=faces[0]
+            previous_id=selected_id
             selected_id=chosen["id"]
-            x,y,w,h=chosen["box"]; last_center=(x+w/2,y+h/2,w,h)
+            x,y,w,h=chosen["box"]
+            new_center=(x+w/2,y+h/2,w,h)
+            if previous_id is not None and previous_id!=selected_id and last_center is not None:
+                pan_from=last_center; pan_to=new_center; pan_start=t
+                switch_count+=1
+                switch_events.append({"t":t,"from":previous_id,"track":selected_id,"shot_cut":False,"single_face":True})
+            elif pan_start is None:
+                last_center=new_center
             last_face_box=chosen["box"]
             pending_id=None; pending_since=None
         elif len(faces)>=2 and mesh_context is not None:
