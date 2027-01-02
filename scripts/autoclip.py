@@ -736,7 +736,7 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
     slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
     zoom=f"min(1.25\\,if(lt(t\\,3)\\,{slow}\\,{punch}))"
     cw=f"max(2,2*trunc(({min(sw,int(sh*9/16))})/({zoom})/2))"; ch=f"max(2,2*trunc(({sh})/({zoom})/2))"
-    x=f"max(0,min(iw-({cw}),({cx})-({cw})/2))"; y=f"max(0,min(ih-({ch}),({cy})-({ch})*0.58))"
+    x=f"max(0,min(iw-({cw}),({cx})-({cw})/2))"; y=f"max(0,min(ih-({ch}),({cy})-({group[0].get('fh',0):.2f})/2-({ch})*0.08))"
     return f"crop=w='{cw}':h='{ch}':x='{x}':y='{y}',scale=720:1280",{"active":True,"punches":len(events),"max_scale":1.18 if events else 1.12}
 
 
@@ -1627,7 +1627,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         face_list=face_data.get("faces",[]) if isinstance(face_data,dict) else face_data
         if requested_layout=="auto":
             chosen_layout="fokus_wajah"
-            layout_reason="wajah terbesar; tracking per shot" if face_list else "tracking wajah kosong; center-crop zoom fallback"
+            layout_reason="speaker-aware crop; track mulut + energi audio; pan 0,3s" if face_list else "wajah tidak terdeteksi; center-crop zoom fallback"
         elif requested_layout=="fokus_wajah" and not face_list:
             chosen_layout="fokus_wajah"; layout_reason="wajah tidak ditemukan; center-crop zoom fallback tetap aktif"
         elif requested_layout=="split":
