@@ -394,6 +394,31 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         print("FACE DETECTION TRACEBACK LENGKAP:\n"+traceback.format_exc())
         raise
 
+def finalize_clip_encoding(path):
+    """Apply the requested compact, broadly compatible final MP4 encoding."""
+    path=Path(path)
+    temp=path.with_name(path.stem+".final-encoding.mp4")
+    command=[
+        "ffmpeg","-y","-hide_banner","-i",str(path),
+        "-map","0:v:0","-map","0:a:0?",
+        "-c:v","libx264","-preset","slow","-crf","28",
+        "-maxrate","1200k","-bufsize","2400k","-profile:v","high",
+        "-pix_fmt","yuv420p","-c:a","aac","-b:a","64k",
+        "-ar","44100","-ac","2","-movflags","+faststart",str(temp)
+    ]
+    try:
+        subprocess.run(command,check=True,capture_output=True,text=True,timeout=600)
+        if not temp.is_file() or temp.stat().st_size==0:
+            raise RuntimeError("FFmpeg tidak menghasilkan file final")
+        temp.replace(path)
+        print(f"FINAL ENCODE: {path.name}; size_bytes={path.stat().st_size}")
+        return path.stat().st_size
+    except Exception:
+        temp.unlink(missing_ok=True)
+        print("FINAL ENCODE TRACEBACK:\n"+traceback.format_exc())
+        raise
+
+
 def trim_silence_video(video_path, clip_start, clip_end, words, clip_index):
     """Remove >0.7s silent intervals and remap word timestamps to the compacted timeline."""
     duration = clip_end - clip_start
@@ -1437,10 +1462,11 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     except Exception as layout_error:
         chosen_layout = "fit_penuh" if requested_layout=="fit_penuh" else "fokus_wajah"
         full_trace=traceback.format_exc()
-        face_data={"samples":[],"faces":[],"shots":[0.0],"error":str(layout_error)}
+        face_data={"samples":[],"faces":[],"shots":[0.0],"error":str(layout_error),
+                   "stats":{"frames_read":0,"frames_with_faces":0,"average_face_position":None}}
         print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
         print("FACE DETECTION TRACEBACK LENGKAP:\n"+full_trace)
-        layout_reason=f"deteksi wajah gagal: {type(layout_error).__name__}: {layout_error}\n{full_trace}"
+        layout_reason=f"deteksi wajah gagal: {type(layout_error).__name__}: {redact_secrets(layout_error)}"
     print(f"LAYOUT klip {index}: {chosen_layout} — {layout_reason}")
     # AI-generated B-roll plan: concrete, searchable moments only; zero is valid.
     broll_plan, broll_assets, graphics = [], [], []
@@ -1594,6 +1620,13 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         except Exception as render_error:
             ok, error = False, f"{type(render_error).__name__}: {redact_secrets(render_error)}"
         installed_broll = []
+    if ok:
+        try:
+            finalize_clip_encoding(target)
+        except Exception as encode_error:
+            ok=False
+            error=f"final encoding gagal: {type(encode_error).__name__}: {redact_secrets(encode_error)}"
+            print(f"FINAL ENCODE ERROR klip {index}: {error}; klip ditandai gagal")
     broll_report = [
         {"detik":x["detik_mulai"],"kata_kunci":x["kata_kunci"],"pageURL":x["pageURL"]}
         for x,_,_ in installed_broll
@@ -1604,6 +1637,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         "end_seconds": round(end, 2), "score": score, "evidence": evidence,
         "hook": hook, "title_origin": title_origin, "rendered": bool(ok), "render_error": error,
         "layout": chosen_layout, "layout_reason": layout_reason,
+        "face_detection": (face_data.get("stats",{"frames_read":0,"frames_with_faces":0,"average_face_position":None}) if isinstance(face_data,dict) else {"frames_read":0,"frames_with_faces":0,"average_face_position":None}),
         "zoom": (face_data.get("_zoom_report",{"active":False,"punches":0,"max_scale":1.0}) if isinstance(face_data,dict) else {"active":False,"punches":0,"max_scale":1.0}),
         "broll": broll_report, "broll_reason": broll_reason,
         "caption_file": f"caption-klip-{index}.txt"
