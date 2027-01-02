@@ -1468,7 +1468,8 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                    "stats":{"frames_read":0,"frames_with_faces":0,"average_face_position":None}}
         print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
         print("FACE DETECTION TRACEBACK LENGKAP:\n"+full_trace)
-        layout_reason=f"deteksi wajah gagal: {type(layout_error).__name__}: {re.sub(r'\\s+',' ',redact_secrets(layout_error)).strip()}"
+        error_summary=re.sub(r"\s+"," ",redact_secrets(layout_error)).strip()
+        layout_reason=f"deteksi wajah gagal: {type(layout_error).__name__}: {error_summary}"
     print(f"LAYOUT klip {index}: {chosen_layout} — {layout_reason}")
     # AI-generated B-roll plan: concrete, searchable moments only; zero is valid.
     broll_plan, broll_assets, graphics = [], [], []
