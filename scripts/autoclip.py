@@ -1131,6 +1131,8 @@ def legacy_selection():
             break
     return chosen
 
+video_profile = classify_video_type(transcript_segments, video_title)
+print("VIDEO TYPE: " + json.dumps(video_profile, ensure_ascii=False))
 scoring_source = "fallback (semua AI gagal)"
 range_start = max(0.0, float(os.environ.get("MENIT_AWAL", "0") or 0) * 60.0)
 range_end_input = max(0.0, float(os.environ.get("MENIT_AKHIR", "0") or 0) * 60.0)
@@ -1144,9 +1146,9 @@ scoring_prompt = (
     "dengan bentuk {\"candidates\":[{\"start\":angka_detik,\"end\":angka_detik,"
     "\"skor\":0-100,\"alasan\":\"satu kalimat Bahasa Indonesia\","
     "\"judul_hook\":\"maksimal 8 kata\"}]}. Berikan hingga " + str(wanted * 3) +
-    " kandidat. Setiap kandidat wajib berdurasi 30-60 detik, berada hanya dalam rentang detik "
+    " kandidat. Setiap kandidat wajib berdurasi 30-55 detik, berada hanya dalam rentang detik "
     + str(round(range_start, 2)) + "-" + str(round(range_end, 2))
-    + " dari video. Rentang skor 40-95. Setelah kandidat diurutkan: peringkat 1 boleh 90-95, "
+    + " dari video. Skor objektif 0-100; skor di bawah 75 tidak boleh dipilih. Jenis video: " + video_profile["type"] + ". Kebijakan: " + video_profile["policy"] + ". Setelah kandidat diurutkan: peringkat 1 boleh 90-95, "
     "peringkat 2 maksimal 85, peringkat 3 ke bawah maksimal 80. Jangan beri skor di bawah 40. "
     "Perkenalan narasumber, sapaan/pembukaan, basa-basi, dan kartu nama/jabatan pada awal video "
     "wajib mendapat skor maksimal 30; jangan pilih bagian tersebut sebagai kandidat unggulan. "
@@ -1224,8 +1226,8 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
             hook = " ".join(str(candidate.get("judul_hook","")).split())
             # Keep valid moments even when their title is missing or poor; repair
             # the title once per clip with the same provider, then use evidence fallback.
-            if (range_start <= start < end <= range_end and 30 <= end-start <= 60
-                    and 40 <= score <= 95 and reason):
+            if (range_start <= start < end <= range_end and 30 <= end-start <= 55
+                    and 75 <= score <= 100 and reason):
                 valid.append({"start":start,"end":end,"skor":score,
                               "alasan":reason,"judul_hook":hook})
         except (KeyError, TypeError, ValueError):
@@ -1243,7 +1245,7 @@ def provider_response(provider, model, url, payload, headers=None, gemini=False)
         if len(selected_candidates) >= wanted:
             break
     if len(selected_candidates) < wanted:
-        raise ValueError(f"kandidat valid hanya {len(selected_candidates)}/{wanted}")
+        print(f"QUALITY GATE: hanya {len(selected_candidates)}/{wanted} kandidat lolos; jumlah klip tidak dipaksakan")
     print(f"SKORING BERHASIL: {provider} model={model}; HTTP status={status}")
     return selected_candidates
 
@@ -1408,7 +1410,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     title_reasons=[]
     if not hook:
         title_reasons.append("judul kosong")
-    if len(hook.split())>12:
+    if len(hook.split())>8:
         title_reasons.append(f"judul lebih dari 12 kata ({len(hook.split())})")
     if hook and hook.casefold() in used_hook_titles:
         title_reasons.append("judul sama persis dengan judul klip lain")
@@ -1419,7 +1421,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
             retry_reasons=[]
             if not retry_hook:
                 retry_reasons.append("judul retry kosong")
-            if len(retry_hook.split())>12:
+            if len(retry_hook.split())>8:
                 retry_reasons.append(f"judul retry lebih dari 12 kata ({len(retry_hook.split())})")
             if retry_hook and retry_hook.casefold() in used_hook_titles:
                 retry_reasons.append("judul retry sama persis dengan judul klip lain")
@@ -1677,7 +1679,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     if os.environ.get("BROLL", "ya") == "ya":
         try:
             bprompt = (
-                "Pilih maksimal 3 momen konkret yang bisa divisualkan dengan stock footage. "
+                "Pilih maksimal 3 momen konkret yang bisa divisualkan dengan stock footage. Beri skor_relevansi 0-100; hanya pilih momen dengan skor minimal 80. "
                 "Keyword wajib harfiah sesuai isi ucapan, bukan metafora/analogi visual. "
                 "Dilarang balloon, model, building, abstract, concept. "
                 "Jangan gunakan moving, running, speeding, walking sebagai keyword tunggal. "
@@ -1701,7 +1703,11 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                     matches = [w for w in clip_words
                                if re.sub(r"[^\w]+","",str(w.get("text","")).casefold()) == trigger_norm]
                     if not trigger_norm or not matches:
-                        print(f"B-ROLL fallback klip {index} {q}: kata pemicu '{trigger}' tidak ditemukan di transkrip")
+                        print(f"B-ROLL ditolak klip {index} {q}: kata pemicu '{trigger}' tidak ditemukan di transkrip")
+                        continue
+                    relevance = int(moment.get("skor_relevansi", 0))
+                    if relevance < 80:
+                        print(f"B-ROLL ditolak klip {index} {q}: relevansi {relevance}/100 di bawah 80")
                         continue
                     if not (2 <= len(q.split()) <= 3):
                         continue
@@ -1719,7 +1725,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                 if len(broll_plan) >= 3:
                     break
                 try:
-                    if not (3.0 <= t <= clip_duration-3.0) or t-last_broll < 8.0:
+                    if not (3.0 <= t <= clip_duration-3.0) or t-last_broll < 8.0 or (len(broll_plan)+1)*3.0 > clip_duration*0.20:
                         continue
                     if any(x["kata_kunci"].lower()==q.lower() for x in broll_plan):
                         continue
@@ -1734,7 +1740,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                         print(f"B-ROLL fallback klip {index} {q}: footage duplikat dilewati")
                         continue
                     used_footage.add(url)
-                    entry = {"detik_mulai":round(t,2),"kata_kunci":q,
+                    entry = {"detik_mulai":round(t,2),"kata_kunci":q,"skor_relevansi":int(moment.get("skor_relevansi",0)),
                              "kata_pemicu":trigger,"alasan":str(moment.get("alasan","")),
                              "url":url,"pageURL":page,"footage_duration":footage_duration,"pixabay_tags":pixabay_tags}
                     broll_plan.append(entry); last_broll=t
@@ -1844,7 +1850,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
         "speaker_segments": (face_data.get("speaker_segments",[]) if isinstance(face_data,dict) else []),
         "crop_switches": (face_data.get("crop_switches",0) if isinstance(face_data,dict) else 0),
         "speaker_warning": (face_data.get("speaker_warning","") if isinstance(face_data,dict) else ""),
-        "broll": broll_report, "broll_reason": broll_reason,
+        "broll": broll_report, "broll_reason": broll_reason, "video_type": video_profile["type"], "video_type_policy": video_profile["policy"],
         "caption_file": f"caption-klip-{index}.txt"
     })
 
@@ -1895,6 +1901,7 @@ for rank, item in enumerate(sorted(results, key=lambda x: x.get("score", 0), rev
     score_lines.extend([
         f"Peringkat: {rank}", f"File: {item['file']}", f"Skor: {item.get('score', 0)}",
         f"Alasan: {item.get('evidence', '')}", f"Judul hook: {item.get('hook', '')}",
+        f"Jenis video: {item.get('video_type', video_profile['type'])} — {item.get('video_type_policy', video_profile['policy'])}",
         f"Waktu: {item['start_seconds']:.2f}s - {item['end_seconds']:.2f}s",
         f"Layout: {item.get('layout','tidak diketahui')} — {item.get('layout_reason','')}",
         f"Deteksi wajah: frame terbaca={item.get('face_detection',{}).get('frames_read',0)}; frame ada wajah={item.get('face_detection',{}).get('frames_with_faces',0)}; posisi rata-rata={item.get('face_detection',{}).get('average_face_position')}",
