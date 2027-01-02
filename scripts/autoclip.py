@@ -157,6 +157,7 @@ try:
 except Exception:
     cv2 = None
 import statistics
+import math
 import tempfile
 
 def ai_json(prompt, temperature=0.2):
@@ -286,116 +287,287 @@ def _probe_face_source(video):
 
 
 def detect_faces(video, clip_start, clip_duration, words=None):
+    """Track every MediaPipe face and select the active speaker using mouth motion × audio energy."""
     source_path = _local_video_path(video)
     exists = source_path.is_file()
     size = source_path.stat().st_size if exists else 0
     print(f"FACE SOURCE DIAGNOSTIC: path={source_path}; exists={exists}; size_bytes={size}")
-    probe_details = _probe_face_source(source_path)
+    _probe_face_source(source_path)
     if not exists:
         raise FileNotFoundError(f"Source video lokal tidak ditemukan: {source_path}")
+    if cv2 is None:
+        raise ImportError("OpenCV cv2 tidak tersedia untuk ekstraksi frame")
     try:
-        if cv2 is None:
-            raise ImportError("OpenCV cv2 gagal diimpor")
-        if not hasattr(cv2, "CascadeClassifier"):
-            raise AttributeError("cv2.CascadeClassifier tidak tersedia; cv2.__version__=" + str(getattr(cv2,"__version__","unknown")))
-        print(f"FACE DIAGNOSTIC: OpenCV cv2.__version__={getattr(cv2, '__version__', 'unknown')}")
-        working_cascade = Path.cwd() / "haarcascade_frontalface_default.xml"
-        haar_root = getattr(getattr(cv2, "data", None), "haarcascades", None)
-        cascade_path = str(working_cascade if working_cascade.is_file() else Path(haar_root or Path.cwd()) / "haarcascade_frontalface_default.xml")
-        cascade_path = str(Path(cascade_path).resolve())
-        cascade_exists = os.path.exists(cascade_path)
-        print(f"FACE DIAGNOSTIC: cascade_path_abs={cascade_path}; os.path.exists={cascade_exists}")
-        if not cascade_exists:
-            raise FileNotFoundError(f"Haar cascade XML tidak ditemukan: {cascade_path}")
-        detector = cv2.CascadeClassifier(cascade_path)
+        import mediapipe as mp
+        face_mesh_cls = mp.solutions.face_mesh.FaceMesh
+    except Exception as landmark_import_error:
+        face_mesh_cls = None
+        print(f"FACE LANDMARK UNAVAILABLE: {type(landmark_import_error).__name__}: {redact_secrets(landmark_import_error)}; fallback Haar")
+    working_cascade = Path.cwd() / "haarcascade_frontalface_default.xml"
+    haar_root = getattr(getattr(cv2, "data", None), "haarcascades", None)
+    cascade_path = str(working_cascade if working_cascade.is_file() else Path(haar_root or Path.cwd()) / "haarcascade_frontalface_default.xml")
+    detector = None
+    if face_mesh_cls is None:
+        if not hasattr(cv2, "CascadeClassifier") or not Path(cascade_path).is_file():
+            raise RuntimeError("MediaPipe FaceMesh dan OpenCV Haar fallback tidak tersedia")
+        detector = cv2.CascadeClassifier(str(Path(cascade_path).resolve()))
         if detector.empty():
-            raise ValueError(f"OpenCV gagal memuat Haar cascade: {cascade_path}")
-        samples = []
-        shot_starts = [0.0]
-        previous_gray = None
-        frames_read = 0
-        frames_with_faces = 0
-        last_ffmpeg_stderr = ""
-        sample_points = [0.10,0.30,0.50,0.70,0.90]
-        with tempfile.TemporaryDirectory(prefix="autoclip-face-") as temp_dir:
-            for sample_index, fraction in enumerate(sample_points,1):
-                relative_t = max(0.0,min(float(clip_duration),float(clip_duration)*fraction))
-                absolute_t = float(clip_start)+relative_t
-                jpg_path = Path(temp_dir)/f"face-sample-{sample_index}.jpg"
-                command = ["ffmpeg","-y","-hide_banner","-loglevel","error",
-                           "-ss",f"{absolute_t:.3f}","-i",str(source_path),
-                           "-frames:v","1","-q:v","3",str(jpg_path)]
-                try:
-                    extracted = subprocess.run(command,capture_output=True,text=True,timeout=60,check=False)
-                    last_ffmpeg_stderr=(extracted.stderr or "").strip()
-                    if extracted.returncode != 0 or not jpg_path.is_file() or jpg_path.stat().st_size == 0:
-                        print(f"FACE FRAME SKIP: t={absolute_t:.2f}s; ffmpeg_return={extracted.returncode}; stderr={redact_secrets(last_ffmpeg_stderr)[:300]}")
-                        continue
-                    frame=cv2.imread(str(jpg_path))
-                    if frame is None:
-                        print(f"FACE FRAME SKIP: t={absolute_t:.2f}s; cv2.imread gagal membaca JPG")
-                        continue
-                    frames_read += 1
-                    gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
-                    if previous_gray is not None and previous_gray.shape==gray.shape:
-                        delta=float(cv2.absdiff(previous_gray,gray).mean())
-                        if delta>=26.0 and relative_t-shot_starts[-1]>=0.35:
-                            shot_starts.append(relative_t)
-                            print(f"FACE SHOT CUT: t={relative_t:.2f}s frame_delta={delta:.1f}")
-                    previous_gray=gray
-                    faces=detector.detectMultiScale(gray,scaleFactor=1.1,minNeighbors=5,minSize=(40,40))
-                    face_list=sorted([(int(x),int(y),int(w),int(h)) for x,y,w,h in faces],
-                                     key=lambda item:item[2]*item[3],reverse=True)
-                    if face_list:
-                        frames_with_faces += 1
-                    samples.append({"t":relative_t,"faces":face_list,
-                                    "width":int(frame.shape[1]),"height":int(frame.shape[0])})
-                    print(f"FACE FRAME OK: t={absolute_t:.2f}s; faces_found={len(face_list)}")
-                except Exception as frame_error:
-                    print(f"FACE FRAME SKIP: t={absolute_t:.2f}s; {type(frame_error).__name__}: {redact_secrets(frame_error)}")
-                    continue
-        if frames_read == 0:
-            raise RuntimeError("Tidak ada frame yang berhasil diekstrak/dibaca dari 5 titik tes. " +
-                               "stderr ffmpeg percobaan terakhir: " + (last_ffmpeg_stderr or "(kosong)"))
-        ordered=sorted(words or [],key=lambda x:float(x.get("start",0)))
-        for left,right in zip(ordered,ordered[1:]):
-            gap=float(right.get("start",0))-float(left.get("end",0))
-            boundary=float(right.get("start",0))
-            if gap>0.8 and 0<boundary<clip_duration:
-                shot_starts.append(boundary)
-                print(f"FACE SHOT CUT: jeda transkrip {gap:.2f}s pada {boundary:.2f}s")
-        shot_starts=sorted(set(round(x,3) for x in shot_starts))
-        tracked=[]
-        for idx,sample in enumerate(samples):
-            if not sample["faces"]:
-                continue
-            shot=max(i for i,start in enumerate(shot_starts) if start<=sample["t"])
-            nearby_samples=samples[max(0,idx-2):idx+3]
-            near=[((p["faces"][0][0]+p["faces"][0][2]/2),
-                   (p["faces"][0][1]+p["faces"][0][3]/2),
-                   p["faces"][0][2],p["faces"][0][3])
-                  for p in nearby_samples if p["faces"] and
-                  max(i for i,start in enumerate(shot_starts) if start<=p["t"])==shot]
-            vals=[sum(v[k] for v in near)/len(near) for k in range(4)]
-            tracked.append({"t":sample["t"],"cx":vals[0],"cy":vals[1],
-                            "fw":vals[2],"fh":vals[3],"shot":shot})
-        found=[face for sample in samples for face in sample["faces"]]
-        positions=[(x+w/2,y+h/2) for x,y,w,h in found]
-        average_position=(
-            {"x":round(sum(p[0] for p in positions)/len(positions),1),
-             "y":round(sum(p[1] for p in positions)/len(positions),1)}
-            if positions else None
+            raise RuntimeError("OpenCV Haar cascade gagal dimuat")
+    # Audio is decoded once to mono float PCM; RMS is measured on the same 0.5s windows.
+    audio_samples = []
+    try:
+        raw_audio = subprocess.run(
+            ["ffmpeg","-v","error","-ss",f"{float(clip_start):.3f}","-t",f"{float(clip_duration):.3f}",
+             "-i",str(source_path),"-vn","-ac","1","-ar","8000","-f","f32le","pipe:1"],
+            capture_output=True,timeout=90,check=True
+        ).stdout
+        import array
+        audio_samples = array.array("f")
+        audio_samples.frombytes(raw_audio[:len(raw_audio)-(len(raw_audio)%4)])
+        if sys.byteorder != "little":
+            audio_samples.byteswap()
+    except Exception as audio_error:
+        print(f"SPEAKER AUDIO fallback: {type(audio_error).__name__}: {redact_secrets(audio_error)}; speaker switching disabled")
+    def audio_rms(relative_t):
+        if not audio_samples:
+            return 0.0
+        left=max(0,int((relative_t-0.5)*8000))
+        right=min(len(audio_samples),int(relative_t*8000))
+        if right<=left:
+            return 0.0
+        return math.sqrt(sum(float(v)*float(v) for v in audio_samples[left:right])/(right-left))
+    samples=[]
+    shot_starts=[0.0]
+    frames_read=0
+    frames_with_faces=0
+    last_ffmpeg_stderr=""
+    tracks={}
+    next_track_id=1
+    previous_gray=None
+    frame_count=max(1,int(math.ceil(float(clip_duration)*8.0)))
+    with tempfile.TemporaryDirectory(prefix="autoclip-speaker-") as temp_dir:
+        frame_pattern=str(Path(temp_dir)/"frame-%06d.jpg")
+        extract=subprocess.run(
+            ["ffmpeg","-y","-hide_banner","-loglevel","error","-ss",f"{float(clip_start):.3f}",
+             "-i",str(source_path),"-t",f"{float(clip_duration):.3f}",
+             "-vf","fps=8","-frames:v",str(frame_count),"-q:v","3",frame_pattern],
+            capture_output=True,text=True,timeout=max(90,int(clip_duration)*4+30),check=False
         )
-        stats={"frames_read":frames_read,"frames_with_faces":frames_with_faces,
-               "average_face_position":average_position}
-        print("FACE DETECTION SUMMARY: "+json.dumps(stats,ensure_ascii=False))
-        if not found:
-            return {"samples":[],"faces":[],"shots":shot_starts,"error":"wajah tidak terdeteksi","stats":stats}, "wajah tidak terdeteksi"
-        print(f"FACE TRACK: {len(tracked)} titik; {len(shot_starts)} shot; smoothing 5 frame")
-        return {"samples":tracked,"faces":found,"shots":shot_starts,"error":"","stats":stats}, ""
-    except Exception:
-        print("FACE DETECTION TRACEBACK LENGKAP:\n"+traceback.format_exc())
-        raise
+        last_ffmpeg_stderr=(extract.stderr or "").strip()
+        frame_paths=sorted(Path(temp_dir).glob("frame-*.jpg"))
+        if extract.returncode != 0 and not frame_paths:
+            raise RuntimeError("FFmpeg gagal mengekstrak frame 8 fps: "+redact_secrets(last_ffmpeg_stderr))
+        mesh_context = face_mesh_cls(static_image_mode=True,max_num_faces=8,refine_landmarks=True,
+                                     min_detection_confidence=0.5) if face_mesh_cls else None
+        try:
+            for frame_index,jpg_path in enumerate(frame_paths):
+                relative_t=min(float(clip_duration),frame_index/8.0)
+                frame=cv2.imread(str(jpg_path))
+                if frame is None:
+                    continue
+                frames_read+=1
+                height,width=frame.shape[:2]
+                gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+                if previous_gray is not None and previous_gray.shape==gray.shape:
+                    delta=float(cv2.absdiff(previous_gray,gray).mean())
+                    if delta>=30.0 and relative_t-shot_starts[-1]>=0.35:
+                        shot_starts.append(relative_t)
+                        print(f"FACE SHOT CUT: t={relative_t:.2f}s frame_delta={delta:.1f}; crop reset immediate")
+                previous_gray=gray
+                detected=[]
+                if mesh_context:
+                    rgb=cv2.cvtColor(frame,cv2.COLOR_BGR2RGB)
+                    result=mesh_context.process(rgb)
+                    for landmarks in (result.multi_face_landmarks or []):
+                        pts=landmarks.landmark
+                        xs=[p.x*width for p in pts]; ys=[p.y*height for p in pts]
+                        x1=max(0.0,min(xs)); x2=min(float(width),max(xs))
+                        y1=max(0.0,min(ys)); y2=min(float(height),max(ys))
+                        # MediaPipe FaceMesh inner/outer lip landmarks: 13/14 and 61/291.
+                        mouth_gap=math.hypot((pts[13].x-pts[14].x)*width,(pts[13].y-pts[14].y)*height)
+                        mouth_width=max(1.0,math.hypot((pts[61].x-pts[291].x)*width,(pts[61].y-pts[291].y)*height))
+                        mouth_ratio=mouth_gap/mouth_width
+                        if x2>x1 and y2>y1:
+                            detected.append({"box":(x1,y1,x2-x1,y2-y1),"mouth":float(mouth_ratio)})
+                elif detector is not None:
+                    gray_small=gray
+                    for x,y,w,h in detector.detectMultiScale(gray_small,scaleFactor=1.1,minNeighbors=5,minSize=(40,40)):
+                        detected.append({"box":(float(x),float(y),float(w),float(h)),"mouth":None})
+                # Greedy identity association by IoU and normalized center displacement.
+                unmatched=set(tracks)
+                assignments=[]
+                for face in detected:
+                    x,y,w,h=face["box"]; cx=x+w/2; cy=y+h/2
+                    best_id=None; best_cost=1e9
+                    for tid in list(unmatched):
+                        old=tracks[tid]["last_box"]
+                        ox,oy,ow,oh=old; ocx=ox+ow/2; ocy=oy+oh/2
+                        ix=max(0.0,min(x+w,ox+ow)-max(x,ox)); iy=max(0.0,min(y+h,oy+oh)-max(y,oy))
+                        union=w*h+ow*oh-ix*iy
+                        iou=ix*iy/union if union>0 else 0.0
+                        scale=max(1.0,(h+oh)/2)
+                        distance=math.hypot(cx-ocx,cy-ocy)/scale
+                        cost=(1.0-iou)+0.35*distance+0.15*abs(math.log(max(1.0,w)/max(1.0,ow)))
+                        if distance<1.8 and cost<best_cost:
+                            best_cost=cost; best_id=tid
+                    if best_id is None:
+                        best_id=f"T{next_track_id}"; next_track_id+=1
+                        tracks[best_id]={"mouth":[],"xs":[],"last_box":face["box"],"last_t":relative_t}
+                    else:
+                        unmatched.discard(best_id)
+                    tr=tracks[best_id]
+                    tr["last_box"]=face["box"]; tr["last_t"]=relative_t
+                    tr["xs"].append(cx)
+                    if face["mouth"] is not None:
+                        tr["mouth"].append((relative_t,face["mouth"]))
+                    assignments.append({"id":best_id,"box":face["box"],"mouth":face["mouth"]})
+                # Expire tracks after a brief occlusion; identity is still preserved through short gaps.
+                for tid in list(unmatched):
+                    if relative_t-tracks[tid]["last_t"]>0.75:
+                        del tracks[tid]
+                if assignments:
+                    frames_with_faces+=1
+                samples.append({"t":relative_t,"shot":len(shot_starts)-1,"faces":assignments,
+                                "width":width,"height":height})
+        finally:
+            if mesh_context:
+                mesh_context.close()
+    if frames_read==0:
+        raise RuntimeError("Tidak ada frame yang berhasil dibaca pada sampling 8 fps. "+(last_ffmpeg_stderr or "(stderr kosong)"))
+    # Score every overlapping 0.5s window: mouth-ratio variance multiplied by audio RMS.
+    def score_track(tid,window_end):
+        tr=tracks.get(tid,{})
+        values=[v for t,v in tr.get("mouth",[]) if window_end-0.5<=t<=window_end]
+        if len(values)<3:
+            return 0.0
+        variance=statistics.pvariance(values)
+        energy=audio_rms(window_end)
+        return variance*energy if energy>=0.008 else 0.0
+    selected_id=None
+    pending_id=None
+    pending_since=None
+    last_center=None
+    last_face_box=None
+    last_shot=0
+    switch_count=0
+    selected_frames=[]
+    switch_events=[]
+    segments=[]
+    segment_start=0.0
+    segment_track=None
+    segment_x=[]
+    pan_from=None
+    pan_to=None
+    pan_start=None
+    # Frame-by-frame decision. A challenger must remain top-scoring for >=0.8s.
+    for sample in samples:
+        t=sample["t"]; shot=sample["shot"]; faces=sample["faces"]
+        face_by_id={}
+        for face in faces:
+            x,y,w,h=face["box"]; face_by_id[face["id"]]=(x+w/2,y+h/2,w,h)
+        shot_changed=shot!=last_shot
+        if shot_changed:
+            last_shot=shot
+            pending_id=None; pending_since=None
+            if faces:
+                # A hard shot cut resets immediately; choose a visible face as the new shot anchor.
+                chosen=sorted(faces,key=lambda f:f["box"][2]*f["box"][3],reverse=True)[0]
+                selected_id=chosen["id"]
+                x,y,w,h=chosen["box"]; last_center=(x+w/2,y+h/2,w,h)
+                last_face_box=chosen["box"]
+                pan_from=pan_to=last_center; pan_start=t
+                switch_events.append({"t":t,"track":selected_id,"shot_cut":True})
+                switch_count+=1
+        elif len(faces)==1:
+            chosen=faces[0]
+            selected_id=chosen["id"]
+            x,y,w,h=chosen["box"]; last_center=(x+w/2,y+h/2,w,h)
+            last_face_box=chosen["box"]
+            pending_id=None; pending_since=None
+        elif len(faces)>=2 and mesh_context is not None:
+            scored=[(score_track(tid,t),tid) for tid in face_by_id]
+            scored.sort(key=lambda item:(item[0],face_by_id[item[1]][2]*face_by_id[item[1]][3]),reverse=True)
+            best_score,best_id=scored[0]
+            if best_score>=1e-6:
+                if best_id==selected_id:
+                    pending_id=None; pending_since=None
+                elif best_id==pending_id:
+                    if pending_since is not None and t-pending_since>=0.8:
+                        old_id=selected_id
+                        selected_id=best_id
+                        old_box=last_center
+                        new_box=face_by_id[best_id]
+                        pan_from=old_box or new_box; pan_to=new_box; pan_start=t
+                        switch_count+=1
+                        switch_events.append({"t":t,"from":old_id,"track":best_id,"shot_cut":False})
+                        pending_id=None; pending_since=None
+                else:
+                    pending_id=best_id; pending_since=t
+            else:
+                pending_id=None; pending_since=None
+        elif len(faces)>=2 and face_mesh_cls is None:
+            # No mouth landmarks: never guess a speaker from face size or audio alone.
+            pending_id=None; pending_since=None
+        if selected_id in face_by_id:
+            current=face_by_id[selected_id]
+            if pan_start is not None and pan_from is not None and pan_to is not None and t-pan_start<0.3:
+                alpha=max(0.0,min(1.0,(t-pan_start)/0.3))
+                current=tuple(pan_from[i]+(pan_to[i]-pan_from[i])*alpha for i in range(4))
+            else:
+                pan_from=pan_to=current
+                pan_start=None
+            last_center=current
+            last_face_box=(current[0]-current[2]/2,current[1]-current[3]/2,current[2],current[3])
+        elif last_center is not None:
+            current=last_center
+        else:
+            current=None
+        if current:
+            cx,cy,fw,fh=current
+            selected_frames.append({"t":t,"cx":float(cx),"cy":float(cy),"fw":float(fw),"fh":float(fh),
+                                    "shot":shot,"track":selected_id})
+            segment_x.append(float(cx))
+        else:
+            selected_frames.append({"t":t,"cx":None,"cy":None,"fw":None,"fh":None,"shot":shot,"track":selected_id})
+        if selected_id!=segment_track:
+            if segment_track is not None:
+                segments.append({"start":segment_start,"end":t,"track":segment_track,
+                                 "x":sum(segment_x)/len(segment_x) if segment_x else None})
+            segment_track=selected_id; segment_start=t; segment_x=[]
+    if segment_track is not None:
+        segments.append({"start":segment_start,"end":float(clip_duration),"track":segment_track,
+                         "x":sum(segment_x)/len(segment_x) if segment_x else None})
+    # Carry the last known crop through face-free frames; fill only the first anchor with center.
+    for idx,item in enumerate(selected_frames):
+        if item["cx"] is None:
+            prior=next((p for p in reversed(selected_frames[:idx]) if p["cx"] is not None),None)
+            if prior:
+                for key in ("cx","cy","fw","fh"):
+                    item[key]=prior[key]
+            else:
+                item.update({"cx":samples[idx]["width"]/2,"cy":samples[idx]["height"]/2,
+                             "fw":0.0,"fh":0.0})
+    found=[face["box"] for sample in samples for face in sample["faces"]]
+    positions=[(x+w/2,y+h/2) for x,y,w,h in found]
+    average_position=({"x":round(sum(p[0] for p in positions)/len(positions),1),
+                       "y":round(sum(p[1] for p in positions)/len(positions),1)} if positions else None)
+    stats={"frames_read":frames_read,"frames_with_faces":frames_with_faces,
+           "average_face_position":average_position,"sampling_fps":8,
+           "face_landmarks":"MediaPipe FaceMesh" if face_mesh_cls else "OpenCV Haar (mouth unavailable)"}
+    if not found:
+        return {"samples":[],"faces":[],"shots":shot_starts,"speaker_segments":[],"crop_switches":0,
+                "stats":stats,"error":"wajah tidak terdeteksi"}, "wajah tidak terdeteksi"
+    if face_mesh_cls is None and any(len(s["faces"])>1 for s in samples):
+        warning="landmark mulut tidak tersedia; multi-face speaker switching disabled, crop dipertahankan"
+    else:
+        warning=""
+    speaker_segments=[{"start":round(x["start"],2),"end":round(x["end"],2),
+                       "track":x["track"],"x":round(x["x"],1) if x["x"] is not None else None}
+                      for x in segments]
+    print("SPEAKER SEGMENTS: "+json.dumps(speaker_segments,ensure_ascii=False))
+    print(f"SPEAKER CROP SWITCHES: {switch_count}; landmark={stats['face_landmarks']}; warning={warning or 'none'}")
+    return {"samples":selected_frames,"faces":found,"shots":shot_starts,"speaker_segments":speaker_segments,
+            "crop_switches":switch_count,"speaker_warning":warning,"stats":stats,"error":""}, warning
 
 def finalize_clip_encoding(path):
     """Apply the requested compact, broadly compatible final MP4 encoding."""
