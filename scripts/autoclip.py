@@ -19,6 +19,8 @@ import urllib.parse
 
 started = time.monotonic()
 source = Path(os.environ["SOURCE_VIDEO"])
+if re.match(r"^https?://", str(source), re.IGNORECASE):
+    source = _local_video_path(source)
 output = Path("work/output")
 output.mkdir(parents=True, exist_ok=True)
 wanted = max(1, min(20, int(os.environ.get("JUMLAH_KLIP", "10"))))
@@ -139,6 +141,7 @@ try:
 except Exception:
     cv2 = None
 import statistics
+import tempfile
 
 def ai_json(prompt, temperature=0.2):
     if not scoring_provider:
@@ -222,8 +225,58 @@ def redact_secrets(value):
     message = re.sub(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+", r"\1[REDACTED]", message)
     return message[:500]
 
+def _local_video_path(video):
+    """Resolve a local source path; download URL sources before media probing."""
+    raw = str(video)
+    if re.match(r"^https?://", raw, re.IGNORECASE):
+        local_dir = Path("work/source")
+        local_dir.mkdir(parents=True, exist_ok=True)
+        template = local_dir / "face-source.%(ext)s"
+        result = subprocess.run(
+            ["yt-dlp", "--no-playlist", "--merge-output-format", "mp4",
+             "-f", "bv*[height<=1080]+ba/b[height<=1080]/b", "-o", str(template), raw],
+            capture_output=True, text=True, timeout=600, check=False
+        )
+        candidates = sorted(local_dir.glob("face-source.*"), key=lambda p:p.stat().st_mtime, reverse=True)
+        if result.returncode != 0 or not candidates:
+            raise RuntimeError("Gagal mengunduh source URL ke file lokal: " +
+                               redact_secrets((result.stderr or result.stdout or "yt-dlp tidak menghasilkan file").strip()))
+        print(f"FACE SOURCE URL downloaded: {candidates[0]}")
+        return candidates[0]
+    return Path(raw).expanduser().resolve()
+
+
+def _probe_face_source(video):
+    try:
+        probe = subprocess.run(
+            ["ffprobe","-v","error","-show_entries",
+             "format=duration:stream=codec_type,codec_name,width,height,avg_frame_rate",
+             "-of","json",str(video)], capture_output=True, text=True, timeout=30, check=True
+        )
+        data=json.loads(probe.stdout or "{}")
+        streams=data.get("streams",[])
+        video_stream=next((x for x in streams if x.get("codec_type")=="video"),{})
+        details={
+            "duration":data.get("format",{}).get("duration","unknown"),
+            "fps":video_stream.get("avg_frame_rate","unknown"),
+            "resolution":f"{video_stream.get('width','?')}x{video_stream.get('height','?')}",
+            "codec":video_stream.get("codec_name","unknown")
+        }
+        print("FACE SOURCE FFPROBE: "+json.dumps(details,ensure_ascii=False))
+        return details
+    except Exception as error:
+        print(f"FACE SOURCE FFPROBE ERROR: {type(error).__name__}: {redact_secrets(error)}")
+        return {"error":f"{type(error).__name__}: {redact_secrets(error)}"}
+
+
 def detect_faces(video, clip_start, clip_duration, words=None):
-    cap = None
+    source_path = _local_video_path(video)
+    exists = source_path.is_file()
+    size = source_path.stat().st_size if exists else 0
+    print(f"FACE SOURCE DIAGNOSTIC: path={source_path}; exists={exists}; size_bytes={size}")
+    probe_details = _probe_face_source(source_path)
+    if not exists:
+        raise FileNotFoundError(f"Source video lokal tidak ditemukan: {source_path}")
     try:
         if cv2 is None:
             raise ImportError("OpenCV cv2 gagal diimpor")
@@ -241,65 +294,89 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         detector = cv2.CascadeClassifier(cascade_path)
         if detector.empty():
             raise RuntimeError(f"OpenCV gagal memuat Haar cascade: {cascade_path}")
-        cap = cv2.VideoCapture(str(video))
-        if not cap.isOpened():
-            raise RuntimeError(f"OpenCV VideoCapture gagal membuka video: {video}")
         samples = []
         shot_starts = [0.0]
         previous_gray = None
-        first_frame_tested = False
-        sample_step = 0.25
-        for sample_index in range(max(1,int(clip_duration/sample_step)+1)):
-            t = min(float(clip_duration), sample_index * sample_step)
-            cap.set(cv2.CAP_PROP_POS_MSEC, (clip_start + float(t)) * 1000)
-            ok, frame = cap.read()
-            if not ok:
-                continue
-            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-            if previous_gray is not None and previous_gray.shape == gray.shape:
-                delta = float(cv2.absdiff(previous_gray, gray).mean())
-                if delta >= 26.0 and t - shot_starts[-1] >= 0.35:
-                    shot_starts.append(t)
-                    print(f"FACE SHOT CUT: t={t:.2f}s frame_delta={delta:.1f}")
-            previous_gray = gray
-            faces = detector.detectMultiScale(gray, scaleFactor=1.1, minNeighbors=5, minSize=(40,40))
-            face_list = sorted([(int(x),int(y),int(w),int(h)) for x,y,w,h in faces],
-                               key=lambda item:item[2]*item[3], reverse=True)
-            if not first_frame_tested:
-                print(f"FACE FRAME TEST: timestamp={clip_start+t:.2f}s; faces_found={len(face_list)}")
-                first_frame_tested = True
-            samples.append({"t": t, "faces": face_list, "width": int(frame.shape[1]), "height": int(frame.shape[0])})
-        if not first_frame_tested:
-            raise RuntimeError("Tidak ada frame yang berhasil dibaca untuk tes deteksi wajah")
-        ordered = sorted(words or [], key=lambda x: float(x.get("start", 0)))
-        for left, right in zip(ordered, ordered[1:]):
-            gap = float(right.get("start", 0)) - float(left.get("end", 0))
-            boundary = float(right.get("start", 0))
-            if gap > 0.8 and 0 < boundary < clip_duration:
+        frames_read = 0
+        frames_with_faces = 0
+        last_ffmpeg_stderr = ""
+        sample_points = [0.10,0.30,0.50,0.70,0.90]
+        with tempfile.TemporaryDirectory(prefix="autoclip-face-") as temp_dir:
+            for sample_index, fraction in enumerate(sample_points,1):
+                relative_t = max(0.0,min(float(clip_duration),float(clip_duration)*fraction))
+                absolute_t = float(clip_start)+relative_t
+                jpg_path = Path(temp_dir)/f"face-sample-{sample_index}.jpg"
+                command = ["ffmpeg","-y","-hide_banner","-loglevel","error",
+                           "-ss",f"{absolute_t:.3f}","-i",str(source_path),
+                           "-frames:v","1","-q:v","3",str(jpg_path)]
+                try:
+                    extracted = subprocess.run(command,capture_output=True,text=True,timeout=60,check=False)
+                    last_ffmpeg_stderr=(extracted.stderr or "").strip()
+                    if extracted.returncode != 0 or not jpg_path.is_file() or jpg_path.stat().st_size == 0:
+                        print(f"FACE FRAME SKIP: t={absolute_t:.2f}s; ffmpeg_return={extracted.returncode}; stderr={redact_secrets(last_ffmpeg_stderr)[:300]}")
+                        continue
+                    frame=cv2.imread(str(jpg_path))
+                    if frame is None:
+                        print(f"FACE FRAME SKIP: t={absolute_t:.2f}s; cv2.imread gagal membaca JPG")
+                        continue
+                    frames_read += 1
+                    gray=cv2.cvtColor(frame,cv2.COLOR_BGR2GRAY)
+                    if previous_gray is not None and previous_gray.shape==gray.shape:
+                        delta=float(cv2.absdiff(previous_gray,gray).mean())
+                        if delta>=26.0 and relative_t-shot_starts[-1]>=0.35:
+                            shot_starts.append(relative_t)
+                            print(f"FACE SHOT CUT: t={relative_t:.2f}s frame_delta={delta:.1f}")
+                    previous_gray=gray
+                    faces=detector.detectMultiScale(gray,scaleFactor=1.1,minNeighbors=5,minSize=(40,40))
+                    face_list=sorted([(int(x),int(y),int(w),int(h)) for x,y,w,h in faces],
+                                     key=lambda item:item[2]*item[3],reverse=True)
+                    if face_list:
+                        frames_with_faces += 1
+                    samples.append({"t":relative_t,"faces":face_list,
+                                    "width":int(frame.shape[1]),"height":int(frame.shape[0])})
+                    print(f"FACE FRAME OK: t={absolute_t:.2f}s; faces_found={len(face_list)}")
+        if frames_read == 0:
+            raise RuntimeError("Tidak ada frame yang berhasil diekstrak/dibaca dari 5 titik tes. " +
+                               "stderr ffmpeg percobaan terakhir: " + (last_ffmpeg_stderr or "(kosong)"))
+        ordered=sorted(words or [],key=lambda x:float(x.get("start",0)))
+        for left,right in zip(ordered,ordered[1:]):
+            gap=float(right.get("start",0))-float(left.get("end",0))
+            boundary=float(right.get("start",0))
+            if gap>0.8 and 0<boundary<clip_duration:
                 shot_starts.append(boundary)
                 print(f"FACE SHOT CUT: jeda transkrip {gap:.2f}s pada {boundary:.2f}s")
-        shot_starts = sorted(set(round(x, 3) for x in shot_starts))
-        tracked = []
-        for idx, sample in enumerate(samples):
+        shot_starts=sorted(set(round(x,3) for x in shot_starts))
+        tracked=[]
+        for idx,sample in enumerate(samples):
             if not sample["faces"]:
                 continue
-            shot = max(i for i, start in enumerate(shot_starts) if start <= sample["t"])
+            shot=max(i for i,start in enumerate(shot_starts) if start<=sample["t"])
             nearby_samples=samples[max(0,idx-2):idx+3]
-            near = [((p["faces"][0][0]+p["faces"][0][2]/2), (p["faces"][0][1]+p["faces"][0][3]/2), p["faces"][0][2], p["faces"][0][3])
-                    for p in nearby_samples if p["faces"] and max(i for i,start in enumerate(shot_starts) if start<=p["t"])==shot]
-            vals = [sum(v[k] for v in near)/len(near) for k in range(4)]
-            tracked.append({"t":sample["t"],"cx":vals[0],"cy":vals[1],"fw":vals[2],"fh":vals[3],"shot":shot})
-        found = [f for sample in samples for f in sample["faces"]]
+            near=[((p["faces"][0][0]+p["faces"][0][2]/2),
+                   (p["faces"][0][1]+p["faces"][0][3]/2),
+                   p["faces"][0][2],p["faces"][0][3])
+                  for p in nearby_samples if p["faces"] and
+                  max(i for i,start in enumerate(shot_starts) if start<=p["t"])==shot]
+            vals=[sum(v[k] for v in near)/len(near) for k in range(4)]
+            tracked.append({"t":sample["t"],"cx":vals[0],"cy":vals[1],
+                            "fw":vals[2],"fh":vals[3],"shot":shot})
+        found=[face for sample in samples for face in sample["faces"]]
+        positions=[(x+w/2,y+h/2) for x,y,w,h in found]
+        average_position=(
+            {"x":round(sum(p[0] for p in positions)/len(positions),1),
+             "y":round(sum(p[1] for p in positions)/len(positions),1)}
+            if positions else None
+        )
+        stats={"frames_read":frames_read,"frames_with_faces":frames_with_faces,
+               "average_face_position":average_position}
+        print("FACE DETECTION SUMMARY: "+json.dumps(stats,ensure_ascii=False))
         if not found:
-            return {"samples": [], "faces": [], "shots": shot_starts, "error": "wajah tidak terdeteksi"}
+            return {"samples":[],"faces":[],"shots":shot_starts,"error":"wajah tidak terdeteksi","stats":stats}, "wajah tidak terdeteksi"
         print(f"FACE TRACK: {len(tracked)} titik; {len(shot_starts)} shot; smoothing 5 frame")
-        return {"samples":tracked,"faces":found,"shots":shot_starts,"error":""}
+        return {"samples":tracked,"faces":found,"shots":shot_starts,"error":"","stats":stats}, ""
     except Exception:
-        print("FACE DETECTION TRACEBACK LENGKAP:\n" + traceback.format_exc())
+        print("FACE DETECTION TRACEBACK LENGKAP:\n"+traceback.format_exc())
         raise
-    finally:
-        if cap is not None:
-            cap.release()
 
 def trim_silence_video(video_path, clip_start, clip_end, words, clip_index):
     """Remove >0.7s silent intervals and remap word timestamps to the compacted timeline."""
