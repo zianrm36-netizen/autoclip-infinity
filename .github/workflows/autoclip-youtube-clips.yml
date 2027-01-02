@@ -130,6 +130,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install --upgrade yt-dlp pillow
           python -m pip install --only-binary=:all: "faster-whisper==1.2.1" "av==13.1.0"
+          python -m pip install --only-binary=:all: "mediapipe==0.10.21" || echo "MediaPipe FaceMesh unavailable; speaker detection will use safe Haar fallback"
           python -m pip install --only-binary=:all: "opencv-python-headless==4.10.0.84" || echo "OpenCV install unavailable; face tracking will use center-crop fallback"
           python -c "import cv2; print('cv2', cv2.__version__, hasattr(cv2,'CascadeClassifier'))" || echo "OpenCV import unavailable; face tracking will use center-crop fallback"
           python -c "import av, faster_whisper; print('av', av.__version__); print('faster_whisper', faster_whisper.__version__)"
