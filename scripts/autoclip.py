@@ -255,7 +255,7 @@ def _local_video_path(video):
         )
         candidates = sorted(local_dir.glob("face-source.*"), key=lambda p:p.stat().st_mtime, reverse=True)
         if result.returncode != 0 or not candidates:
-            raise RuntimeError("Gagal mengunduh source URL ke file lokal: " +
+            raise OSError("Gagal mengunduh source URL ke file lokal: " +
                                redact_secrets((result.stderr or result.stdout or "yt-dlp tidak menghasilkan file").strip()))
         print(f"FACE SOURCE URL downloaded: {candidates[0]}")
         return candidates[0]
