@@ -791,16 +791,36 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
     for si,st in enumerate(starts):
         group=[p for p in samples if p["shot"]==si]
         if not group: group=[min(samples,key=lambda p:abs(p["t"]-st))]
-        xe,ye,he=f"{group[-1]['cx']:.2f}",f"{group[-1]['cy']:.2f}",f"{group[-1].get('fh',0):.2f}"
-        for a,b in reversed(list(zip(group,group[1:]))):
-            span=max(.001,b["t"]-a["t"])
-            xe=f"if(lte(t\\,{b['t']:.3f})\\,{a['cx']:.2f}+({b['cx']-a['cx']:.2f})*(t-{a['t']:.3f})/{span:.3f}\\,{xe})"
-            ye=f"if(lte(t\\,{b['t']:.3f})\\,{a['cy']:.2f}+({b['cy']-a['cy']:.2f})*(t-{a['t']:.3f})/{span:.3f}\\,{ye})"
-            he=f"if(lte(t\\,{b['t']:.3f})\\,{a.get('fh',0):.2f}+({b.get('fh',0)-a.get('fh',0):.2f})*(t-{a['t']:.3f})/{span:.3f}\\,{he})"
-        groups.append((st,xe,ye,he))
-    cx,cy,fh_expr=groups[0][1],groups[0][2],groups[0][3]
-    for st,xe,ye,he in groups[1:]:
-        cx=f"if(gte(t\\,{st:.3f})\\,{xe}\\,{cx})"; cy=f"if(gte(t\\,{st:.3f})\\,{ye}\\,{cy})"; fh_expr=f"if(gte(t\\,{st:.3f})\\,{he}\\,{fh_expr})"
+        def expr_for(key, fallback):
+            xe=f"{group[-1].get(key) if group[-1].get(key) is not None else fallback:.2f}"
+            for a,b in reversed(list(zip(group,group[1:]))):
+                av=a.get(key); bv=b.get(key)
+                if av is None or bv is None:
+                    continue
+                span=max(.001,b["t"]-a["t"])
+                xe=f"if(lte(t\\,{b['t']:.3f})\\,{av:.2f}+({bv-av:.2f})*(t-{a['t']:.3f})/{span:.3f}\\,{xe})"
+            return xe
+        groups.append((st,
+            expr_for("shoulder_cx",sw/2),
+            expr_for("shoulder_width",0.0),
+            expr_for("shoulder_cy",sh*0.58),
+            expr_for("head_top",sh*0.12)))
+    body_x,body_w,shoulder_y,head_top=groups[0][1],groups[0][2],groups[0][3],groups[0][4]
+    for st,bx,bw,sy,ht in groups[1:]:
+        body_x=f"if(gte(t\\,{st:.3f})\\,{bx}\\,{body_x})"
+        body_w=f"if(gte(t\\,{st:.3f})\\,{bw}\\,{body_w})"
+        shoulder_y=f"if(gte(t\\,{st:.3f})\\,{sy}\\,{shoulder_y})"
+        head_top=f"if(gte(t\\,{st:.3f})\\,{ht}\\,{head_top})"
+    # Target shoulder/body width is 55% of the output frame (allowed 45-65%).
+    # Zoom out as needed so the full head and both shoulders remain inside.
+    fallback_cw=min(sw,int(sh*9/16))
+    body_cw=f"min({sw},max(2,2*trunc(({body_w})/0.55/2)))"
+    cw=f"if(gt(({body_w})\\,0)\\,{body_cw}\\,{fallback_cw})"
+    ch=f"max(2,2*trunc(({sh})*({cw})/{sw}/2))"
+    # Place crop top slightly above the detected head; shoulder midpoint is the
+    # horizontal anchor, never the face center.
+    x=f"max(0,min(iw-({cw}),({body_x})-({cw})/2))"
+    y=f"max(0,min(ih-({ch}),({head_top})-({ch})*0.05))"
     events=[]
     ordered=sorted(words or [],key=lambda x:float(x.get("start",0)))
     for a,b in zip(ordered,ordered[1:]):
@@ -809,12 +829,9 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
             if 3.0<t<duration_local-.1: events.append(t)
     punch="1.12"
     for i,t in enumerate(events): punch=f"if(gte(t\\,{t:.3f})\\,{1.18 if i%2==0 else 1.0:.2f}\\,{punch})"
-    slow="1+0.12*(1-pow(1-min(1,max(0,t)/3),2))"
-    zoom=f"min(1.25\\,if(lt(t\\,3)\\,{slow}\\,{punch}))"
-    cw=f"max(2,2*trunc(({min(sw,int(sh*9/16))})/({zoom})/2))"; ch=f"max(2,2*trunc(({sh})/({zoom})/2))"
-    x=f"max(0,min(iw-({cw}),({cx})-({cw})/2))"; y=f"max(0,min(ih-({ch}),({cy})-({fh_expr})/2-({ch})*0.08))"
-    return f"crop=w='{cw}':h='{ch}':x='{x}':y='{y}',scale=720:1280",{"active":True,"punches":len(events),"max_scale":1.18 if events else 1.12}
-
+    # Do not punch in beyond the body-safe crop; 1.18x remains the hard ceiling.
+    zoom=f"min(1.18\\,{punch})"
+    return f"crop=w='{cw}':h='{ch}':x='{x}':y='{y}',scale=720:1280",{"active":True,"punches":len(events),"max_scale":1.18 if events else 1.12,"anchor":"shoulder_midpoint","target_body_width_ratio":0.55}
 
 
 def adjust_clip_bounds(start,end,segments,source_duration):
