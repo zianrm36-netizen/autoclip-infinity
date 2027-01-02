@@ -1169,6 +1169,7 @@ else:
     selected = legacy_selection()
 selected = sorted(selected, key=lambda x: x[2], reverse=True)[:wanted]
 results = []
+used_hook_titles = set()
 for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     try:
         start,end=adjust_clip_bounds(start,end,transcript_segments,duration)
@@ -1178,15 +1179,38 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     zoom_report={"active":False,"punches":0,"max_scale":1.0}
     spoken_excerpt=" ".join(str(seg.get("text","")) for seg in transcript_segments
                              if float(seg.get("end",0))>=start and float(seg.get("start",0))<=end)
-    stopwords={"yang","dan","atau","ini","itu","dari","untuk","dengan","pada","dalam","adalah","apa","sih","ternyata","kenapa","mengapa"}
-    hook_terms=[x.casefold() for x in re.findall(r"\w+",hook) if x.casefold() not in stopwords]
-    spoken_terms={x.casefold() for x in re.findall(r"\w+",spoken_excerpt)}
-    coverage=sum(1 for x in hook_terms if x in spoken_terms)/max(1,len(hook_terms))
-    if hook_terms and coverage<0.70:
-        first_sentence=next((seg.get("text","") for seg in transcript_segments
-                             if float(seg.get("end",0))>=start and float(seg.get("start",0))<=end),"")
-        hook=" ".join(re.findall(r"\\S+",str(first_sentence))[:8]).strip()
-        print(f"HOOK TRANSKRIP VALIDATION: judul AI tidak cukup didukung; diganti kutipan isi klip: {hook!r}")
+    hook=" ".join(str(hook or "").split())
+    title_origin="asli"
+    title_reasons=[]
+    if not hook:
+        title_reasons.append("judul kosong")
+    if len(hook.split())>12:
+        title_reasons.append(f"judul lebih dari 12 kata ({len(hook.split())})")
+    if hook and hook.casefold() in used_hook_titles:
+        title_reasons.append("judul sama persis dengan judul klip lain")
+    if title_reasons:
+        print(f"HOOK VALIDATION klip {index}: ditolak karena {', '.join(title_reasons)}")
+        try:
+            retry_hook=retry_hook_title(evidence,spoken_excerpt)
+            retry_reasons=[]
+            if not retry_hook:
+                retry_reasons.append("judul retry kosong")
+            if len(retry_hook.split())>12:
+                retry_reasons.append(f"judul retry lebih dari 12 kata ({len(retry_hook.split())})")
+            if retry_hook and retry_hook.casefold() in used_hook_titles:
+                retry_reasons.append("judul retry sama persis dengan judul klip lain")
+            if retry_reasons:
+                print(f"HOOK RETRY klip {index}: ditolak karena {', '.join(retry_reasons)}")
+                raise ValueError(", ".join(retry_reasons))
+            hook=retry_hook
+            print(f"HOOK RETRY klip {index}: berhasil dari {scoring_provider['provider']} {scoring_provider['model']}: {hook!r}")
+        except Exception as hook_retry_error:
+            fallback_words=re.findall(r"\S+",str(evidence or ""))
+            fallback_core=" ".join(fallback_words[:8]).strip(" ,.;:!?")
+            hook=(fallback_core+"?") if fallback_core else "Apa inti pembahasan klip ini?"
+            title_origin="fallback"
+            print(f"HOOK FALLBACK klip {index}: {type(hook_retry_error).__name__}: {redact_secrets(hook_retry_error)}; judul={hook!r}")
+    used_hook_titles.add(hook.casefold())
     filename = f"klip-{index}-skor{score}.mp4"
     target = output / filename
     # Transcribe only this clip's audio; Whisper timestamps start at zero.
@@ -1578,7 +1602,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
     results.append({
         "file": filename, "start_seconds": round(start, 2),
         "end_seconds": round(end, 2), "score": score, "evidence": evidence,
-        "hook": hook, "rendered": bool(ok), "render_error": error,
+        "hook": hook, "title_origin": title_origin, "rendered": bool(ok), "render_error": error,
         "layout": chosen_layout, "layout_reason": layout_reason,
         "zoom": (face_data.get("_zoom_report",{"active":False,"punches":0,"max_scale":1.0}) if isinstance(face_data,dict) else {"active":False,"punches":0,"max_scale":1.0}),
         "broll": broll_report, "broll_reason": broll_reason,
