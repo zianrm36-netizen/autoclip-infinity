@@ -814,9 +814,9 @@ def _face_crop_filter(profile, words, duration_local, sw, sh):
     # Target shoulder/body width is 55% of the output frame (allowed 45-65%).
     # Zoom out as needed so the full head and both shoulders remain inside.
     fallback_cw=min(sw,int(sh*9/16))
-    body_cw=f"min({sw},max(2,2*trunc(({body_w})/0.55/2)))"
+    body_cw=f"min({sw},max(2,2*trunc(max(({body_w})/0.55,(({shoulder_y})-({head_top}))*9/(16*0.95))/2)))"
     cw=f"if(gt(({body_w})\\,0)\\,{body_cw}\\,{fallback_cw})"
-    ch=f"max(2,2*trunc(({sh})*({cw})/{sw}/2))"
+    ch=f"min({sh},max(2,2*trunc(({cw})*16/9/2)))"
     # Place crop top slightly above the detected head; shoulder midpoint is the
     # horizontal anchor, never the face center.
     x=f"max(0,min(iw-({cw}),({body_x})-({cw})/2))"
