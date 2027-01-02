@@ -18,9 +18,25 @@ import urllib.error
 import urllib.parse
 
 started = time.monotonic()
-source = Path(os.environ["SOURCE_VIDEO"])
-if re.match(r"^https?://", str(source), re.IGNORECASE):
-    source = _local_video_path(source)
+def _download_source_url_if_needed(raw_source):
+    raw = str(raw_source)
+    if not urllib.parse.urlparse(raw).scheme.lower() in ("http","https"):
+        return Path(raw).expanduser().resolve()
+    local_dir=Path("work/source")
+    local_dir.mkdir(parents=True,exist_ok=True)
+    template=local_dir/"source-from-url.%(ext)s"
+    result=subprocess.run(
+        ["yt-dlp","--no-playlist","--merge-output-format","mp4",
+         "-f","bv*[height<=1080]+ba/b[height<=1080]/b","-o",str(template),raw],
+        capture_output=True,text=True,timeout=600,check=False
+    )
+    candidates=sorted(local_dir.glob("source-from-url.*"),key=lambda p:p.stat().st_mtime,reverse=True)
+    if result.returncode!=0 or not candidates:
+        raise RuntimeError("Gagal mengunduh source URL: "+(result.stderr or result.stdout or "yt-dlp tidak menghasilkan file")[-1200:])
+    print(f"SOURCE URL downloaded locally: {candidates[0]}")
+    return candidates[0]
+
+source = _download_source_url_if_needed(os.environ["SOURCE_VIDEO"])
 output = Path("work/output")
 output.mkdir(parents=True, exist_ok=True)
 wanted = max(1, min(20, int(os.environ.get("JUMLAH_KLIP", "10"))))
