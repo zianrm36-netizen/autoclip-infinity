@@ -309,7 +309,7 @@ def detect_faces(video, clip_start, clip_duration, words=None):
             raise FileNotFoundError(f"Haar cascade XML tidak ditemukan: {cascade_path}")
         detector = cv2.CascadeClassifier(cascade_path)
         if detector.empty():
-            raise RuntimeError(f"OpenCV gagal memuat Haar cascade: {cascade_path}")
+            raise ValueError(f"OpenCV gagal memuat Haar cascade: {cascade_path}")
         samples = []
         shot_starts = [0.0]
         previous_gray = None
@@ -1233,6 +1233,8 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
             fallback_words=re.findall(r"\S+",str(evidence or ""))
             fallback_core=" ".join(fallback_words[:8]).strip(" ,.;:!?")
             hook=(fallback_core+"?") if fallback_core else "Apa inti pembahasan klip ini?"
+            if hook.casefold() in used_hook_titles:
+                hook=(" ".join(fallback_words[:7]).strip(" ,.;:!?")+" di klip "+str(index)+"?").strip()
             title_origin="fallback"
             print(f"HOOK FALLBACK klip {index}: {type(hook_retry_error).__name__}: {redact_secrets(hook_retry_error)}; judul={hook!r}")
     used_hook_titles.add(hook.casefold())
@@ -1466,7 +1468,7 @@ for index, (start, end, score, evidence, hook) in enumerate(selected, 1):
                    "stats":{"frames_read":0,"frames_with_faces":0,"average_face_position":None}}
         print(f"FACE DETECTION ERROR klip {index}: {type(layout_error).__name__}: {layout_error}")
         print("FACE DETECTION TRACEBACK LENGKAP:\n"+full_trace)
-        layout_reason=f"deteksi wajah gagal: {type(layout_error).__name__}: {redact_secrets(layout_error)}"
+        layout_reason=f"deteksi wajah gagal: {type(layout_error).__name__}: {re.sub(r'\\s+',' ',redact_secrets(layout_error)).strip()}"
     print(f"LAYOUT klip {index}: {chosen_layout} — {layout_reason}")
     # AI-generated B-roll plan: concrete, searchable moments only; zero is valid.
     broll_plan, broll_assets, graphics = [], [], []
