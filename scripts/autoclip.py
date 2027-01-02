@@ -358,16 +358,27 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         if extract.returncode != 0 and not frame_paths:
             raise RuntimeError("FFmpeg gagal mengekstrak frame 8 fps: "+redact_secrets(last_ffmpeg_stderr))
         mesh_context = None
+        pose_context = None
         if face_mesh_cls:
             try:
                 mesh_context = face_mesh_cls(static_image_mode=True,max_num_faces=8,refine_landmarks=True,
                                              min_detection_confidence=0.5)
+                # Pose shoulders define the body-centered crop; FaceMesh remains
+                # responsible for identifying the active speaker from mouth motion.
+                pose_context = mp.solutions.pose.Pose(
+                    static_image_mode=True, model_complexity=0,
+                    enable_segmentation=False, min_detection_confidence=0.5
+                )
             except Exception as mesh_init_error:
-                print(f"FACE LANDMARK INIT fallback: {type(mesh_init_error).__name__}: {redact_secrets(mesh_init_error)}")
+                print(f"FACE/POSE LANDMARK INIT fallback: {type(mesh_init_error).__name__}: {redact_secrets(mesh_init_error)}")
+                if mesh_context:
+                    mesh_context.close()
+                mesh_context = None
+                pose_context = None
                 face_mesh_cls=None
                 if detector is None:
                     if not Path(cascade_path).is_file():
-                        raise RuntimeError("MediaPipe gagal diinisialisasi dan Haar fallback tidak tersedia") from mesh_init_error
+                        raise RuntimeError("MediaPipe FaceMesh/Pose dan Haar fallback tidak tersedia") from mesh_init_error
                     detector=cv2.CascadeClassifier(str(Path(cascade_path).resolve()))
                     if detector.empty():
                         raise RuntimeError("MediaPipe gagal dan Haar cascade tidak dapat dimuat") from mesh_init_error
@@ -400,7 +411,34 @@ def detect_faces(video, clip_start, clip_duration, words=None):
                         mouth_width=max(1.0,math.hypot((pts[61].x-pts[291].x)*width,(pts[61].y-pts[291].y)*height))
                         mouth_ratio=mouth_gap/mouth_width
                         if x2>x1 and y2>y1:
-                            detected.append({"box":(x1,y1,x2-x1,y2-y1),"mouth":float(mouth_ratio)})
+                            detected.append({"box":(x1,y1,x2-x1,y2-y1),"mouth":float(mouth_ratio),
+                                             "shoulders":None})
+                    # Match pose shoulders to each detected face by the pose nose/head
+                    # location. Do not invent shoulder coordinates when pose is absent.
+                    if pose_context and detected:
+                        pose_result = pose_context.process(rgb)
+                        pose_landmarks = pose_result.pose_landmarks
+                        if pose_landmarks:
+                            pp = pose_landmarks.landmark
+                            left_shoulder, right_shoulder = pp[11], pp[12]
+                            nose = pp[0]
+                            if (left_shoulder.visibility >= 0.45 and right_shoulder.visibility >= 0.45
+                                    and nose.visibility >= 0.35):
+                                sx1, sy1 = left_shoulder.x*width, left_shoulder.y*height
+                                sx2, sy2 = right_shoulder.x*width, right_shoulder.y*height
+                                shoulder_mid = ((sx1+sx2)/2.0,(sy1+sy2)/2.0)
+                                nose_xy = (nose.x*width,nose.y*height)
+                                nearest = min(detected,key=lambda f: math.hypot(
+                                    (f["box"][0]+f["box"][2]/2)-nose_xy[0],
+                                    (f["box"][1]+f["box"][3]/2)-nose_xy[1]))
+                                face_cx=nearest["box"][0]+nearest["box"][2]/2
+                                face_cy=nearest["box"][1]+nearest["box"][3]/2
+                                if math.hypot(face_cx-nose_xy[0],face_cy-nose_xy[1]) <= max(80.0,nearest["box"][3]*1.8):
+                                    nearest["shoulders"] = {
+                                        "cx": shoulder_mid[0], "cy": shoulder_mid[1],
+                                        "width": abs(sx2-sx1),
+                                        "head_top": max(0.0,min(nearest["box"][1],nose_xy[1]-nearest["box"][3]*0.65))
+                                    }
                 elif detector is not None:
                     gray_small=gray
                     for x,y,w,h in detector.detectMultiScale(gray_small,scaleFactor=1.1,minNeighbors=5,minSize=(40,40)):
@@ -432,7 +470,8 @@ def detect_faces(video, clip_start, clip_duration, words=None):
                     tr["xs"].append(cx)
                     if face["mouth"] is not None:
                         tr["mouth"].append((relative_t,face["mouth"]))
-                    assignments.append({"id":best_id,"box":face["box"],"mouth":face["mouth"]})
+                    assignments.append({"id":best_id,"box":face["box"],"mouth":face["mouth"],
+                                        "shoulders":face.get("shoulders")})
                 # Expire tracks after a brief occlusion; identity is still preserved through short gaps.
                 for tid in list(unmatched):
                     if relative_t-tracks[tid]["last_t"]>0.75:
@@ -444,6 +483,8 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         finally:
             if mesh_context:
                 mesh_context.close()
+            if pose_context:
+                pose_context.close()
     if frames_read==0:
         raise RuntimeError("Tidak ada frame yang berhasil dibaca pada sampling 8 fps. "+(last_ffmpeg_stderr or "(stderr kosong)"))
     # Score every overlapping 0.5s window: mouth-ratio variance multiplied by audio RMS.
@@ -476,7 +517,9 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         t=sample["t"]; shot=sample["shot"]; faces=sample["faces"]
         face_by_id={}
         for face in faces:
-            x,y,w,h=face["box"]; face_by_id[face["id"]]=(x+w/2,y+h/2,w,h)
+            x,y,w,h=face["box"]
+            sh=face.get("shoulders")
+            face_by_id[face["id"]]=(x+w/2,y+h/2,w,h,sh)
         shot_changed=shot!=last_shot
         if shot_changed:
             last_shot=shot
@@ -543,12 +586,19 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         else:
             current=None
         if current:
-            cx,cy,fw,fh=current
+            cx,cy,fw,fh=current[:4]
+            shoulder_data=current[4] if len(current)>4 else None
             selected_frames.append({"t":t,"cx":float(cx),"cy":float(cy),"fw":float(fw),"fh":float(fh),
+                                    "shoulder_cx":float(shoulder_data["cx"]) if shoulder_data else None,
+                                    "shoulder_cy":float(shoulder_data["cy"]) if shoulder_data else None,
+                                    "shoulder_width":float(shoulder_data["width"]) if shoulder_data else None,
+                                    "head_top":float(shoulder_data["head_top"]) if shoulder_data else None,
                                     "shot":shot,"track":selected_id})
-            segment_x.append(float(cx))
+            segment_x.append(float(shoulder_data["cx"] if shoulder_data else cx))
         else:
-            selected_frames.append({"t":t,"cx":None,"cy":None,"fw":None,"fh":None,"shot":shot,"track":selected_id})
+            selected_frames.append({"t":t,"cx":None,"cy":None,"fw":None,"fh":None,
+                                    "shoulder_cx":None,"shoulder_cy":None,"shoulder_width":None,
+                                    "head_top":None,"shot":shot,"track":selected_id})
         if selected_id!=segment_track:
             if segment_track is not None:
                 segments.append({"start":segment_start,"end":t,"track":segment_track,
@@ -562,11 +612,12 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         if item["cx"] is None:
             prior=next((p for p in reversed(selected_frames[:idx]) if p["cx"] is not None),None)
             if prior:
-                for key in ("cx","cy","fw","fh"):
-                    item[key]=prior[key]
+                for key in ("cx","cy","fw","fh","shoulder_cx","shoulder_cy","shoulder_width","head_top"):
+                    item[key]=prior.get(key)
             else:
                 item.update({"cx":samples[idx]["width"]/2,"cy":samples[idx]["height"]/2,
-                             "fw":0.0,"fh":0.0})
+                             "fw":0.0,"fh":0.0,"shoulder_cx":None,"shoulder_cy":None,
+                             "shoulder_width":None,"head_top":None})
     found=[face["box"] for sample in samples for face in sample["faces"]]
     positions=[(x+w/2,y+h/2) for x,y,w,h in found]
     average_position=({"x":round(sum(p[0] for p in positions)/len(positions),1),
