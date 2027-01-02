@@ -357,8 +357,20 @@ def detect_faces(video, clip_start, clip_duration, words=None):
         frame_paths=sorted(Path(temp_dir).glob("frame-*.jpg"))
         if extract.returncode != 0 and not frame_paths:
             raise RuntimeError("FFmpeg gagal mengekstrak frame 8 fps: "+redact_secrets(last_ffmpeg_stderr))
-        mesh_context = face_mesh_cls(static_image_mode=True,max_num_faces=8,refine_landmarks=True,
-                                     min_detection_confidence=0.5) if face_mesh_cls else None
+        mesh_context = None
+        if face_mesh_cls:
+            try:
+                mesh_context = face_mesh_cls(static_image_mode=True,max_num_faces=8,refine_landmarks=True,
+                                             min_detection_confidence=0.5)
+            except Exception as mesh_init_error:
+                print(f"FACE LANDMARK INIT fallback: {type(mesh_init_error).__name__}: {redact_secrets(mesh_init_error)}")
+                face_mesh_cls=None
+                if detector is None:
+                    if not Path(cascade_path).is_file():
+                        raise RuntimeError("MediaPipe gagal diinisialisasi dan Haar fallback tidak tersedia") from mesh_init_error
+                    detector=cv2.CascadeClassifier(str(Path(cascade_path).resolve()))
+                    if detector.empty():
+                        raise RuntimeError("MediaPipe gagal dan Haar cascade tidak dapat dimuat") from mesh_init_error
         try:
             for frame_index,jpg_path in enumerate(frame_paths):
                 relative_t=min(float(clip_duration),frame_index/8.0)
